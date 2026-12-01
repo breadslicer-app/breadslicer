@@ -30,7 +30,8 @@ const SAME_TIP_MM: f64 = 0.01;
 pub struct GraphContact {
     /// The node on the model's surface: tied to the body the tip holds.
     pub node: usize,
-    /// Where the tip ends inside the model: how a body's tips find it.
+    /// The point a body's tips name it by, as the loads give them: how
+    /// they find it.
     pub tip: Point,
     /// The support it belongs to.
     pub owner: usize,
@@ -131,8 +132,8 @@ impl SupportGraph {
         nodes
     }
 
-    /// The tip of support `owner` that enters the model at node `node` and
-    /// ends at `tip`.
+    /// The tip of support `owner` that enters the model at node `node`, named
+    /// by `tip` (the point a body's tips give it).
     pub fn contact(&mut self, node: usize, tip: Point, owner: usize) {
         self.contacts.push(GraphContact { node, tip, owner });
     }

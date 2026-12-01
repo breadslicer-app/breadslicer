@@ -162,7 +162,7 @@ pub(crate) fn tip_owners(
     for (set, drawn) in sets.iter().enumerate() {
         for piece in drawn.session.pieces() {
             for contact in &piece.contacts {
-                let at = frame.point_mm(drawn.leaf, contact.tip);
+                let at = frame.point_mm(drawn.leaf, contact.named_at());
                 owners
                     .entry(key(at))
                     .or_insert_with(|| (set, piece.id.clone()));
