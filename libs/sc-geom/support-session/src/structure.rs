@@ -399,6 +399,6 @@ fn tip_chain(graph: &mut SupportGraph, contact: &SupportContact, owner: usize) -
             from = node;
         }
     }
-    graph.contact(surface, contact.tip, owner);
+    graph.contact(surface, contact.named_at(), owner);
     from
 }

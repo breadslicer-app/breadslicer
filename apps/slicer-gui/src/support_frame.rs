@@ -199,3 +199,7 @@ pub(crate) fn frame_shares(
     out.took = start.elapsed();
     Some(out)
 }
+
+#[cfg(test)]
+#[path = "tests_support_frame.rs"]
+mod tests_support_frame;
