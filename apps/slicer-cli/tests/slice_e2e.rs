@@ -820,6 +820,7 @@ fn project_bytes(scene: &Scene) -> Vec<u8> {
         hidden: Vec::new(),
         locked: Vec::new(),
         metadata: Vec::new(),
+        others: Default::default(),
     };
     let mut bytes = Vec::new();
     write_project(

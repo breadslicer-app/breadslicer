@@ -54,6 +54,7 @@ mod serialize_tests {
             hidden: Vec::new(),
             locked: Vec::new(),
             metadata: Vec::new(),
+            others: Default::default(),
         };
         let text = serialize_payload(&payload, None).expect("references serialize");
         assert_eq!(
@@ -185,6 +186,7 @@ mod serialize_tests {
             hidden: Vec::new(),
             locked: Vec::new(),
             metadata: Vec::new(),
+            others: Default::default(),
         };
         let text = serialize_payload(&payload, None).expect("references serialize");
         assert!(!text.contains("marker-not-expected-in-part"));

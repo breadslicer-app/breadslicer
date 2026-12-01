@@ -234,6 +234,8 @@ pub enum WriteBreadProjectError {
     SupportLeafMissing,
     /// A hollow belongs to a leaf that is not in the scene.
     HollowLeafMissing,
+    /// The save would change what another program keeps in the file (#801).
+    OtherProgramsData(Vec<bread_format::Violation>),
 }
 
 impl fmt::Display for WriteBreadProjectError {
@@ -263,6 +265,13 @@ impl fmt::Display for WriteBreadProjectError {
             Self::HollowLeafMissing => f.write_str(
                 ".bread project writer: a hollow belongs to a part that is not in the scene",
             ),
+            Self::OtherProgramsData(violations) => {
+                f.write_str(".bread project writer: the save would change what another program keeps in the file:")?;
+                for violation in violations {
+                    write!(f, " {violation};")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -277,7 +286,8 @@ impl std::error::Error for WriteBreadProjectError {
             | Self::SceneInconsistent
             | Self::SupportModelMissing
             | Self::SupportLeafMissing
-            | Self::HollowLeafMissing => None,
+            | Self::HollowLeafMissing
+            | Self::OtherProgramsData(_) => None,
         }
     }
 }
