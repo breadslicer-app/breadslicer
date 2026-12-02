@@ -33,6 +33,17 @@ pub(crate) type WeakSpot = (String, f64, Part);
 /// spot to reinforce (#247).
 pub(crate) const WEAK_FROM: f64 = 1.0;
 
+/// What a press of Reinforce works on (#247): the loads and frame of the
+/// slice, the sets in force, and the supports the frame found weak in each.
+pub(crate) struct ReinforceJob {
+    pub(crate) loads: std::sync::Arc<PlateLoads>,
+    pub(crate) frame: PlateFrame,
+    pub(crate) sets: Vec<DrawnSet>,
+    pub(crate) weak: Vec<Vec<WeakSpot>>,
+    /// Supports a widening was found not to help: left as they are.
+    pub(crate) skip: std::collections::HashSet<(sc_scene::NodeId, String)>,
+}
+
 /// Each support's utilisation, per set, by id: as [`crate::stress_view`]
 /// paints them.
 pub(crate) type Shares = Vec<Vec<(String, f64)>>;

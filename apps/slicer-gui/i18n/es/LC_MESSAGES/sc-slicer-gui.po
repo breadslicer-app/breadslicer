@@ -11014,21 +11014,41 @@ msgid_plural "Reinforce {n} weak supports"
 msgstr[0] "Reforzar {n} soporte débil"
 msgstr[1] "Reforzar {n} soportes débiles"
 
-msgctxt "SlicePanel"
-msgid "Anti-aliasing"
-msgstr "Antialiasing"
-
 msgctxt "SupportDialog"
 msgid "Wait for the supports being made, then reinforce them."
 msgstr "Esperá a que terminen los soportes y reforzalos después."
 
 msgctxt "SupportDialog"
-msgid "Nothing to reinforce: the weak spots are braces or bars between parts."
-msgstr "Nada para reforzar: lo débil son refuerzos o barras entre partes."
+msgid "Nothing to reinforce: the weak spots are braces, take more of the pull when wider, or would touch the model."
+msgstr "Nada para reforzar: lo débil son refuerzos, soportes que más gruesos cargan más, o que tocarían el modelo."
 
 msgctxt "SupportDialog"
-msgid "Reinforcing {} supports: their tips or shafts made wider."
-msgstr "Reforzando {} soportes: más gruesa la punta o el tronco."
+msgid "Reinforcing: widening the weak supports and checking them again…"
+msgstr "Reforzando: engrosando los soportes débiles y volviendo a medirlos…"
+
+msgctxt "SupportDialog"
+msgid "The supports changed while they were reinforced; nothing was changed."
+msgstr "Los soportes cambiaron mientras se reforzaban; no se cambió nada."
+
+msgctxt "SupportDialog"
+msgid "Reinforced {} supports: their tips or shafts made wider."
+msgstr "{} soportes reforzados: más gruesa la punta o el tronco."
+
+msgctxt "SupportDialog"
+msgid "Reinforced {} supports."
+msgstr "{} soportes reforzados."
+
+msgctxt "SupportDialog"
+msgid "{} still pull past what they hold: braces, supports that take more of the pull when wider, or no room to widen."
+msgstr "{} siguen cargando más de lo que aguantan: refuerzos, soportes que más gruesos cargan más, o sin lugar para engrosarlos."
+
+msgctxt "StressCard"
+msgid "Reinforcing…"
+msgstr "Reforzando…"
+
+msgctxt "SlicePanel"
+msgid "Anti-aliasing"
+msgstr "Antialiasing"
 
 msgctxt "Inspector"
 msgid "LEAN BACK"
