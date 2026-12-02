@@ -3735,6 +3735,8 @@ export component SliceInspector inherits VerticalLayout {
     // Adaptive layer heights (#60): on or off, the thinnest and the thickest
     // layer in millimetres, and what the format picked does with them.
     in-out property <bool> adaptive-on;
+    // The anti-aliasing of the slice (#799): the one Preferences sets.
+    in-out property <int> aa-index;
     in property <float> adaptive-min;
     in property <float> adaptive-max;
     in property <string> adaptive-note;
@@ -3777,6 +3779,7 @@ export component SliceInspector inherits VerticalLayout {
     callback resin-picked(int);
     callback first-layer-height-edited(string);
     callback adaptive-layers-changed(bool, float, float);
+    callback aa-picked(int);
     callback slice-requested();
 
     // The LineEdit's text binding breaks the first time the user types, so
@@ -3844,6 +3847,22 @@ export component SliceInspector inherits VerticalLayout {
                 accessible-label: @tr("SlicePanel" => "First layer height in millimetres");
                 edited(t) => {
                     root.first-layer-height-edited(t);
+                }
+            }
+        }
+        Field {
+            label: @tr("SlicePanel" => "Anti-aliasing");
+            Segmented {
+                options: [
+                    @tr("SlicingPreferences" => "Off"),
+                    @tr("SlicingPreferences" => "2x"),
+                    @tr("SlicingPreferences" => "4x"),
+                    @tr("SlicingPreferences" => "8x"),
+                ];
+                current: root.aa-index;
+                picked(i) => {
+                    root.aa-index = i;
+                    root.aa-picked(i);
                 }
             }
         }
