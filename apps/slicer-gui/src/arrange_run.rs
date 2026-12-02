@@ -322,11 +322,21 @@ impl ArrangeRun {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        // A repair, running or about to start on what was imported, replaces
+        // the meshes drawn here and wants every core: Caliper slows down many
+        // times over when they are all taken (#803). What it stops is drawn
+        // again after it.
+        if ui.get_repairing_in_progress() || ui.get_repair_on_import_pending() {
+            if self.ahead.running.load(Ordering::Relaxed) {
+                self.stop_ahead();
+                self.ahead.drawn.set(None);
+            }
+            return;
+        }
         if self.ahead.running.load(Ordering::Relaxed)
             || !self.document.is_loaded()
             || ui.get_loading()
             || ui.get_slicing_in_progress()
-            || ui.get_repairing_in_progress()
             || ui.get_arranging()
             || self.ctrl.is_mid_gesture()
         {

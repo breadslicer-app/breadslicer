@@ -3447,14 +3447,25 @@ impl SupportRun {
                 return;
             }
         }
+        // A repair, running or about to start on what was imported, replaces
+        // the meshes these would scan, and wants every core: Caliper slows
+        // down many times over when they are all taken (#803).
+        let repairing = ui.get_repairing_in_progress() || ui.get_repair_on_import_pending();
+        if repairing
+            && !prescan.run_waiting
+            && let Some((job, _, _)) = prescan.running.take()
+        {
+            job.cancel();
+        }
         let busy = self.handle.borrow().is_some()
             || ui.get_loading()
             || ui.get_support_gen_in_progress()
-            || ui.get_slicing_in_progress();
-        if ui.get_slicing_in_progress()
+            || ui.get_slicing_in_progress()
+            || repairing;
+        if (ui.get_slicing_in_progress() || repairing)
             && let Some((job, _, _, _)) = self.ahead.borrow_mut().running.take()
         {
-            // A slice is waited on; supports ahead of time are not.
+            // A slice or a repair is waited on; supports ahead of time are not.
             job.cancel();
         }
         if busy || prescan.running.is_some() || last_change.elapsed() < PRESCAN_SETTLE {
@@ -5449,6 +5460,17 @@ impl SupportRun {
             .join();
         *self.started_on.borrow_mut() = Some(self.document.scene_revision());
         self.finish(outcome);
+    }
+
+    /// One look of the prescan's watcher with the scene long still:
+    /// whether the prescan or the supports generated ahead are running
+    /// after it.
+    #[cfg(test)]
+    pub(crate) fn prescan_look_for_test(self: &Rc<Self>) -> bool {
+        self.last_change
+            .set(Instant::now() - PRESCAN_SETTLE.max(SPECULATE_SETTLE) - Duration::from_millis(10));
+        self.watch_prescan();
+        self.prescan.borrow().running.is_some() || self.ahead.borrow().running.is_some()
     }
 
     /// The Generate button with `options` in the tab, waited for: the lift of
