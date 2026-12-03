@@ -265,6 +265,42 @@ struct Held {
     grown: HashMap<(usize, String), f64>,
 }
 
+impl Held {
+    /// What [`support_shares`] paints, with the tips made wider since the
+    /// loads were measured holding more.
+    fn tip_shares(&self, at: Option<usize>) -> Vec<Vec<(String, f64)>> {
+        let mut shares = support_shares(&self.loads, &self.owners, self.sets.len(), at);
+        for (set, list) in shares.iter_mut().enumerate() {
+            for (id, share) in list.iter_mut() {
+                if let Some(grown) = self.grown.get(&(set, id.clone())) {
+                    *share /= grown;
+                }
+            }
+        }
+        shares
+    }
+
+    /// The weak spots Reinforce works on (#247, #812): those the frame
+    /// finds, and the tips whose own pull paints them red.
+    fn weak(&self, found: &FrameShares) -> Vec<Vec<crate::support_frame::WeakSpot>> {
+        let mut weak = found.weak();
+        weak.resize(self.sets.len(), Vec::new());
+        for (list, tips) in weak.iter_mut().zip(self.tip_shares(None)) {
+            for (id, u) in tips {
+                if u < crate::support_frame::WEAK_FROM {
+                    continue;
+                }
+                match list.iter_mut().find(|(own, _, _)| *own == id) {
+                    Some(spot) if spot.1 < u => *spot = (id, u, bread_structure::Part::Tip),
+                    Some(_) => {}
+                    None => list.push((id, u, bread_structure::Part::Tip)),
+                }
+            }
+        }
+        weak
+    }
+}
+
 /// Each support's widest tip in `session`, by id, mm.
 fn tip_radii(session: &sc_geom::supports::SupportSession) -> HashMap<String, f64> {
     let mut radii: HashMap<String, f64> = HashMap::new();
@@ -503,14 +539,7 @@ impl StressView {
             let Some(held) = held.as_ref() else {
                 return;
             };
-            let mut shares = support_shares(&held.loads, &held.owners, held.sets.len(), at);
-            for (set, list) in shares.iter_mut().enumerate() {
-                for (id, share) in list.iter_mut() {
-                    if let Some(grown) = held.grown.get(&(set, id.clone())) {
-                        *share /= grown;
-                    }
-                }
-            }
+            let mut shares = held.tip_shares(at);
             // The frame's worst, where it was checked (#244).
             if let Some((_, found)) = self
                 .checked
@@ -670,7 +699,7 @@ impl StressView {
         let no_help = self.no_help.borrow();
         held.sets
             .iter()
-            .zip(found.weak())
+            .zip(held.weak(found))
             .map(|(drawn, weak)| {
                 weak.iter()
                     .filter(|(id, u, part)| {
@@ -692,7 +721,7 @@ impl StressView {
         if *checked_for != self.generation.get() {
             return None;
         }
-        let weak = found.weak();
+        let weak = held.weak(found);
         weak.iter()
             .any(|w| !w.is_empty())
             .then(|| crate::support_frame::ReinforceJob {
