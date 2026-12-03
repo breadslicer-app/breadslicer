@@ -12054,3 +12054,13 @@ msgstr "Editar zonas muertas"
 msgctxt "DeadPixels"
 msgid "I have the sheet: go to marking"
 msgstr "Ya tengo la hoja: ir a marcar"
+
+#: src/slice_run.rs
+msgctxt "SlicePanel"
+msgid "Slice is up to date. Anti-aliasing is off."
+msgstr "El laminado está al día. Antialiasing apagado."
+
+#: src/slice_run.rs
+msgctxt "SlicePanel"
+msgid "Slice is up to date. Anti-aliasing x{} is applied when you export."
+msgstr "El laminado está al día. El antialiasing x{} se aplica al exportar."

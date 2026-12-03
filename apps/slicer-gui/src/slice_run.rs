@@ -79,6 +79,22 @@ use crate::support_persist;
 /// Cadence of the UI-side progress poll while a slice is in flight.
 const PROGRESS_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+/// What the "already up to date" hint says: the slice is current, and the
+/// anti-aliasing an export draws with (#809).
+fn up_to_date_text(aa: AaLevel) -> String {
+    match aa {
+        AaLevel::Off => {
+            ctr!("SlicePanel", "Slice is up to date. Anti-aliasing is off.").to_string()
+        }
+        level => ctr!(
+            "SlicePanel",
+            "Slice is up to date. Anti-aliasing x{} is applied when you export.",
+            level.factor()
+        )
+        .to_string(),
+    }
+}
+
 /// How long the "already up to date" hint stays up after an unchanged Slice
 /// press before it fades back out.
 const UP_TO_DATE_HINT_DURATION: Duration = Duration::from_secs(10);
@@ -582,7 +598,7 @@ impl SliceRun {
         // The plate's own slice, kept aside, while still current (#547).
         if self.bring_back_plate_slice() {
             if trigger != SliceTrigger::Forces {
-                self.show_up_to_date_hint();
+                self.show_up_to_date_hint(current.aa_level);
             }
             return false;
         }
@@ -613,7 +629,7 @@ impl SliceRun {
             ReSliceDecision::Unchanged => {
                 // The held slice already matches the inputs; nothing to
                 // recompute. Surface the transient "up to date" hint.
-                self.show_up_to_date_hint();
+                self.show_up_to_date_hint(current.aa_level);
                 false
             }
             ReSliceDecision::Changed if trigger.asked_for() => self.launch(current, trigger),
@@ -1026,10 +1042,15 @@ impl SliceRun {
     /// Raises the "already up to date" hint and schedules its dismissal.
     /// Restarting the single-shot timer keeps the hint up for the full delay
     /// when the user presses Slice again while it is still showing.
-    fn show_up_to_date_hint(&self) {
+    ///
+    /// The hint names the anti-aliasing in force (#809): a level changed
+    /// since the slice leaves it current, because only the exported file
+    /// draws with it.
+    fn show_up_to_date_hint(&self, aa: AaLevel) {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        ui.set_slice_up_to_date_text(up_to_date_text(aa).into());
         ui.set_slice_up_to_date(true);
         let ui_weak = self.ui.clone();
         self.tooltip_timer.start(

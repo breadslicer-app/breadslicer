@@ -3742,6 +3742,8 @@ export component SliceInspector inherits VerticalLayout {
     in property <string> adaptive-note;
     in property <bool> slicing;
     in property <bool> up-to-date;
+    // What the up-to-date note says, with the anti-aliasing in force (#809).
+    in property <string> up-to-date-text;
     in property <int> layer-count;
     in property <float> selected-layer;
     in property <image> layer-image;
@@ -3947,7 +3949,7 @@ export component SliceInspector inherits VerticalLayout {
             text: root.hidden-note;
         }
         if root.up-to-date: Note {
-            text: @tr("SlicePanel" => "Slice is up to date.");
+            text: root.up-to-date-text != "" ? root.up-to-date-text : @tr("SlicePanel" => "Slice is up to date.");
         }
         if root.every-plate-note != "": Note {
             text: root.every-plate-note;
