@@ -926,6 +926,7 @@ impl AppState {
                     return;
                 };
                 if let Some(job) = stress.reinforce_job() {
+                    stress.reinforcing();
                     supports.reinforce(&ui, job, stress.no_help());
                 }
             });
