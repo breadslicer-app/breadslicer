@@ -15,9 +15,30 @@ use sc_scene::{
 
 use crate::bread_file::{
     Drafts, HollowDocument, Opened, SupportDocument, SurfaceNote, from_file, read_bread_thumbnail,
-    to_file,
 };
 use crate::error::WriteBreadProjectError;
+use crate::payload::FileMetadata;
+
+/// The converter for a scene no other program wrote in.
+fn to_file(
+    scene: &Scene,
+    settings: Option<Vec<u8>>,
+    supports: &[SupportDocument],
+    hollows: &[HollowDocument],
+    thumbnail: Option<Vec<u8>>,
+    metadata: &[FileMetadata],
+) -> Result<bread_format::BreadFile, WriteBreadProjectError> {
+    crate::bread_file::to_file(
+        scene,
+        settings,
+        supports,
+        hollows,
+        thumbnail,
+        metadata,
+        &Default::default(),
+    )
+    .map(|(file, _)| file)
+}
 
 fn named(name: &str) -> Option<SceneMetadata> {
     Some(SceneMetadata {

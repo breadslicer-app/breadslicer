@@ -1,0 +1,5 @@
+{
+  "description": "The volumes file with its blocker belonging to node 9, which the scene does not have.",
+  "reason": "malformed",
+  "chunk": "VOLM"
+}

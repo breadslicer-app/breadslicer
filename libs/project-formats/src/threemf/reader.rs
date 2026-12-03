@@ -110,6 +110,7 @@ fn extract_payload(
                 hidden: Vec::new(),
                 locked: Vec::new(),
                 metadata: Vec::new(),
+                others: Default::default(),
             }),
             slice_fingerprint,
         )),

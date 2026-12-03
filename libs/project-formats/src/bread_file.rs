@@ -46,6 +46,7 @@ use sc_scene::{
     SubtreeResourceId, SurfaceTags,
 };
 
+use crate::bread_others::{MeshWas, OtherPrograms, is_others_paint, light_copy};
 use crate::error::{ReadBreadProjectError, WriteBreadProjectError};
 use crate::payload::FileMetadata;
 
@@ -117,7 +118,11 @@ impl fmt::Display for SurfaceNote {
 }
 
 /// `scene` and what rides with it, as the crate writes it. `settings` is the
-/// project settings document.
+/// project settings document. `others` is what other programs kept in the
+/// file the scene came from (#801): it goes back about the same nodes, or
+/// goes with a node that is gone. Also returns where each node and mesh of
+/// that file went, for the ownership check.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn to_file(
     scene: &Scene,
     settings: Option<Vec<u8>>,
@@ -125,7 +130,8 @@ pub(crate) fn to_file(
     hollows: &[HollowDocument],
     thumbnail: Option<Vec<u8>>,
     metadata: &[FileMetadata],
-) -> Result<bf::BreadFile, WriteBreadProjectError> {
+    others: &OtherPrograms,
+) -> Result<(bf::BreadFile, bf::Remap), WriteBreadProjectError> {
     let emptied: HashSet<NodeId> = supports.iter().map(|s| s.leaf).collect();
     let mut encoder = Encoder {
         scene,
@@ -139,6 +145,7 @@ pub(crate) fn to_file(
         open_subtrees: HashSet::new(),
         mesh_index: HashMap::new(),
         resources: HashMap::new(),
+        leaf_mesh: HashMap::new(),
     };
     for &root in scene.roots() {
         let index = encoder.node(root)?;
@@ -195,7 +202,35 @@ pub(crate) fn to_file(
             document: h.document.clone(),
         })
         .collect();
-    Ok(bf::BreadFile {
+    let volumes = encoder.volumes(others);
+    let program_data = others
+        .program_data
+        .iter()
+        .filter_map(|(node, entry)| {
+            let node = match node {
+                Some(id) => Some(*encoder.nodes.get(id)?),
+                None => None,
+            };
+            Some(bf::ProgramEntry {
+                node,
+                ..entry.clone()
+            })
+        })
+        .collect();
+    let mut surface = surface;
+    surface.extend(encoder.others_paint(others));
+    let remap = encoder.remap(others);
+    // Chunks this build does not know may name nodes or meshes by index:
+    // they go back only where every index still holds (spec section 7.4).
+    let other_chunks = if remap.is_identity()
+        && encoder.out.nodes.len() == others.nodes.len()
+        && encoder.out.meshes.len() == others.meshes.len()
+    {
+        others.chunks.clone()
+    } else {
+        Vec::new()
+    };
+    let file = bf::BreadFile {
         scene: encoder.out,
         settings,
         supports,
@@ -206,7 +241,11 @@ pub(crate) fn to_file(
         surface,
         roles,
         metadata,
-    })
+        volumes,
+        program_data,
+        other_chunks,
+    };
+    Ok((file, remap))
 }
 
 struct Encoder<'s> {
@@ -220,6 +259,8 @@ struct Encoder<'s> {
     /// held by the scene or a document for the whole encoding.
     mesh_index: HashMap<*const IndexedMesh, usize>,
     resources: HashMap<MeshResourceId, usize>,
+    /// The mesh each stored plain leaf shows, emptied support leaves too.
+    leaf_mesh: HashMap<NodeId, usize>,
 }
 
 impl Encoder<'_> {
@@ -268,9 +309,9 @@ impl Encoder<'_> {
                     vertices: Vec::new(),
                     triangles: Vec::new(),
                 });
-                bf::NodeKind::Leaf {
-                    mesh: self.out.meshes.len() - 1,
-                }
+                let mesh = self.out.meshes.len() - 1;
+                self.leaf_mesh.insert(id, mesh);
+                bf::NodeKind::Leaf { mesh }
             }
             NodeKind::Group { children } => bf::NodeKind::Group {
                 children: children
@@ -281,9 +322,11 @@ impl Encoder<'_> {
             // The format has no CSG nodes (bread-format#4), and nothing in
             // Breadslicer makes one yet.
             NodeKind::Csg { .. } => return Err(WriteBreadProjectError::Csg),
-            NodeKind::Leaf(LeafPayload::Mesh(arc)) => bf::NodeKind::Leaf {
-                mesh: self.mesh(arc),
-            },
+            NodeKind::Leaf(LeafPayload::Mesh(arc)) => {
+                let mesh = self.mesh(arc);
+                self.leaf_mesh.insert(id, mesh);
+                bf::NodeKind::Leaf { mesh }
+            }
             NodeKind::Leaf(LeafPayload::MeshResource(resource)) => bf::NodeKind::SharedLeaf {
                 resource: self.resource(*resource)?,
             },
@@ -371,6 +414,7 @@ impl Encoder<'_> {
                     document.push(value);
                 }
                 bf::SurfaceEntry {
+                    program: Some(bf::BREADSLICER.to_string()),
                     leaf,
                     kind: kind.code(),
                     version: SURFACE_DOCUMENT_VERSION,
@@ -378,6 +422,64 @@ impl Encoder<'_> {
                 }
             })
             .collect()
+    }
+
+    /// The volumes of other programs whose model is still stored, each about
+    /// its model's new index, its mesh stored once more.
+    fn volumes(&mut self, others: &OtherPrograms) -> Vec<bf::VolumeEntry> {
+        let mut out = Vec::new();
+        for (model, mesh, entry) in &others.volumes {
+            let Some(&model) = self.nodes.get(model) else {
+                continue;
+            };
+            let mesh = self.mesh(mesh);
+            out.push(bf::VolumeEntry {
+                model,
+                mesh,
+                ..entry.clone()
+            });
+        }
+        out
+    }
+
+    /// The paint of other programs whose leaf is still stored.
+    fn others_paint(&self, others: &OtherPrograms) -> Vec<bf::SurfaceEntry> {
+        others
+            .surface
+            .iter()
+            .filter_map(|(leaf, entry)| {
+                Some(bf::SurfaceEntry {
+                    leaf: *self.nodes.get(leaf)?,
+                    ..entry.clone()
+                })
+            })
+            .collect()
+    }
+
+    /// Where each node and mesh of the file `others` came from went.
+    fn remap(&self, others: &OtherPrograms) -> bf::Remap {
+        let nodes = others
+            .nodes
+            .iter()
+            .map(|id| self.nodes.get(id).copied())
+            .collect();
+        let meshes = others
+            .meshes
+            .iter()
+            .map(|was| match was {
+                MeshWas::Leaf(id) => self.leaf_mesh.get(id).copied(),
+                MeshWas::Resource(id) => self
+                    .resources
+                    .get(id)
+                    .and_then(|&r| self.out.mesh_resources.get(r).copied()),
+                MeshWas::Kept(weak) => {
+                    let arc = weak.upgrade()?;
+                    self.mesh_index.get(&Arc::as_ptr(&arc)).copied()
+                }
+                MeshWas::Unused => None,
+            })
+            .collect();
+        bf::Remap { nodes, meshes }
     }
 }
 
@@ -389,6 +491,7 @@ pub(crate) struct Opened {
     pub(crate) hollows: Vec<HollowDocument>,
     pub(crate) surface_notes: Vec<SurfaceNote>,
     pub(crate) metadata: Vec<FileMetadata>,
+    pub(crate) others: OtherPrograms,
 }
 
 /// Builds Breadslicer's scene from `file`, which the crate already checked.
@@ -398,6 +501,11 @@ pub(crate) fn from_file(
     file: bf::BreadFile,
     drafts: Drafts,
 ) -> Result<Opened, ReadBreadProjectError> {
+    let carries_others = !file.program_data.is_empty()
+        || !file.volumes.is_empty()
+        || !file.other_chunks.is_empty()
+        || file.surface.iter().any(is_others_paint);
+    let original = carries_others.then(|| Arc::new(light_copy(&file)));
     let bf::BreadFile {
         scene: stored,
         settings,
@@ -406,8 +514,28 @@ pub(crate) fn from_file(
         surface,
         roles,
         metadata,
+        volumes,
+        program_data,
+        other_chunks,
         ..
     } = file;
+    // What each mesh was: a shared resource's, a plain leaf's, or kept apart.
+    let meshes_were = carries_others.then(|| {
+        let mut was: Vec<Option<Result<usize, usize>>> = vec![None; stored.meshes.len()];
+        for (r, &mesh) in stored.mesh_resources.iter().enumerate() {
+            if let Some(slot) = was.get_mut(mesh) {
+                slot.get_or_insert(Err(r));
+            }
+        }
+        for (index, node) in stored.nodes.iter().enumerate() {
+            if let bf::NodeKind::Leaf { mesh } = node.kind
+                && let Some(slot) = was.get_mut(mesh)
+            {
+                slot.get_or_insert(Ok(index));
+            }
+        }
+        was
+    });
     let mut meshes: Vec<IndexedMesh> = stored.meshes.into_par_iter().map(mesh_in).collect();
     give_roles(
         &mut meshes,
@@ -464,7 +592,38 @@ pub(crate) fn from_file(
         scene.add_root(nodes[root])?;
     }
 
+    let (others_paint, surface): (Vec<_>, Vec<_>) = surface.into_iter().partition(is_others_paint);
     let surface_notes = paint(&mut scene, &nodes, surface);
+    let others = match (original, meshes_were) {
+        (Some(original), Some(was)) => OtherPrograms {
+            program_data: program_data
+                .into_iter()
+                .map(|entry| (entry.node.map(|index| nodes[index]), entry))
+                .collect(),
+            volumes: volumes
+                .into_iter()
+                .map(|entry| (nodes[entry.model], meshes[entry.mesh].clone(), entry))
+                .collect(),
+            surface: others_paint
+                .into_iter()
+                .map(|entry| (nodes[entry.leaf], entry))
+                .collect(),
+            chunks: other_chunks,
+            nodes: nodes.clone(),
+            meshes: was
+                .into_iter()
+                .enumerate()
+                .map(|(mesh, was)| match was {
+                    Some(Ok(leaf)) => MeshWas::Leaf(nodes[leaf]),
+                    Some(Err(resource)) => MeshWas::Resource(resources[resource]),
+                    None if mesh < meshes.len() => MeshWas::Kept(Arc::downgrade(&meshes[mesh])),
+                    None => MeshWas::Unused,
+                })
+                .collect(),
+            original: Some(original),
+        },
+        _ => OtherPrograms::default(),
+    };
     let metadata = metadata
         .into_iter()
         .map(|entry| FileMetadata {
@@ -526,6 +685,7 @@ pub(crate) fn from_file(
         hollows,
         surface_notes,
         metadata,
+        others,
     })
 }
 

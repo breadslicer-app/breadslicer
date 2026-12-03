@@ -1,0 +1,315 @@
+{
+  "description": "Two copies of a shared cube with paint that splits triangles (document version 2). On the left copy, supports both ways (kind 3): triangle 0 must touch all over, and triangles 4, 5 and 11 are split on one, two and three sides, with a split inside a split; and detail (kind 0) at the strengths 255, 3, 17, 18 and 128, which take one to ten groups. On the right copy, supports both ways as version 1 runs.",
+  "meta": null,
+  "meshes": [
+    {
+      "meta": {
+        "name": "shared cube",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    }
+  ],
+  "mesh_resources": [0],
+  "nodes": [
+    {
+      "kind": "shared leaf",
+      "meta": {
+        "name": "left",
+        "comment": null
+      },
+      "transform": {
+        "linear": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "translation": [2.0, 0.0, 0.0]
+      },
+      "resource": 0
+    },
+    {
+      "kind": "shared leaf",
+      "meta": {
+        "name": "right",
+        "comment": null
+      },
+      "transform": {
+        "linear": [
+          [0.0, -0.5, 0.0],
+          [0.5, 0.0, 0.0],
+          [0.0, 0.0, 0.5]
+        ],
+        "translation": [-3.25, 0.1, 0.001]
+      },
+      "resource": 0
+    }
+  ],
+  "subtrees": [],
+  "roots": [0, 1],
+  "settings": null,
+  "supports": [],
+  "hollows": [],
+  "thumbnail": null,
+  "support_previews": [],
+  "surface": [
+    {
+      "program": "example-slicer",
+      "leaf": 0,
+      "kind": 0,
+      "version": 2,
+      "document_size": 86,
+      "document_sha256": "b6b27fecda264886ddea4dabe85d7bda194c60851597bd4631905f01e90254da",
+      "paint": [
+        {
+          "triangle": 1,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 255
+            }
+          ]
+        },
+        {
+          "triangle": 2,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.5, 0.5, 0.0],
+                [0.5, 0.0, 0.5]
+              ],
+              "value": 3
+            },
+            {
+              "corners": [
+                [0.5, 0.5, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.5, 0.5]
+              ],
+              "value": 17
+            },
+            {
+              "corners": [
+                [0.0, 0.5, 0.5],
+                [0.0, 0.0, 1.0],
+                [0.5, 0.0, 0.5]
+              ],
+              "value": 18
+            },
+            {
+              "corners": [
+                [0.5, 0.5, 0.0],
+                [0.0, 0.5, 0.5],
+                [0.5, 0.0, 0.5]
+              ],
+              "value": 128
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 0,
+      "kind": 3,
+      "version": 2,
+      "document_size": 86,
+      "document_sha256": "0a0310b891394b65ef0767d16d2576ac52c319b757fdea25bc565edb32d77600",
+      "paint": [
+        {
+          "triangle": 0,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 1
+            }
+          ]
+        },
+        {
+          "triangle": 4,
+          "pieces": [
+            {
+              "corners": [
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                [0.5, 0.5, 0.0]
+              ],
+              "value": 2
+            },
+            {
+              "corners": [
+                [0.5, 0.5, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 0
+            }
+          ]
+        },
+        {
+          "triangle": 5,
+          "pieces": [
+            {
+              "corners": [
+                [0.0, 1.0, 0.0],
+                [0.0, 0.5, 0.5],
+                [0.5, 0.5, 0.0]
+              ],
+              "value": 1
+            },
+            {
+              "corners": [
+                [0.0, 0.5, 0.5],
+                [0.0, 0.25, 0.75],
+                [0.25, 0.5, 0.25]
+              ],
+              "value": 2
+            },
+            {
+              "corners": [
+                [0.0, 0.25, 0.75],
+                [0.0, 0.0, 1.0],
+                [0.25, 0.25, 0.5]
+              ],
+              "value": 1
+            },
+            {
+              "corners": [
+                [0.25, 0.25, 0.5],
+                [0.5, 0.5, 0.0],
+                [0.25, 0.5, 0.25]
+              ],
+              "value": 0
+            },
+            {
+              "corners": [
+                [0.0, 0.25, 0.75],
+                [0.25, 0.25, 0.5],
+                [0.25, 0.5, 0.25]
+              ],
+              "value": 2
+            },
+            {
+              "corners": [
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                [0.5, 0.5, 0.0]
+              ],
+              "value": 0
+            }
+          ]
+        },
+        {
+          "triangle": 11,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.5, 0.5, 0.0],
+                [0.5, 0.0, 0.5]
+              ],
+              "value": 0
+            },
+            {
+              "corners": [
+                [0.5, 0.5, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.5, 0.5]
+              ],
+              "value": 1
+            },
+            {
+              "corners": [
+                [0.0, 0.5, 0.5],
+                [0.0, 0.0, 1.0],
+                [0.5, 0.0, 0.5]
+              ],
+              "value": 2
+            },
+            {
+              "corners": [
+                [0.5, 0.0, 0.5],
+                [0.5, 0.5, 0.0],
+                [0.25, 0.5, 0.25]
+              ],
+              "value": 1
+            },
+            {
+              "corners": [
+                [0.25, 0.5, 0.25],
+                [0.0, 0.5, 0.5],
+                [0.5, 0.0, 0.5]
+              ],
+              "value": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 1,
+      "kind": 3,
+      "version": 1,
+      "document_size": 76,
+      "document_sha256": "01b29da7e73b8c214b8bf685971138f67b6ddf490393280fbd237eaf6a6bf2ef",
+      "paint": [
+        {
+          "triangle": 0,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 1
+            }
+          ]
+        },
+        {
+          "triangle": 1,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 1
+            }
+          ]
+        },
+        {
+          "triangle": 5,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 2
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "roles": [],
+  "metadata": [],
+  "program_data": [],
+  "volumes": []
+}

@@ -15,6 +15,7 @@ use sc_print_primitives::{
     AdaptiveLayers, MaterialId, OutputFormatBinding, PositiveFiniteMm, PrinterId,
 };
 
+use crate::bread_others::OtherPrograms;
 use crate::messages::ProfileRefWarning;
 
 /// Project-level data stored next to the scene in a project file.
@@ -65,6 +66,10 @@ pub struct ProjectPayload {
     /// designer, license, lasting ids and the like, written back on save so
     /// opening and saving a file never loses them.
     pub metadata: Vec<FileMetadata>,
+    /// What other programs kept in the file (#801): their program data,
+    /// volumes, paint and the chunks this build does not know, carried
+    /// unread and written back on save.
+    pub others: OtherPrograms,
 }
 
 /// One entry of a `.bread` file's metadata (#607): a key and its value,
