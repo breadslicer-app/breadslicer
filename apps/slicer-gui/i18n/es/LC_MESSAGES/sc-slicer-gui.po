@@ -11014,6 +11014,10 @@ msgid_plural "Reinforce {n} weak supports"
 msgstr[0] "Reforzar {n} soporte débil"
 msgstr[1] "Reforzar {n} soportes débiles"
 
+msgctxt "SlicePanel"
+msgid "Anti-aliasing"
+msgstr "Antialiasing"
+
 msgctxt "SupportDialog"
 msgid "Wait for the supports being made, then reinforce them."
 msgstr "Esperá a que terminen los soportes y reforzalos después."
