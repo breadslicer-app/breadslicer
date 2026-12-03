@@ -614,6 +614,30 @@ fn generate_analyzes_the_islands_on_its_own() {
     });
 }
 
+/// The supports' prescan waits for a repair, running or about to start on
+/// what came in, and a running one stops for it: it would scan meshes the
+/// repair replaces and take every core from it (#803).
+#[test]
+fn the_prescan_waits_for_a_repair() {
+    on_fresh_slint_thread(|| {
+        let w = window_with(one(slab(None)));
+        w.ctrl.set_section(WorkspaceSection::Supports);
+
+        w.window.set_repair_on_import_pending(true);
+        assert!(
+            !w.supports.prescan_look_for_test(),
+            "waits for the repair on import"
+        );
+        w.window.set_repair_on_import_pending(false);
+        assert!(w.supports.prescan_look_for_test(), "starts once it is done");
+
+        w.window.set_repairing_in_progress(true);
+        assert!(!w.supports.prescan_look_for_test(), "stops for a repair");
+        w.window.set_repairing_in_progress(false);
+        assert!(w.supports.prescan_look_for_test(), "starts again after it");
+    });
+}
+
 /// The Supports tab measures its forces on its own once the scene stands
 /// still (#245): a quiet slice, with no card, once per scene; none outside
 /// the tab or while the held slice is the scene's. Any other slice asked
