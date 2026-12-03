@@ -70,6 +70,14 @@ pub struct SupportContact {
 }
 
 impl SupportContact {
+    /// The point the review knows this tip by (#800): the centre of its
+    /// round end, the contact point, or where it ends when it has none.
+    /// The review's loads name tips by it, so whatever matches a tip to
+    /// them goes by it too.
+    pub fn named_at(&self) -> [f64; 3] {
+        self.ball.unwrap_or(self.tip)
+    }
+
     fn of_cone(
         cone: &ContactCone,
         penetration_mm: f64,

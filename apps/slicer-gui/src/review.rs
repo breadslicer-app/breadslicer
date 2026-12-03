@@ -122,7 +122,7 @@ pub(crate) fn review_leaves<'l>(
 }
 
 /// The stretches of `contact`, each point where `at` says it lands.
-fn contact_cones(
+pub(crate) fn contact_cones(
     contact: &SupportContact,
     at: impl Fn([f64; 3]) -> [f64; 3] + Copy,
 ) -> impl Iterator<Item = TipCone> {

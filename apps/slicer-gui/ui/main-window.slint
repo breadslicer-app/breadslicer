@@ -678,6 +678,7 @@ export component MainWindow inherits Window {
     callback stress-frame-toggled(bool);
     // How many supports the frame found weak (#247), and the button.
     in property <int> slice-timeline-weak-supports;
+    in property <bool> stress-reinforcing;
     callback stress-reinforce();
     in-out property <bool> stress-open: true;
     callback stress-paint-toggled(bool);
@@ -2697,6 +2698,7 @@ export component MainWindow inherits Window {
                             root.stress-frame-toggled(on);
                         }
                         weak-supports: root.slice-timeline-weak-supports;
+                        reinforcing: root.stress-reinforcing;
                         reinforce => {
                             root.stress-reinforce();
                         }

@@ -925,7 +925,9 @@ impl AppState {
                 else {
                     return;
                 };
-                supports.reinforce(&ui, stress.weak_supports());
+                if let Some(job) = stress.reinforce_job() {
+                    supports.reinforce(&ui, job, stress.no_help());
+                }
             });
         }
         WindowDrivers {
