@@ -11050,10 +11050,6 @@ msgctxt "StressCard"
 msgid "Reinforcing…"
 msgstr "Reforzando…"
 
-msgctxt "SlicePanel"
-msgid "Anti-aliasing"
-msgstr "Antialiasing"
-
 msgctxt "Inspector"
 msgid "LEAN BACK"
 msgstr "INCLINAR HACIA ATRÁS"
