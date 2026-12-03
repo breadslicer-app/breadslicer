@@ -896,6 +896,7 @@ export component MainWindow inherits Window {
     // match the held slice, then lowered again after a short delay; shows
     // the transient "already up to date" hint in the Slice panel.
     in property <bool> slice-up-to-date: false;
+    in property <string> slice-up-to-date-text;
     // The Slice tab's PRINT SETUP open or folded (#578), as left.
     in-out property <bool> slice-setup-open: true;
     // What Slice every plate did, line by line, until the next slice (#547).
@@ -3229,6 +3230,7 @@ export component MainWindow inherits Window {
                                 }
                                 slicing: root.slicing-in-progress;
                                 up-to-date: root.slice-up-to-date;
+                                up-to-date-text: root.slice-up-to-date-text;
                                 every-plate-note: root.slice-every-plate-note;
                                 hidden-note: root.slice-hidden-note;
                                 layer-count: root.slice-layer-count;
