@@ -758,7 +758,7 @@ pub(crate) fn reinforcement(
 ) -> Option<Reinforcement> {
     if session.is_bar(id) {
         session.bar_tip_mm(id)?;
-        let grow = (utilization * REINFORCE_MARGIN)
+        let grow = (utilization / REINFORCE_TO)
             .cbrt()
             .clamp(1.05, REINFORCE_MOST);
         return Some(Reinforcement::Bar(grow));
@@ -935,8 +935,9 @@ struct Reinforcing {
     slot: Arc<std::sync::Mutex<Option<Option<ReinforcePlan>>>>,
 }
 
-/// How much more a weak spot is made to hold than the frame asked (#247).
-const REINFORCE_MARGIN: f64 = 1.2;
+/// The share of what it holds a weak spot is widened to take (#247,
+/// #812): half, painted yellow, clear of the red it was.
+const REINFORCE_TO: f64 = 0.5;
 
 /// The most a reinforcement widens a part at once (#247): a support far
 /// past what it holds takes another press.
@@ -949,7 +950,7 @@ const TIP_OF_SHAFT: f64 = 0.9;
 /// The widths that make support `id` of `session` hold `utilization` times
 /// what it does now, at its `part` worst off (#247): the stress at a part
 /// falls with its width cubed in bending and squared when pulled, so its
-/// width grows by the cube root, with a margin, at most
+/// width grows by the cube root, to take [`REINFORCE_TO`], at most
 /// [`REINFORCE_MOST`]. A tip that would reach its shaft widens the shaft
 /// too. `None` for a support with no part to widen (a brace, a twig).
 pub(crate) fn reinforced_sizes(
@@ -959,7 +960,7 @@ pub(crate) fn reinforced_sizes(
     part: bread_structure::Part,
 ) -> Option<PartSizes> {
     let parts = session.parts_of(id)?;
-    let grow = (utilization * REINFORCE_MARGIN)
+    let grow = (utilization / REINFORCE_TO)
         .cbrt()
         .clamp(1.05, REINFORCE_MOST);
     match part {
