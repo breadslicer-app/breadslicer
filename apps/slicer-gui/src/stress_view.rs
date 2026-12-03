@@ -259,6 +259,58 @@ struct Held {
     sets: Vec<DrawnSet>,
     /// The slice's plate frame.
     frame: PlateFrame,
+    /// How much more each support's tips hold than when the loads were
+    /// measured, by set and id: a tip made wider since (Reinforce) holds
+    /// more with the same pull.
+    grown: HashMap<(usize, String), f64>,
+}
+
+impl Held {
+    /// What [`support_shares`] paints, with the tips made wider since the
+    /// loads were measured holding more.
+    fn tip_shares(&self, at: Option<usize>) -> Vec<Vec<(String, f64)>> {
+        let mut shares = support_shares(&self.loads, &self.owners, self.sets.len(), at);
+        for (set, list) in shares.iter_mut().enumerate() {
+            for (id, share) in list.iter_mut() {
+                if let Some(grown) = self.grown.get(&(set, id.clone())) {
+                    *share /= grown;
+                }
+            }
+        }
+        shares
+    }
+
+    /// The weak spots Reinforce works on (#247, #812): those the frame
+    /// finds, and the tips whose own pull paints them red.
+    fn weak(&self, found: &FrameShares) -> Vec<Vec<crate::support_frame::WeakSpot>> {
+        let mut weak = found.weak();
+        weak.resize(self.sets.len(), Vec::new());
+        for (list, tips) in weak.iter_mut().zip(self.tip_shares(None)) {
+            for (id, u) in tips {
+                if u < crate::support_frame::WEAK_FROM {
+                    continue;
+                }
+                match list.iter_mut().find(|(own, _, _)| *own == id) {
+                    Some(spot) if spot.1 < u => *spot = (id, u, bread_structure::Part::Tip),
+                    Some(_) => {}
+                    None => list.push((id, u, bread_structure::Part::Tip)),
+                }
+            }
+        }
+        weak
+    }
+}
+
+/// Each support's widest tip in `session`, by id, mm.
+fn tip_radii(session: &sc_geom::supports::SupportSession) -> HashMap<String, f64> {
+    let mut radii: HashMap<String, f64> = HashMap::new();
+    for piece in session.pieces() {
+        for contact in &piece.contacts {
+            let slot = radii.entry(piece.id.clone()).or_insert(0.0);
+            *slot = slot.max(contact.tip_radius_mm);
+        }
+    }
+    radii
 }
 
 /// The frame check running (#244): the review it is for, its cancel flag,
@@ -318,6 +370,10 @@ pub(crate) struct StressView {
     /// The scene the supports' paint last followed: an edit of the supports
     /// draws the paint again on their new shape at once.
     followed: Cell<Option<crate::scene_document::SceneRevision>>,
+    /// A press of Reinforce is landing: once its supports are in the
+    /// scene, the frame is checked again on them, so their colours show
+    /// what they hold now.
+    check_when_followed: Cell<bool>,
 }
 
 impl std::fmt::Debug for StressView {
@@ -346,6 +402,7 @@ impl StressView {
             check_poll: slint::Timer::default(),
             no_help: Rc::default(),
             followed: Cell::new(None),
+            check_when_followed: Cell::new(false),
         });
         let weak = Rc::downgrade(&view);
         ui.on_stress_frame_toggled(move |_| {
@@ -427,6 +484,7 @@ impl StressView {
             owners,
             sets,
             frame,
+            grown: HashMap::new(),
         });
         self.layer_seen.set(None);
         let at = self.paint_layer(&ui);
@@ -481,7 +539,7 @@ impl StressView {
             let Some(held) = held.as_ref() else {
                 return;
             };
-            let mut shares = support_shares(&held.loads, &held.owners, held.sets.len(), at);
+            let mut shares = held.tip_shares(at);
             // The frame's worst, where it was checked (#244).
             if let Some((_, found)) = self
                 .checked
@@ -641,7 +699,7 @@ impl StressView {
         let no_help = self.no_help.borrow();
         held.sets
             .iter()
-            .zip(found.weak())
+            .zip(held.weak(found))
             .map(|(drawn, weak)| {
                 weak.iter()
                     .filter(|(id, u, part)| {
@@ -663,7 +721,7 @@ impl StressView {
         if *checked_for != self.generation.get() {
             return None;
         }
-        let weak = found.weak();
+        let weak = held.weak(found);
         weak.iter()
             .any(|w| !w.is_empty())
             .then(|| crate::support_frame::ReinforceJob {
@@ -769,9 +827,39 @@ impl StressView {
             return;
         }
         if let Some(held) = self.held.borrow_mut().as_mut() {
+            // A tip made wider holds more: what it held goes up with its
+            // area.
+            for (set, (was, is)) in held.sets.iter().zip(&now).enumerate() {
+                if Arc::ptr_eq(&was.session, &is.session) {
+                    continue;
+                }
+                let before = tip_radii(&was.session);
+                for (id, radius) in tip_radii(&is.session) {
+                    let Some(&old) = before.get(&id) else {
+                        continue;
+                    };
+                    if old > 0.0 && (radius - old).abs() > 1e-9 {
+                        *held.grown.entry((set, id)).or_insert(1.0) *= (radius / old).powi(2);
+                    }
+                }
+            }
             held.sets = now;
         }
+        if self.check_when_followed.take() {
+            // The frame found before was checked on the supports as they
+            // were: check it again on the ones Reinforce made.
+            *self.checked.borrow_mut() = None;
+            self.draw_supports(self.paint_layer(ui));
+            self.check_frame();
+            return;
+        }
         self.draw_supports(self.paint_layer(ui));
+    }
+
+    /// A press of Reinforce is being made (#247): once its supports land,
+    /// they are painted with what they hold then.
+    pub(crate) fn reinforcing(&self) {
+        self.check_when_followed.set(true);
     }
 
     /// A click on the scene in the Slice tab (#245): the layer it lands on

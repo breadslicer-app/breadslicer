@@ -29,9 +29,9 @@ use crate::support_persist::DrawnSet;
 /// A weak support: its id, its utilisation and the part worst off.
 pub(crate) type WeakSpot = (String, f64, Part);
 
-/// A support whose frame utilisation passes 1 by more than this is a weak
-/// spot to reinforce (#247).
-pub(crate) const WEAK_FROM: f64 = 1.0;
+/// A support whose frame utilisation reaches this is a weak spot to
+/// reinforce (#247, #812): from here on the stress paint shows it red.
+pub(crate) const WEAK_FROM: f64 = 0.75;
 
 /// What a press of Reinforce works on (#247): the loads and frame of the
 /// slice, the sets in force, and the supports the frame found weak in each.
