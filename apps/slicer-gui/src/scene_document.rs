@@ -382,6 +382,9 @@ pub(crate) struct SceneDocument {
     /// consulted by the re-slice decision. Cleared when a scene is installed or
     /// cleared: fresh geometry means the old slices no longer describe it.
     slice_result: RefCell<Option<SliceResult>>,
+    /// Whether the held slice exports with the surfaces that face up
+    /// smoothed (#814), as Preferences has it.
+    z_aa: Cell<bool>,
     /// Set when the undo-stack cap evicts an applied edit since the held slice
     /// result was recorded. Mirrors [`Self::evicted_since_save`] for the slice
     /// point, so the empty-stack comparison in [`Self::slice_geometry_changed`]
@@ -594,6 +597,7 @@ impl SceneDocument {
             evicted_head: Cell::new(None),
             unsaved_project_state: Cell::new(false),
             slice_result: RefCell::new(None),
+            z_aa: Cell::new(false),
             evicted_since_slice: Cell::new(false),
             slice_generation: Cell::new(0),
             print_format: Cell::new(None),
@@ -1333,6 +1337,19 @@ impl SceneDocument {
         if let Some(held) = self.slice_result.borrow_mut().as_mut() {
             held.params.aa_level = level;
         }
+    }
+
+    /// Makes the held slice export with the surfaces that face up smoothed
+    /// (#814), or not. Like the anti-aliasing level (#19), it only changes
+    /// what an export draws, so the slice stays current.
+    pub(crate) fn follow_z_aa(&self, on: bool) {
+        self.z_aa.set(on);
+    }
+
+    /// Whether an export of the held slice smooths the surfaces that face up
+    /// (#814).
+    pub(crate) fn z_aa(&self) -> bool {
+        self.z_aa.get()
     }
 
     /// Returns the held slice, or `None` when the current scene has not been

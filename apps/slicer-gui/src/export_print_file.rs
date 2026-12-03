@@ -239,6 +239,53 @@ fn prepare_export_of(
     export_job(held, &scene, &printer, &material)
 }
 
+/// [`prepare_export_of`] for a file to write: with the surfaces that face up
+/// smoothed when Preferences asks for Z anti-aliasing (#814), the models
+/// cut on the writer's thread. An estimate reads [`prepare_export_of`].
+fn prepare_write_of(
+    document: &SceneDocument,
+    scene: Option<Scene>,
+) -> Result<ExportJob, ExportFailure> {
+    let cut = scene.clone();
+    let job = prepare_export_of(document, scene)?;
+    if !document.z_aa() {
+        return Ok(job);
+    }
+    let (Some(scene), Some(held)) = (cut, document.held_slice()) else {
+        return Ok(job);
+    };
+    let (printer, material) = load_selected_profiles(&held.params.printer, &held.params.resin)
+        .map_err(|err| ExportFailure::Prepare(Box::new(err)))?;
+    let sessions = document.support_sessions();
+    let owners = document
+        .with_scene(|spatial| crate::support_persist::support_owners(spatial, &sessions))
+        .unwrap_or_default();
+    // Every support leaf stays whole: generated, imported, the one raft.
+    let supports = sc_sl1cer::sliceable_leaves(&scene)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&leaf| {
+            scene
+                .mesh_at_leaf(leaf)
+                .is_ok_and(sc_geom::supports::is_any_support_mesh)
+        })
+        .collect();
+    let params = SlicingParams {
+        layer_height_request: None,
+        first_layer_height: held.params.first_layer_height,
+        aa_level: held.params.aa_level,
+        adaptive: held.params.adaptive_layers,
+    };
+    Ok(job.with_z_source(sc_print_glue::ZSource {
+        scene,
+        printer,
+        material,
+        params,
+        owners,
+        supports,
+    }))
+}
+
 /// Check that `scene` and the profiles the held slice was cut under still give
 /// its schedule and the values its layers were cut with, then prepare its
 /// export under those profiles.
@@ -337,7 +384,7 @@ async fn run_export_flow(
 ) {
     // Before the dialog: asking for a filename and refusing afterwards is the
     // ordering to avoid.
-    let job = match prepare_export_of(&document, scene) {
+    let job = match prepare_write_of(&document, scene) {
         Ok(job) => job,
         Err(err) => {
             show_export_failure(&dialogs, None, err);
@@ -461,7 +508,7 @@ pub(crate) async fn write_for_sending(
         .slice_params()
         .and_then(|params| ctrl.scene_of_plate(params.plate))
         .map(|(scene, _)| scene);
-    let job = match prepare_export_of(&document, scene) {
+    let job = match prepare_write_of(&document, scene) {
         Ok(job) => job,
         Err(err) => {
             show_export_failure(&dialogs, None, err);
@@ -641,7 +688,7 @@ async fn run_export_every_plate(
             break;
         }
         let scene = ctrl.scene_of_plate(plate).map(|(scene, _)| scene);
-        let job = match prepare_export_of(&document, scene) {
+        let job = match prepare_write_of(&document, scene) {
             Ok(job) => job,
             Err(err) => {
                 show_export_failure(&dialogs, None, err);

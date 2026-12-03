@@ -289,11 +289,17 @@ impl<'a> Frames<'a> {
         use_rows: impl FnOnce(&[RleRun]) -> R,
     ) -> R {
         let pixels = layer_pixels(&self.layers[index], self.raster);
+        // The surfaces that face up, smoothed (#814).
+        let composed = self
+            .raster
+            .z_layers()
+            .and_then(|z| z.compose(index, pixels.runs(), &self.pixel_map, self.raster));
+        let rows = composed.as_deref().unwrap_or(pixels.runs());
         match self.rotation {
-            PanelRotation::None => use_rows(pixels.runs()),
+            PanelRotation::None => use_rows(rows),
             PanelRotation::Ccw90 => {
                 turn_ccw(
-                    pixels.runs(),
+                    rows,
                     self.width,
                     self.height,
                     &mut scratch.lit,

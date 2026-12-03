@@ -174,6 +174,11 @@ pub(crate) fn slice(args: SliceArgs, libraries: &ProfileLibraries) -> Result<()>
             // again as a "Caused by" line.
             .map_err(|err| anyhow!("{err}"))?;
             report_fallbacks(job.config(), &mut std::io::stderr());
+            let job = if options.z_aa {
+                job.with_z_layers(z_layers_of(&scene, &printer, &material, options)?)
+            } else {
+                job
+            };
             job.write(&target_path, format, None)?;
         }
     }
@@ -265,15 +270,7 @@ pub(crate) fn slice_scene(
     material: &EffectiveMaterial,
     options: &PlateOptions,
 ) -> Result<SlicedPlate> {
-    let params = SlicingParams {
-        layer_height_request: options.layer_height,
-        first_layer_height: options.first_layer_height,
-        aa_level: options.aa,
-        adaptive: options.adaptive_layers.map(|range| AdaptiveLayers {
-            min_mm: range.min_mm,
-            max_mm: range.max_mm,
-        }),
-    };
+    let params = slicing_params(options);
     match slice_plate(
         scene,
         printer,
@@ -292,6 +289,47 @@ pub(crate) fn slice_scene(
             Err(anyhow!("mesh validation failed; slicing aborted"))
         }
         Err(SlicePlateError::Engine(other)) => Err(other.into()),
+    }
+}
+
+/// The models of `scene` cut inside each layer, and its supports, for Z
+/// anti-aliasing (#814).
+fn z_layers_of(
+    scene: &Scene,
+    printer: &PrinterProfile,
+    material: &EffectiveMaterial,
+    options: &PlateOptions,
+) -> Result<Option<std::sync::Arc<sc_sla_formats::z_aa::ZLayers>>> {
+    let params = slicing_params(options);
+    let owners = support_owners(scene);
+    let supports: Vec<NodeId> = sliceable_leaves(scene)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&leaf| is_support_leaf(scene, leaf))
+        .collect();
+    let z = sc_print_glue::z_layers(
+        scene,
+        printer,
+        material,
+        &params,
+        &owners,
+        &supports,
+        &CancelToken::new(),
+    )
+    .map_err(|err| anyhow!("Z anti-aliasing: {err}"))?;
+    Ok(z.map(std::sync::Arc::new))
+}
+
+/// The slicing inputs `options` name.
+fn slicing_params(options: &PlateOptions) -> SlicingParams {
+    SlicingParams {
+        layer_height_request: options.layer_height,
+        first_layer_height: options.first_layer_height,
+        aa_level: options.aa,
+        adaptive: options.adaptive_layers.map(|range| AdaptiveLayers {
+            min_mm: range.min_mm,
+            max_mm: range.max_mm,
+        }),
     }
 }
 

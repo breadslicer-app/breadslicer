@@ -498,6 +498,10 @@ pub(crate) struct AppSettings {
         skip_serializing_if = "is_default_aa_level"
     )]
     aa_level: AaLevel,
+    /// Whether the surfaces that face up are smoothed with Z anti-aliasing
+    /// on export (#814). Omitted in TOML while off (the default).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    z_aa: bool,
     /// Whether the support scans run in the background while the scene sits
     /// still, so Generate Supports starts from them. Omitted in TOML while off
     /// (the default).
@@ -657,6 +661,7 @@ impl Default for AppSettings {
             favourite_resins: BTreeSet::new(),
             output_format_by_printer: BTreeMap::new(),
             aa_level: default_aa_level(),
+            z_aa: false,
             prescan_supports: default_prescan_supports(),
             smooth_models: default_smooth_models(),
             frame_rate: FrameRateCap::default(),
@@ -781,6 +786,14 @@ impl AppSettings {
 
     pub(crate) fn set_aa_level(&mut self, level: AaLevel) {
         self.aa_level = level;
+    }
+
+    pub(crate) fn z_aa(&self) -> bool {
+        self.z_aa
+    }
+
+    pub(crate) fn set_z_aa(&mut self, on: bool) {
+        self.z_aa = on;
     }
 
     pub(crate) fn prescan_supports(&self) -> bool {
