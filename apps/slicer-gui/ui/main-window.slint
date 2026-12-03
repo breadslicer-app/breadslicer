@@ -784,6 +784,7 @@ export component MainWindow inherits Window {
     // Adaptive layer heights (#60), as the Slice tab shows them.
     in-out property <bool> slice-adaptive-on;
     in-out property <int> slice-aa-index;
+    in-out property <bool> slice-z-aa;
     in property <float> slice-adaptive-min;
     in property <float> slice-adaptive-max;
     in property <string> slice-adaptive-note;
@@ -1030,6 +1031,7 @@ export component MainWindow inherits Window {
     callback slice-first-layer-height-edited(string);
     callback slice-adaptive-layers-changed(bool, float, float);
     callback slice-aa-picked(int);
+    callback slice-z-aa-toggled(bool);
     // The Slice panel's export action: write the held slice as the
     // selected printer file.
     callback slice-export-requested();
@@ -3227,6 +3229,10 @@ export component MainWindow inherits Window {
                                 aa-index <=> root.slice-aa-index;
                                 aa-picked(i) => {
                                     root.slice-aa-picked(i);
+                                }
+                                z-aa-on <=> root.slice-z-aa;
+                                z-aa-toggled(on) => {
+                                    root.slice-z-aa-toggled(on);
                                 }
                                 slicing: root.slicing-in-progress;
                                 up-to-date: root.slice-up-to-date;

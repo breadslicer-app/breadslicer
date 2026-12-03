@@ -370,6 +370,7 @@ fn apply_snapshot_to_settings(settings: &mut AppSettings, snap: &PreferencesSnap
     settings.set_favourite_resins(snap.favourite_resins.clone());
     settings.set_output_format_by_printer(snap.output_format_by_printer.clone());
     settings.set_aa_level(snap.aa_level);
+    settings.set_z_aa(snap.z_aa);
     settings.set_prescan_supports(snap.prescan_supports);
     settings.set_smooth_models(snap.smooth_models);
     settings.set_frame_rate(snap.frame_rate);
@@ -547,6 +548,7 @@ impl AppState {
             favourite_resins: settings.favourite_resins(),
             output_format_by_printer: settings.output_format_by_printer(),
             aa_level: settings.aa_level(),
+            z_aa: settings.z_aa(),
             prescan_supports: settings.prescan_supports(),
             smooth_models: settings.smooth_models(),
             frame_rate: settings.frame_rate(),

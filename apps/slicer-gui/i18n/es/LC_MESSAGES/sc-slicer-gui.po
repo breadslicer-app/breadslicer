@@ -9305,6 +9305,11 @@ msgstr "Capas adaptativas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "SlicePanel"
+msgid "Smooth the surfaces facing up (Z anti-aliasing)"
+msgstr "Suavizar las caras que miran hacia arriba (antialiasing en Z)"
+
+#: ui/workspace/inspectors.slint
+msgctxt "SlicePanel"
 msgid "Thinnest layer"
 msgstr "Capa más fina"
 
