@@ -12118,3 +12118,40 @@ msgstr[1] "Lo que está dentro del lazo pasó a ser un objeto aparte. {n} partes
 msgctxt "SplitBodies"
 msgid "Split what the loop holds into its own object."
 msgstr "Lo que está dentro del lazo pasó a ser un objeto aparte."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with Lines"
+msgstr "Separar con líneas"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with lines: seen from above, each line drawn across the plate splits the parts"
+msgstr "Separar con líneas: vista desde arriba, cada línea que dibujás sobre la cama separa las partes"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Draw a line across the plate between the parts: each line splits them into the zones it makes, one object per zone. A line that stops short goes on to the edge. Esc puts the tool away."
+msgstr "Dibujá una línea sobre la cama entre las partes: cada línea las separa en las zonas que arma, un objeto por zona. Una línea que no llega al borde sigue sola hasta el borde. Esc guarda la herramienta."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "There is no model on this plate for the line to split."
+msgstr "No hay ningún modelo en esta cama para que la línea separe."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: every part stands on the same side of the line."
+msgstr "No se separó nada: todas las partes quedan del mismo lado de la línea."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split along the line. 1 part the line crosses went to the side its middle is on."
+msgid_plural "Split along the line. {n} parts the line crosses went to the side their middle is on."
+msgstr[0] "Separado por la línea. 1 parte que la línea corta fue al lado donde cae su centro."
+msgstr[1] "Separado por la línea. {n} partes que la línea corta fueron al lado donde cae su centro."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split along the line."
+msgstr "Separado por la línea."

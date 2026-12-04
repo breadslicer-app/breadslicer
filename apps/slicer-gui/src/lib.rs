@@ -138,6 +138,7 @@ mod resin_cost;
 mod slice_run;
 mod slice_selection;
 mod split_bodies;
+mod split_lines;
 mod start_dialog;
 mod startup_token;
 mod support_edges;

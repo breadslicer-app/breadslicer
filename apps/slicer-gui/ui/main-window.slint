@@ -485,6 +485,7 @@ export component MainWindow inherits Window {
         }
         root.hollow-lasso-tool = false;
         root.split-lasso-tool = false;
+        root.split-lines-tool = false;
         if root.dead-zone-tool {
             root.dead-zone-tool-toggled(false);
         }
@@ -565,6 +566,15 @@ export component MainWindow inherits Window {
         root.tab-tools-changed();
     }
     changed split-lasso-tool => {
+        if root.split-lasso-tool {
+            root.split-lines-tool = false;
+        }
+        root.tab-tools-changed();
+    }
+    changed split-lines-tool => {
+        if root.split-lines-tool {
+            root.split-lasso-tool = false;
+        }
         root.tab-tools-changed();
     }
     changed workspace-section => {
@@ -580,6 +590,7 @@ export component MainWindow inherits Window {
         }
         if root.workspace-section != WorkspaceSection.Transform {
             root.split-lasso-tool = false;
+            root.split-lines-tool = false;
         }
     }
     // The Hollow tab (BS-8): the selected model's hollow job, its options
@@ -614,6 +625,11 @@ export component MainWindow inherits Window {
     // The lasso in Prepare (#815): the selected models' bodies inside a
     // stroke go to an object of their own.
     in-out property <bool> split-lasso-tool: false;
+    // The lines tool in Prepare (#817): seen from above, each line drawn
+    // across the plate splits the bodies into the zones it makes. The
+    // stroke in flight as open path commands in viewport pixels.
+    in-out property <bool> split-lines-tool: false;
+    in property <string> split-lines-commands: "";
     in property <int> hollow-solid-count: 0;
     in property <string> hollow-lasso-commands: "";
     // What the drain under the cursor would do (#302): 0 no drain there,
@@ -1506,6 +1522,17 @@ export component MainWindow inherits Window {
             }
 
             MenuItem {
+                title: @tr("MenuBar" => "Split with Lines");
+                enabled: root.has-scene && !root.loading
+                && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
+                activated => {
+                    root.orient-close-requested();
+                    root.cut-close-requested();
+                    root.split-lines-tool = !root.split-lines-tool;
+                }
+            }
+
+            MenuItem {
                 title: @tr("MenuBar" => "Keep Only This Body");
                 enabled: root.has-scene && !root.loading && root.can-keep-only-body
                 && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
@@ -2104,6 +2131,7 @@ export component MainWindow inherits Window {
                             clicked => {
                                 root.cut-close-requested();
                                 root.split-lasso-tool = false;
+                                root.split-lines-tool = false;
                                 root.orient-toggle-requested();
                             }
                         }
@@ -2116,6 +2144,7 @@ export component MainWindow inherits Window {
                             clicked => {
                                 root.orient-close-requested();
                                 root.split-lasso-tool = false;
+                                root.split-lines-tool = false;
                                 root.cut-toggle-requested();
                             }
                         }
@@ -2129,6 +2158,17 @@ export component MainWindow inherits Window {
                                 root.orient-close-requested();
                                 root.cut-close-requested();
                                 root.split-lasso-tool = !root.split-lasso-tool;
+                            }
+                        }
+                        if root.workspace-section == WorkspaceSection.Transform: ToolButton {
+                            icon: Icons.split-lines;
+                            label: @tr("Inspector" => "Split with lines: seen from above, each line drawn across the plate splits the parts");
+                            active: root.split-lines-tool;
+                            enabled: root.has-scene && !root.loading && !root.repairing-in-progress;
+                            clicked => {
+                                root.orient-close-requested();
+                                root.cut-close-requested();
+                                root.split-lines-tool = !root.split-lines-tool;
                             }
                         }
                         if root.workspace-section == WorkspaceSection.Transform: Rectangle {
@@ -2319,6 +2359,10 @@ export component MainWindow inherits Window {
                             }
                             if root.workspace-section == WorkspaceSection.Transform && root.split-lasso-tool {
                                 root.split-lasso-tool = false;
+                                return true;
+                            }
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool {
+                                root.split-lines-tool = false;
                                 return true;
                             }
                             if root.orient-open && root.orient-brush-escape() {
@@ -2588,6 +2632,18 @@ export component MainWindow inherits Window {
                         commands: root.axis-guide-2-commands;
                         stroke: root.axis-guide-2-color;
                         stroke-width: 1.5px;
+                        fill: transparent;
+                    }
+
+                    // The line in flight across the plate (#817).
+                    if root.split-lines-commands != "": Path {
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: parent.width / 1px;
+                        viewbox-height: parent.height / 1px;
+                        commands: root.split-lines-commands;
+                        stroke: Theme.accent;
+                        stroke-width: 2px;
                         fill: transparent;
                     }
 
@@ -3916,6 +3972,7 @@ export component MainWindow inherits Window {
                     }
                     if root.status-notice == "": Text {
                         text: !root.has-scene ? @tr("Workspace" => "Open or drop a model to start.")
+                            : root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool ? @tr("Workspace" => "Draw a line across the plate between the parts: each line splits them into the zones it makes, one object per zone. A line that stops short goes on to the edge. Esc puts the tool away.")
                             : root.workspace-section == WorkspaceSection.Transform && root.split-lasso-tool ? @tr("Workspace" => "Drag a loop around the parts of the selected model that should become their own object: a part the loop cuts stays where it is. Esc puts the lasso away.")
                             : root.workspace-section == WorkspaceSection.Transform ? @tr("Workspace" => "G move · R rotate · S scale, then X / Y / Z to lock an axis. Ctrl snaps, Shift is finer.")
                             : root.drain-misses ? @tr("Workspace" => "A drain here would not reach the cavity: hollowing leaves it out.")
@@ -4164,6 +4221,17 @@ export component MainWindow inherits Window {
                         root.orient-close-requested();
                         root.cut-close-requested();
                         root.split-lasso-tool = !root.split-lasso-tool;
+                    }
+                }
+
+                MenuItem {
+                    title: @tr("MenuBar" => "Split with Lines");
+                    enabled: root.has-scene && !root.loading
+                    && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
+                    activated => {
+                        root.orient-close-requested();
+                        root.cut-close-requested();
+                        root.split-lines-tool = !root.split-lines-tool;
                     }
                 }
 

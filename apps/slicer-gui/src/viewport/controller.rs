@@ -319,6 +319,12 @@ pub(crate) struct ViewportController {
     lasso_handler: RefCell<Option<LassoHandler>>,
     /// Who takes the region of a lasso drawn in Prepare (#815).
     split_lasso_handler: RefCell<Option<LassoHandler>>,
+    /// Who takes a line drawn across the plate in Prepare, in world X/Y
+    /// (#817).
+    split_lines_handler: RefCell<Option<LinesHandler>>,
+    /// The camera as it was before the lines tool turned it to look down
+    /// on the plate (#817); it comes back when the tool is put away.
+    lines_camera: RefCell<Option<crate::camera::OrbitCamera>>,
     /// The Cut tool (#56): who is offered the pointer in the Transform tab
     /// first while it is open, and a press it took: where, and whether it
     /// has moved yet.
@@ -358,6 +364,8 @@ type FocusCache = RefCell<
 
 /// Who takes the region a lasso stroke closes.
 type LassoHandler = Rc<dyn Fn(LassoRegion)>;
+/// Who takes a line drawn across the plate, its points in world X/Y.
+type LinesHandler = Rc<dyn Fn(Vec<[f32; 2]>)>;
 
 /// How far a press the Cut tool took moves before it is a drag, pixels.
 const CUT_DRAG_PX: f32 = 3.0;
@@ -495,6 +503,8 @@ impl ViewportController {
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
             split_lasso_handler: RefCell::new(None),
+            split_lines_handler: RefCell::new(None),
+            lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -592,6 +602,8 @@ impl ViewportController {
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
             split_lasso_handler: RefCell::new(None),
+            split_lines_handler: RefCell::new(None),
+            lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -1283,6 +1295,8 @@ impl ViewportController {
         self.input.modal_revision.set(None);
         self.mirror_modal_to_ui();
         self.camera.reset();
+        // A camera the lines tool kept belongs to the scene that went (#817).
+        self.lines_camera.borrow_mut().take();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_has_scene(true);
             self.refresh_object_list_on(&ui);
@@ -1316,6 +1330,8 @@ impl ViewportController {
     /// and held-arrow bitset.
     fn on_scene_cleared(&self) {
         self.camera.reset();
+        // A camera the lines tool kept belongs to the scene that went (#817).
+        self.lines_camera.borrow_mut().take();
         self.render.set_frame(FrameState::default());
         self.input.reset();
         self.mirror_modal_to_ui();
@@ -2223,6 +2239,9 @@ impl ViewportController {
     /// drag in progress, else the selection, else the camera's target. The
     /// marker shows the pivot for a moment.
     pub(crate) fn on_orbit_step(&self, horizontal: i32, vertical: i32) {
+        if self.lines_camera.borrow().is_some() {
+            return;
+        }
         let Some(vp) = self.render.viewport() else {
             return;
         };
@@ -2270,6 +2289,10 @@ impl ViewportController {
     }
 
     pub(crate) fn on_rotate(&self, delta: ScreenDelta) {
+        // The lines tool looks straight down on the plate (#817).
+        if self.lines_camera.borrow().is_some() {
+            return;
+        }
         if let OrbitDrag::Armed(cursor) = self.camera.orbit_drag() {
             self.hold_orbit_pivot(cursor);
         }
@@ -5285,9 +5308,98 @@ impl ViewportController {
         };
         match self.session.section() {
             WorkspaceSection::Hollow => ui.get_hollow_lasso_tool(),
-            WorkspaceSection::Transform => ui.get_split_lasso_tool(),
+            WorkspaceSection::Transform => ui.get_split_lasso_tool() || ui.get_split_lines_tool(),
             _ => false,
         }
+    }
+
+    /// Who takes a line drawn across the plate in Prepare: the bodies go to
+    /// the zones it cuts the plate into (#817).
+    pub(crate) fn set_split_lines_handler(&self, handler: Rc<dyn Fn(Vec<[f32; 2]>)>) {
+        *self.split_lines_handler.borrow_mut() = Some(handler);
+    }
+
+    /// Whether the lines tool is armed in Prepare (#817).
+    fn lines_armed(&self) -> bool {
+        self.session.section() == WorkspaceSection::Transform
+            && self
+                .ui
+                .upgrade()
+                .is_some_and(|ui| ui.get_split_lines_tool())
+    }
+
+    /// The lines tool looks straight down on the active plate in an
+    /// orthographic view while it is armed, and puts the camera back as it
+    /// was when it is put away (#817).
+    fn follow_lines_camera(&self) {
+        let armed = self.lines_armed();
+        let held = self.lines_camera.borrow().is_some();
+        if armed == held {
+            return;
+        }
+        let mut slot = self.camera.camera_cell().borrow_mut();
+        if !armed {
+            let before = self.lines_camera.borrow_mut().take();
+            if let (Some(before), Some(camera)) = (before, slot.as_mut()) {
+                *camera = before;
+            }
+        } else if let Some(camera) = slot.as_mut() {
+            *self.lines_camera.borrow_mut() = Some(camera.clone());
+            camera.orthographic = true;
+            camera.set_axis_view(AxisView::Top);
+            if let Some(vp) = self.render.viewport() {
+                let volume = self.session.build_volume();
+                let at = crate::plates::offset(&volume, self.session.document().plates().active());
+                let mut lo = volume.envelope_min_mm() + at;
+                let mut hi = volume.envelope_max_mm() + at;
+                lo.z = 0.0;
+                hi.z = 0.0;
+                camera.frame_bounds(
+                    lo,
+                    hi,
+                    crate::mesh_render::default_fov_y(),
+                    vp.width() / vp.height().max(1.0),
+                );
+            }
+        }
+        let orthographic = slot.as_ref().is_some_and(|c| c.orthographic);
+        drop(slot);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_orthographic_view(orthographic);
+        }
+        self.mark_dirty();
+    }
+
+    /// The world X/Y where each pixel of `points` looks down onto the plate,
+    /// as the camera sees it now.
+    fn plate_points(&self, points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        let Some(viewport) = self.render.viewport() else {
+            return Vec::new();
+        };
+        let slot = self.camera.camera_cell().borrow();
+        let Some(camera) = slot.as_ref() else {
+            return Vec::new();
+        };
+        let fov = crate::mesh_render::default_fov_y();
+        points
+            .iter()
+            .filter_map(|p| {
+                let ray = picking::ray_from_pixel(
+                    camera,
+                    fov,
+                    viewport.width(),
+                    viewport.height(),
+                    p[0],
+                    p[1],
+                );
+                if ray.direction.z.abs() < 1e-6 {
+                    return None;
+                }
+                let t = -ray.origin.z / ray.direction.z;
+                let at = ray.origin + ray.direction * t;
+                Some([at.x, at.y])
+            })
+            .collect()
     }
 
     /// A left press with the lasso armed starts a stroke there.
@@ -5326,6 +5438,16 @@ impl ViewportController {
         };
         points.push([cursor.x, cursor.y]);
         self.show_lasso();
+        if self.lines_armed() {
+            let stroke = self.plate_points(&points);
+            let handler = self.split_lines_handler.borrow().clone();
+            if stroke.len() > 1
+                && let Some(handler) = handler
+            {
+                handler(stroke);
+            }
+            return true;
+        }
         let region = self.lasso_region(&points);
         let handler = if self.session.section() == WorkspaceSection::Transform {
             self.split_lasso_handler.borrow().clone()
@@ -5353,11 +5475,18 @@ impl ViewportController {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        let lines = self.lines_armed();
         let commands = match self.lasso.borrow().as_ref() {
-            Some(points) if points.len() > 1 => lasso_commands(points),
+            Some(points) if points.len() > 1 => lasso_commands(points, !lines),
             _ => String::new(),
         };
-        ui.set_hollow_lasso_commands(commands.into());
+        if lines {
+            ui.set_split_lines_commands(commands.into());
+            ui.set_hollow_lasso_commands(Default::default());
+        } else {
+            ui.set_hollow_lasso_commands(commands.into());
+            ui.set_split_lines_commands(Default::default());
+        }
     }
 
     /// The world region behind the closed curve `points` (viewport pixels),
@@ -5397,6 +5526,7 @@ impl ViewportController {
     pub(crate) fn on_tab_tools_changed(&self) {
         self.cancel_support_drag();
         self.set_preview_overlay(None);
+        self.follow_lines_camera();
         // The lasso hides the supports, and they come back with it (#512).
         self.render.request_redraw();
         if let Some(ui) = self.ui.upgrade() {
@@ -7422,8 +7552,9 @@ const LASSO_MAX_POINTS: usize = 512;
 /// The least area, in square pixels, a lasso must enclose to count.
 const LASSO_MIN_AREA_PX: f32 = 64.0;
 
-/// The path commands that draw the lasso stroke `points`, closed.
-fn lasso_commands(points: &[[f32; 2]]) -> String {
+/// The path commands that draw the stroke `points`, `closed` for a lasso,
+/// open for a line (#817).
+fn lasso_commands(points: &[[f32; 2]], closed: bool) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(points.len() * 16);
     for (i, p) in points.iter().enumerate() {
@@ -7435,7 +7566,9 @@ fn lasso_commands(points: &[[f32; 2]]) -> String {
             p[1]
         );
     }
-    out.push('Z');
+    if closed {
+        out.push('Z');
+    }
     out
 }
 
