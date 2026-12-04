@@ -32,6 +32,13 @@
 //! together to an object of their own, and the rest stays as the model, in
 //! one undo entry. A body the loop crosses stays. The same rules hold for
 //! supports and hollows.
+//!
+//! The lines tool (#817) looks straight down on the plate: each line drawn
+//! across it cuts the plate into zones ([`crate::split_lines::Zones`]), and
+//! the bodies of the selected models (with none selected, of every model on
+//! the active plate) go to the zone the middle of their footprint stands
+//! in, one object per zone, in one undo entry. The tool stays armed, so
+//! line after line splits the pieces again.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -55,6 +62,7 @@ use crate::error_dialog::{DialogManager, ErrorTexts, InfoTexts};
 use crate::i18n::ctr;
 use crate::scene_document::{EditNotApplied, SceneDocument, SceneEvent, SceneSubscription};
 use crate::selection::{LeafId, Selection};
+use crate::split_lines::{Zones, line_groups};
 use crate::support_persist::{model_of, sets_of_model, support_leaves};
 use crate::viewport::ViewportController;
 use crate::workspace_section::allows_layout_tools;
@@ -247,6 +255,14 @@ impl SplitBodies {
             run.ctrl.set_split_lasso_handler(Rc::new(move |region| {
                 if let Some(run) = weak.upgrade() {
                     run.lasso_split(region);
+                }
+            }));
+        }
+        {
+            let weak = Rc::downgrade(&run);
+            run.ctrl.set_split_lines_handler(Rc::new(move |stroke| {
+                if let Some(run) = weak.upgrade() {
+                    run.lines_split(&stroke);
                 }
             }));
         }
@@ -543,68 +559,256 @@ impl SplitBodies {
             self.show_status(text);
             return;
         }
-        let slots = self.document.allocate_leaf_slots(2 * plans.len());
-        let Some(edit) = self
+        let Some(made) = self.apply_splits(plans) else {
+            return;
+        };
+        let taken: Vec<LeafId> = made.iter().map(|parts| LeafId(parts[1])).collect();
+        let count = taken.len();
+        self.document.set_selection(Selection::of(taken));
+        self.refresh();
+        ui.set_split_lasso_tool(false);
+        crate::breadcrumbs::note(&format!(
+            "lasso split {count} objects in {:.0} ms, {crossed} parts crossed",
+            started.elapsed().as_secs_f64() * 1e3
+        ));
+        let text = if crossed > 0 {
+            ctr!(
+                "SplitBodies",
+                "Split what the loop holds into its own object. 1 part the loop crosses stayed.",
+                "Split what the loop holds into its own object. {n} parts the loop crosses stayed.",
+                crossed
+            )
+        } else {
+            ctr!(
+                "SplitBodies",
+                "Split what the loop holds into its own object."
+            )
+        };
+        self.show_status(text);
+        self.tell_supports_stay(supports);
+    }
+
+    /// Replaces each model of `plans` with its parts, in one undo entry,
+    /// and remembers the splits. The leaves each split made, in order;
+    /// `None` when nothing could be applied (and the person was told).
+    fn apply_splits(
+        &self,
+        plans: Vec<(NodeId, Vec<(IndexedMesh, Option<SceneMetadata>)>)>,
+    ) -> Option<Vec<Vec<NodeId>>> {
+        let sizes: Vec<usize> = plans.iter().map(|(_, parts)| parts.len()).collect();
+        let slots = self.document.allocate_leaf_slots(sizes.iter().sum());
+        let mut chunks = Vec::with_capacity(sizes.len());
+        let mut at = 0;
+        for &size in &sizes {
+            chunks.push(&slots[at..at + size]);
+            at += size;
+        }
+        let edit = self
             .document
             .with_scene(|spatial| {
                 // Each split is worked out on the scene the ones before it
                 // leave, so their places in the list stay right.
                 let mut graph = spatial.graph().clone();
                 let mut edits = Vec::new();
-                for ((leaf, parts), slots) in plans.into_iter().zip(slots.chunks(2)) {
+                for ((leaf, parts), slots) in plans.into_iter().zip(&chunks) {
                     let edit = split_edit(&graph, leaf, parts, slots)?;
                     edit.apply_to_scene(&mut graph).ok()?;
                     edits.push(edit);
                 }
                 Some(SceneEdit::Compound(edits))
             })
-            .flatten()
-        else {
-            return;
-        };
+            .flatten()?;
         match self.document.apply_edit(edit.clone()) {
             Ok(()) => {
                 self.document.push_edit(edit);
-                let taken: Vec<LeafId> = slots.chunks(2).map(|pair| LeafId(pair[1].0)).collect();
-                let count = taken.len();
-                self.document.set_selection(Selection::of(taken));
-                self.splits
-                    .borrow_mut()
-                    .extend(slots.chunks(2).map(|pair| vec![pair[0].0, pair[1].0]));
-                ui.set_split_lasso_tool(false);
+                let made: Vec<Vec<NodeId>> = chunks
+                    .iter()
+                    .map(|chunk| chunk.iter().map(|(id, _)| *id).collect())
+                    .collect();
+                self.splits.borrow_mut().extend(made.iter().cloned());
                 self.refresh();
-                crate::breadcrumbs::note(&format!(
-                    "lasso split {count} objects in {:.0} ms, {crossed} parts crossed",
-                    started.elapsed().as_secs_f64() * 1e3
-                ));
-                let text = if crossed > 0 {
-                    ctr!(
-                        "SplitBodies",
-                        "Split what the loop holds into its own object. 1 part the loop crosses stayed.",
-                        "Split what the loop holds into its own object. {n} parts the loop crosses stayed.",
-                        crossed
-                    )
-                } else {
-                    ctr!(
-                        "SplitBodies",
-                        "Split what the loop holds into its own object."
-                    )
-                };
-                self.show_status(text);
-                if supports > 0 {
-                    self.dialogs.show_info(|| InfoTexts {
-                        heading: ctr!("SplitBodies", "Split into bodies"),
-                        message: ctr!(
-                            "SplitBodies",
-                            "The supports of this object stay as they were, so the print does not change. They no longer belong to one model, so they cannot be edited by hand: generate supports for the bodies you keep to replace them."
-                        ),
-                        details: Default::default(),
-                    });
-                }
+                Some(made)
             }
-            Err(EditNotApplied::NoSceneLoaded) => {}
-            Err(EditNotApplied::Rejected(error)) => self.show_rejected(error.to_string()),
+            Err(EditNotApplied::NoSceneLoaded) => None,
+            Err(EditNotApplied::Rejected(error)) => {
+                self.show_rejected(error.to_string());
+                None
+            }
         }
+    }
+
+    /// After a split that left Breadslicer supports on their models: says
+    /// they stay as they were.
+    fn tell_supports_stay(&self, supports: usize) {
+        if supports > 0 {
+            self.dialogs.show_info(|| InfoTexts {
+                heading: ctr!("SplitBodies", "Split into bodies"),
+                message: ctr!(
+                    "SplitBodies",
+                    "The supports of this object stay as they were, so the print does not change. They no longer belong to one model, so they cannot be edited by hand: generate supports for the bodies you keep to replace them."
+                ),
+                details: Default::default(),
+            });
+        }
+    }
+
+    /// A line drawn across the plate with the lines tool (#817): the
+    /// bodies of the selected models, or of every model on the active plate
+    /// with none selected, go to the zones it cuts the plate into.
+    fn lines_split(&self, stroke: &[[f32; 2]]) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if !self.allowed(&ui) {
+            return;
+        }
+        let started = Instant::now();
+        let selected = self.document.selection_node_ids();
+        let volume = self.ctrl.build_volume();
+        let plates = self.document.plates();
+        let sessions = self.document.support_sessions();
+        let sources: Vec<(NodeId, Source, Transform3D, [f32; 2], [f32; 2])> = self
+            .document
+            .with_scene(|spatial| {
+                let graph = spatial.graph();
+                let leaves: Vec<NodeId> = if selected.is_empty() {
+                    (0..)
+                        .map_while(|i| spatial.leaf_id_at_index(i))
+                        .filter(|&leaf| {
+                            crate::plate_layout::plate_of_leaf(spatial, &volume, plates, leaf)
+                                == Some(plates.active())
+                        })
+                        .collect()
+                } else {
+                    selected.clone()
+                };
+                leaves
+                    .into_iter()
+                    .filter_map(|leaf| {
+                        let mesh = graph.leaf_mesh_arc(leaf)?.clone();
+                        if is_any_support_mesh(&mesh) {
+                            return None;
+                        }
+                        let world = graph.world_transform_of(leaf).ok()?;
+                        let query = spatial.leaf(leaf)?;
+                        let aabb = query.transformed_aabb(query.world_transform())?;
+                        let (lo, hi) = (aabb.min().coords(), aabb.max().coords());
+                        let source = Source {
+                            meta: graph.node(leaf)?.meta.clone(),
+                            name: leaf_name(graph, leaf),
+                            supports: sets_of_model(spatial, &sessions, leaf).len(),
+                            mesh,
+                        };
+                        Some((leaf, source, world, [lo[0], lo[1]], [hi[0], hi[1]]))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if sources.is_empty() {
+            self.show_status(ctr!(
+                "SplitBodies",
+                "There is no model on this plate for the line to split."
+            ));
+            return;
+        }
+        // The zones cover the active plate and every model to split, with
+        // room around.
+        let at = crate::plates::offset(&volume, plates.active());
+        let (plate_lo, plate_hi) = (volume.envelope_min_mm() + at, volume.envelope_max_mm() + at);
+        let mut lo = [plate_lo.x, plate_lo.y];
+        let mut hi = [plate_hi.x, plate_hi.y];
+        for (_, _, _, a, b) in &sources {
+            lo = [lo[0].min(a[0]), lo[1].min(a[1])];
+            hi = [hi[0].max(b[0]), hi[1].max(b[1])];
+        }
+        let margin = 5.0;
+        let Some(zones) = Zones::of_stroke(
+            stroke,
+            [lo[0] - margin, lo[1] - margin],
+            [hi[0] + margin, hi[1] + margin],
+        ) else {
+            return;
+        };
+        let hollows: Vec<Arc<IndexedMesh>> = self
+            .document
+            .hollows()
+            .borrow()
+            .iter()
+            .map(|h| h.hollow.clone())
+            .collect();
+        let mut plans = Vec::new();
+        let mut untouched = Vec::new();
+        let mut crossed = 0;
+        let mut hollowed = false;
+        let mut supports = 0;
+        for (leaf, source, world, _, _) in sources {
+            let bodies = Bodies::of_mesh(&source.mesh);
+            let (groups, count, crosses) = line_groups(&source.mesh, &bodies, &world, &zones);
+            if count < 2 {
+                untouched.push(leaf);
+                continue;
+            }
+            if hollows.iter().any(|h| Arc::ptr_eq(h, &source.mesh)) {
+                hollowed = true;
+                untouched.push(leaf);
+                continue;
+            }
+            crossed += crosses;
+            supports += source.supports;
+            let meshes = bodies.grouped_meshes(&source.mesh, &groups, count);
+            let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = meshes
+                .into_iter()
+                .map(|mesh| (mesh, source.meta.clone()))
+                .collect();
+            plans.push((leaf, parts));
+        }
+        if plans.is_empty() {
+            let text = if hollowed {
+                ctr!(
+                    "SplitBodies",
+                    "This object was hollowed as a whole, so it is not split: undo the hollow, split the object, and hollow the parts you keep."
+                )
+            } else {
+                ctr!(
+                    "SplitBodies",
+                    "Nothing was split: every part stands on the same side of the line."
+                )
+            };
+            self.show_status(text);
+            return;
+        }
+        let Some(made) = self.apply_splits(plans) else {
+            return;
+        };
+        let count: usize = made.iter().map(Vec::len).sum();
+        if !selected.is_empty() {
+            // What was selected stays selected: the pieces in place of the
+            // models split, so the next line splits them again.
+            let mut keep: Vec<LeafId> = untouched
+                .into_iter()
+                .filter(|leaf| selected.contains(leaf))
+                .map(LeafId)
+                .collect();
+            keep.extend(made.iter().flatten().map(|&id| LeafId(id)));
+            self.document.set_selection(Selection::of(keep));
+            self.refresh();
+        }
+        crate::breadcrumbs::note(&format!(
+            "line split into {count} objects in {:.0} ms, {crossed} parts crossed",
+            started.elapsed().as_secs_f64() * 1e3
+        ));
+        let text = if crossed > 0 {
+            ctr!(
+                "SplitBodies",
+                "Split along the line. 1 part the line crosses went to the side its middle is on.",
+                "Split along the line. {n} parts the line crosses went to the side their middle is on.",
+                crossed
+            )
+        } else {
+            ctr!("SplitBodies", "Split along the line.")
+        };
+        self.show_status(text);
+        self.tell_supports_stay(supports);
     }
 
     fn keep_only(&self) {
@@ -859,6 +1063,30 @@ mod tests {
         }
         .prepared()
         .expect("a loop")
+    }
+
+    #[test]
+    fn a_line_between_the_bodies_splits_them_where_they_stand() {
+        let (graph, model) = scene();
+        let mesh = graph.leaf_mesh_arc(model).expect("model").clone();
+        let bodies = Bodies::of_mesh(&mesh);
+        let world = graph.world_transform_of(model).expect("world");
+        let area = ([-20.0, -20.0], [60.0, 40.0]);
+        // The model stands 3 mm along X: the big box spans 3 to 13, the
+        // small one 23 to 28. A short line between them still splits.
+        let between = Zones::of_stroke(&[[18.0, 2.0], [18.0, 8.0]], area.0, area.1).expect("zones");
+        let (groups, count, crossed) = line_groups(&mesh, &bodies, &world, &between);
+        assert_eq!((groups, count, crossed), (vec![0, 1], 2, 0));
+        // Through the small box, off its middle: it goes with the side of
+        // its middle, and is told as crossed.
+        let through =
+            Zones::of_stroke(&[[24.0, -5.0], [24.0, 15.0]], area.0, area.1).expect("zones");
+        let (groups, count, crossed) = line_groups(&mesh, &bodies, &world, &through);
+        assert_eq!((groups, count, crossed), (vec![0, 1], 2, 1));
+        // Past both: one group, nothing to split.
+        let past = Zones::of_stroke(&[[40.0, -5.0], [40.0, 15.0]], area.0, area.1).expect("zones");
+        let (_, count, _) = line_groups(&mesh, &bodies, &world, &past);
+        assert_eq!(count, 1);
     }
 
     #[test]
