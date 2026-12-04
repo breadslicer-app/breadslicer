@@ -26,15 +26,25 @@
 //!   body would hollow it again. The person is told to split before
 //!   hollowing.
 //! - Generated supports are never split.
+//!
+//! The lasso in Prepare (#815) splits the selected models by a loop drawn
+//! on screen: the bodies wholly inside it, as the camera sees them, go
+//! together to an object of their own, and the rest stays as the model, in
+//! one undo entry. A body the loop crosses stays. The same rules hold for
+//! supports and hollows.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sc_geom::hollow::bread_hollow_engine::solid::PreparedLasso;
+use sc_geom::hollow::bread_hollow_engine::{LassoRegion, Vec3};
 use sc_geom::supports::is_any_support_mesh;
 use sc_mesh_core::IndexedMesh;
+use sc_mesh_core::primitives::FaceIndex;
 use sc_mesh_core::shells::{Bodies, BodyKind};
+use sc_mesh_core::transform::Transform3D;
 use sc_scene::node::{LeafAttachment, LeafPayload, NodeKind, SceneMetadata};
 use sc_scene::{MeshResourceId, NodeId, PaintKind, Scene, SurfaceTags, carry_tags};
 use sc_scene_edit::SceneEdit;
@@ -148,6 +158,43 @@ pub(crate) fn leaf_name(graph: &Scene, leaf: NodeId) -> Option<String> {
     mesh.meta().as_ref().and_then(|m| m.name.clone())
 }
 
+/// Which bodies of `mesh` (`bodies`), standing at `world`, the lasso
+/// `lasso` holds whole: group 1 for those, 0 for the rest, and how many it
+/// crosses, holding part of them.
+pub(crate) fn lasso_groups(
+    mesh: &IndexedMesh,
+    bodies: &Bodies,
+    world: &Transform3D,
+    lasso: &PreparedLasso,
+) -> (Vec<usize>, usize) {
+    let inside: Vec<bool> = mesh
+        .vertices()
+        .iter()
+        .map(|&v| {
+            let [x, y, z] = world.apply_to_vertex(v).coords();
+            lasso.contains(Vec3::new(x, y, z))
+        })
+        .collect();
+    let count = bodies.count();
+    let mut all_in = vec![true; count];
+    let mut any_in = vec![false; count];
+    for (f, face) in mesh.faces().iter().enumerate() {
+        let body = bodies.of(FaceIndex::from(f)) as usize;
+        for v in face.vertices {
+            let held = inside.get(v.get() as usize).copied().unwrap_or(false);
+            all_in[body] &= held;
+            any_in[body] |= held;
+        }
+    }
+    let groups = all_in.iter().map(|&whole| usize::from(whole)).collect();
+    let crossed = all_in
+        .iter()
+        .zip(&any_in)
+        .filter(|&(&whole, &some)| some && !whole)
+        .count();
+    (groups, crossed)
+}
+
 /// The model to split, as the scene has it.
 struct Source {
     mesh: Arc<IndexedMesh>,
@@ -194,6 +241,14 @@ impl SplitBodies {
         {
             let run = run.clone();
             ui.on_keep_only_body_requested(move || run.keep_only());
+        }
+        {
+            let weak = Rc::downgrade(&run);
+            run.ctrl.set_split_lasso_handler(Rc::new(move |region| {
+                if let Some(run) = weak.upgrade() {
+                    run.lasso_split(region);
+                }
+            }));
         }
         let weak = Rc::downgrade(&run);
         let subscription = run.document.subscribe(move |event| {
@@ -375,6 +430,168 @@ impl SplitBodies {
                     count
                 ));
                 if source.supports > 0 {
+                    self.dialogs.show_info(|| InfoTexts {
+                        heading: ctr!("SplitBodies", "Split into bodies"),
+                        message: ctr!(
+                            "SplitBodies",
+                            "The supports of this object stay as they were, so the print does not change. They no longer belong to one model, so they cannot be edited by hand: generate supports for the bodies you keep to replace them."
+                        ),
+                        details: Default::default(),
+                    });
+                }
+            }
+            Err(EditNotApplied::NoSceneLoaded) => {}
+            Err(EditNotApplied::Rejected(error)) => self.show_rejected(error.to_string()),
+        }
+    }
+
+    /// The lasso in Prepare closed (#815): the selected models' bodies
+    /// wholly inside `region` go to an object of their own.
+    fn lasso_split(&self, region: LassoRegion) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if !self.allowed(&ui) {
+            return;
+        }
+        let Some(lasso) = region.prepared() else {
+            return;
+        };
+        let started = Instant::now();
+        let leaves = self.document.selection_node_ids();
+        let sessions = self.document.support_sessions();
+        let sources: Vec<(NodeId, Source, Transform3D)> = self
+            .document
+            .with_scene(|spatial| {
+                let graph = spatial.graph();
+                leaves
+                    .iter()
+                    .filter_map(|&leaf| {
+                        let mesh = graph.leaf_mesh_arc(leaf)?.clone();
+                        if is_any_support_mesh(&mesh) {
+                            return None;
+                        }
+                        let world = graph.world_transform_of(leaf).ok()?;
+                        let source = Source {
+                            meta: graph.node(leaf)?.meta.clone(),
+                            name: leaf_name(graph, leaf),
+                            supports: sets_of_model(spatial, &sessions, leaf).len(),
+                            mesh,
+                        };
+                        Some((leaf, source, world))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if sources.is_empty() {
+            self.show_status(ctr!(
+                "SplitBodies",
+                "Select the model whose parts the lasso should split."
+            ));
+            return;
+        }
+        let hollows: Vec<Arc<IndexedMesh>> = self
+            .document
+            .hollows()
+            .borrow()
+            .iter()
+            .map(|h| h.hollow.clone())
+            .collect();
+        let mut plans = Vec::new();
+        let mut crossed = 0;
+        let mut hollowed = false;
+        let mut supports = 0;
+        for (leaf, source, world) in sources {
+            let bodies = Bodies::of_mesh(&source.mesh);
+            let (groups, crosses) = lasso_groups(&source.mesh, &bodies, &world, &lasso);
+            crossed += crosses;
+            let taken = groups.iter().filter(|&&g| g == 1).count();
+            if taken == 0 || taken == groups.len() {
+                continue;
+            }
+            if hollows.iter().any(|h| Arc::ptr_eq(h, &source.mesh)) {
+                hollowed = true;
+                continue;
+            }
+            supports += source.supports;
+            let meshes = bodies.grouped_meshes(&source.mesh, &groups, 2);
+            let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = meshes
+                .into_iter()
+                .map(|mesh| (mesh, source.meta.clone()))
+                .collect();
+            plans.push((leaf, parts));
+        }
+        if plans.is_empty() {
+            let text = if hollowed {
+                ctr!(
+                    "SplitBodies",
+                    "This object was hollowed as a whole, so it is not split: undo the hollow, split the object, and hollow the parts you keep."
+                )
+            } else if crossed > 0 {
+                ctr!(
+                    "SplitBodies",
+                    "Nothing was split: the loop crosses 1 part and holds none whole.",
+                    "Nothing was split: the loop crosses {n} parts and holds none whole.",
+                    crossed
+                )
+            } else {
+                ctr!(
+                    "SplitBodies",
+                    "Nothing was split: the loop holds none of the parts of the selected model, or all of them."
+                )
+            };
+            self.show_status(text);
+            return;
+        }
+        let slots = self.document.allocate_leaf_slots(2 * plans.len());
+        let Some(edit) = self
+            .document
+            .with_scene(|spatial| {
+                // Each split is worked out on the scene the ones before it
+                // leave, so their places in the list stay right.
+                let mut graph = spatial.graph().clone();
+                let mut edits = Vec::new();
+                for ((leaf, parts), slots) in plans.into_iter().zip(slots.chunks(2)) {
+                    let edit = split_edit(&graph, leaf, parts, slots)?;
+                    edit.apply_to_scene(&mut graph).ok()?;
+                    edits.push(edit);
+                }
+                Some(SceneEdit::Compound(edits))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        match self.document.apply_edit(edit.clone()) {
+            Ok(()) => {
+                self.document.push_edit(edit);
+                let taken: Vec<LeafId> = slots.chunks(2).map(|pair| LeafId(pair[1].0)).collect();
+                let count = taken.len();
+                self.document.set_selection(Selection::of(taken));
+                self.splits
+                    .borrow_mut()
+                    .extend(slots.chunks(2).map(|pair| vec![pair[0].0, pair[1].0]));
+                ui.set_split_lasso_tool(false);
+                self.refresh();
+                crate::breadcrumbs::note(&format!(
+                    "lasso split {count} objects in {:.0} ms, {crossed} parts crossed",
+                    started.elapsed().as_secs_f64() * 1e3
+                ));
+                let text = if crossed > 0 {
+                    ctr!(
+                        "SplitBodies",
+                        "Split what the loop holds into its own object. 1 part the loop crosses stayed.",
+                        "Split what the loop holds into its own object. {n} parts the loop crosses stayed.",
+                        crossed
+                    )
+                } else {
+                    ctr!(
+                        "SplitBodies",
+                        "Split what the loop holds into its own object."
+                    )
+                };
+                self.show_status(text);
+                if supports > 0 {
                     self.dialogs.show_info(|| InfoTexts {
                         heading: ctr!("SplitBodies", "Split into bodies"),
                         message: ctr!(
@@ -619,6 +836,79 @@ mod tests {
                 })
             );
         }
+        edit.inverse().apply_to_scene(&mut graph).expect("undoes");
+        assert_eq!(graph, before);
+    }
+
+    /// A loop drawn looking straight down, around the square from `lo` to
+    /// `hi` in X and Y.
+    fn loop_from_above(lo: [f32; 2], hi: [f32; 2]) -> PreparedLasso {
+        LassoRegion {
+            perspective: false,
+            origin: [0.0, 0.0, 100.0],
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+            w: [0.0, 0.0, -1.0],
+            polygon: vec![
+                [lo[0], lo[1]],
+                [hi[0], lo[1]],
+                [hi[0], hi[1]],
+                [lo[0], hi[1]],
+            ],
+            depth: None,
+        }
+        .prepared()
+        .expect("a loop")
+    }
+
+    #[test]
+    fn a_lasso_takes_the_bodies_it_holds_whole_where_they_stand() {
+        let (mut graph, model) = scene();
+        let mesh = graph.leaf_mesh_arc(model).expect("model").clone();
+        let bodies = Bodies::of_mesh(&mesh);
+        let world = graph.world_transform_of(model).expect("world");
+        // The model stands 3 mm along X: the small box spans 23 to 28.
+        let (groups, crossed) = lasso_groups(
+            &mesh,
+            &bodies,
+            &world,
+            &loop_from_above([22.0, 0.0], [30.0, 12.0]),
+        );
+        assert_eq!((groups.clone(), crossed), (vec![0, 1], 0));
+        // Where the model was before the move, the loop cuts the small box.
+        let (cut, crossed) = lasso_groups(
+            &mesh,
+            &bodies,
+            &world,
+            &loop_from_above([19.0, 0.0], [24.0, 12.0]),
+        );
+        assert_eq!((cut, crossed), (vec![0, 0], 1));
+
+        let parts: Vec<_> = bodies
+            .grouped_meshes(&mesh, &groups, 2)
+            .into_iter()
+            .map(|m| (m, None))
+            .collect();
+        let slots: Vec<_> = (0..2)
+            .map(|_| {
+                (
+                    graph.allocate_unbound_node_id(),
+                    graph.allocate_unbound_mesh_resource_id(),
+                )
+            })
+            .collect();
+        let edit = split_edit(&graph, model, parts, &slots).expect("edit");
+        let before = graph.clone();
+        edit.apply_to_scene(&mut graph).expect("applies");
+        let faces: Vec<usize> = slots
+            .iter()
+            .map(|&(leaf, _)| graph.leaf_mesh_arc(leaf).expect("mesh").faces().len())
+            .collect();
+        assert_eq!(faces, [12, 12]);
+        assert_eq!(
+            graph.leaf_mesh_arc(slots[1].0).expect("mesh").vertices()[0].coords(),
+            [20.0, 0.0, 0.0]
+        );
         edit.inverse().apply_to_scene(&mut graph).expect("undoes");
         assert_eq!(graph, before);
     }
