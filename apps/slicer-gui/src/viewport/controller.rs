@@ -317,6 +317,8 @@ pub(crate) struct ViewportController {
     /// viewport pixels, and who takes the region it closes.
     lasso: RefCell<Option<Vec<[f32; 2]>>>,
     lasso_handler: RefCell<Option<LassoHandler>>,
+    /// Who takes the region of a lasso drawn in Prepare (#815).
+    split_lasso_handler: RefCell<Option<LassoHandler>>,
     /// The Cut tool (#56): who is offered the pointer in the Transform tab
     /// first while it is open, and a press it took: where, and whether it
     /// has moved yet.
@@ -492,6 +494,7 @@ impl ViewportController {
             brush_waiting: Cell::new(None),
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
+            split_lasso_handler: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -588,6 +591,7 @@ impl ViewportController {
             brush_waiting: Cell::new(None),
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
+            split_lasso_handler: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -5267,13 +5271,23 @@ impl ViewportController {
         *self.lasso_handler.borrow_mut() = Some(handler);
     }
 
-    /// Whether the Hollow tab's lasso is armed: it takes the left button.
+    /// Who takes the region of a lasso drawn in Prepare: the bodies inside
+    /// it go to their own object (#815).
+    pub(crate) fn set_split_lasso_handler(&self, handler: Rc<dyn Fn(LassoRegion)>) {
+        *self.split_lasso_handler.borrow_mut() = Some(handler);
+    }
+
+    /// Whether a lasso is armed, the Hollow tab's or Prepare's (#815): it
+    /// takes the left button.
     fn lasso_armed(&self) -> bool {
-        self.session.section() == WorkspaceSection::Hollow
-            && self
-                .ui
-                .upgrade()
-                .is_some_and(|ui| ui.get_hollow_lasso_tool())
+        let Some(ui) = self.ui.upgrade() else {
+            return false;
+        };
+        match self.session.section() {
+            WorkspaceSection::Hollow => ui.get_hollow_lasso_tool(),
+            WorkspaceSection::Transform => ui.get_split_lasso_tool(),
+            _ => false,
+        }
     }
 
     /// A left press with the lasso armed starts a stroke there.
@@ -5304,8 +5318,8 @@ impl ViewportController {
     }
 
     /// The release that closes a stroke: the region behind it, as the
-    /// camera sees it now, goes to the Hollow tab. A stroke too small to
-    /// enclose anything is dropped.
+    /// camera sees it now, goes to the tab that armed the lasso. A stroke
+    /// too small to enclose anything is dropped.
     fn lasso_up(&self, cursor: ScreenPoint) -> bool {
         let Some(mut points) = self.lasso.borrow_mut().take() else {
             return false;
@@ -5313,7 +5327,11 @@ impl ViewportController {
         points.push([cursor.x, cursor.y]);
         self.show_lasso();
         let region = self.lasso_region(&points);
-        let handler = self.lasso_handler.borrow().clone();
+        let handler = if self.session.section() == WorkspaceSection::Transform {
+            self.split_lasso_handler.borrow().clone()
+        } else {
+            self.lasso_handler.borrow().clone()
+        };
         if let (Some(region), Some(handler)) = (region, handler) {
             handler(region);
         }

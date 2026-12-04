@@ -12064,3 +12064,52 @@ msgstr "El laminado está al día. Antialiasing apagado."
 msgctxt "SlicePanel"
 msgid "Slice is up to date. Anti-aliasing x{} is applied when you export."
 msgstr "El laminado está al día. El antialiasing x{} se aplica al exportar."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with a Lasso"
+msgstr "Separar con un lazo"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with a lasso: the bodies inside go to their own object"
+msgstr "Separar con un lazo: las partes de adentro pasan a ser un objeto aparte"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Drag a loop around the parts of the selected model that should become their own object: a part the loop cuts stays where it is. Esc puts the lasso away."
+msgstr "Arrastrá un lazo alrededor de las partes del modelo elegido que tienen que ser un objeto aparte: una parte que el lazo corta se queda donde está. Esc guarda el lazo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Select the model whose parts the lasso should split."
+msgstr "Elegí el modelo cuyas partes tiene que separar el lazo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "This object was hollowed as a whole, so it is not split: undo the hollow, split the object, and hollow the parts you keep."
+msgstr "Este objeto se ahuecó entero, así que no se separa: deshacé el ahuecado, separá el objeto y ahuecá las partes que quedan."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: the loop crosses 1 part and holds none whole."
+msgid_plural "Nothing was split: the loop crosses {n} parts and holds none whole."
+msgstr[0] "No se separó nada: el lazo corta 1 parte y no tiene ninguna entera adentro."
+msgstr[1] "No se separó nada: el lazo corta {n} partes y no tiene ninguna entera adentro."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: the loop holds none of the parts of the selected model, or all of them."
+msgstr "No se separó nada: el lazo no tiene ninguna parte del modelo elegido, o las tiene todas."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split what the loop holds into its own object. 1 part the loop crosses stayed."
+msgid_plural "Split what the loop holds into its own object. {n} parts the loop crosses stayed."
+msgstr[0] "Lo que está dentro del lazo pasó a ser un objeto aparte. 1 parte que el lazo corta se quedó."
+msgstr[1] "Lo que está dentro del lazo pasó a ser un objeto aparte. {n} partes que el lazo corta se quedaron."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split what the loop holds into its own object."
+msgstr "Lo que está dentro del lazo pasó a ser un objeto aparte."
