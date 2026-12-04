@@ -161,6 +161,8 @@ pub(crate) struct PreferencesSnapshot {
     pub show_start_dialog: bool,
     /// Whether models that come in and do not slice are repaired (#677).
     pub repair_on_import: bool,
+    /// Whether Repair removes the sealed cavities (#818).
+    pub repair_removes_cavities: bool,
     /// Whether a model reloads when its file is saved again (#721).
     pub reload_on_change: bool,
     /// Whether to ask GitHub, at start, if a newer Breadslicer is out (#762).
@@ -239,6 +241,7 @@ impl PreferencesSnapshot {
             export_name_template: crate::file_name_template::DEFAULT_TEMPLATE.to_owned(),
             show_start_dialog: true,
             repair_on_import: true,
+            repair_removes_cavities: false,
             reload_on_change: true,
             check_updates: true,
             recent_files: Vec::new(),
@@ -290,7 +293,8 @@ pub(crate) enum PreferencesChange {
     ExportNameTemplate,
     /// Whether the start dialog shows at launch (#381).
     StartDialog,
-    /// Repair on import (#677).
+    /// The repair settings: repair on import (#677) and whether Repair
+    /// removes the sealed cavities (#818).
     RepairOnImport,
     /// Reload a model when its file changes (#721).
     ReloadOnChange,

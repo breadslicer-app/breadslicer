@@ -12113,3 +12113,25 @@ msgstr[1] "Lo que está dentro del lazo pasó a ser un objeto aparte. {n} partes
 msgctxt "SplitBodies"
 msgid "Split what the loop holds into its own object."
 msgstr "Lo que está dentro del lazo pasó a ser un objeto aparte."
+
+#: ui/workspace/inspectors.slint
+msgctxt "Inspector"
+msgid "Remove cavities"
+msgstr "Remover cavidades"
+
+#: ui/preferences/preferences-layer.slint
+msgctxt "PreferencesLayer"
+msgid "Remove cavities when repairing"
+msgstr "Remover cavidades al reparar"
+
+#: ui/preferences/preferences-layer.slint
+msgctxt "PreferencesLayer"
+msgid "Repair takes the sealed cavities out of a model, so it comes back solid: a broken hollow from another program can be hollowed again here. Off, a hollow stays hollow. The same box is under every Repair button."
+msgstr "Reparar saca las cavidades cerradas del modelo, así queda macizo: un hueco roto de otro programa se puede volver a ahuecar acá. Apagado, un hueco sigue hueco. La misma casilla está debajo de cada botón Reparar."
+
+#: src/repair_run.rs
+msgctxt "RepairDialog"
+msgid "Removed {n} sealed cavity: the model is solid there now."
+msgid_plural "Removed {n} sealed cavities: the models are solid there now."
+msgstr[0] "Se sacó {n} cavidad cerrada: el modelo ahí ahora es macizo."
+msgstr[1] "Se sacaron {n} cavidades cerradas: los modelos ahí ahora son macizos."

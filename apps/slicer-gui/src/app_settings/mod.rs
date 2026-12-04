@@ -442,6 +442,11 @@ fn is_default_repair_on_import(on: &bool) -> bool {
     *on
 }
 
+/// Repair keeps sealed cavities by default: a hollow stays hollow (#818).
+fn is_default_repair_removes_cavities(on: &bool) -> bool {
+    !*on
+}
+
 /// A model whose file is saved again reloads by default (#721).
 fn default_reload_on_change() -> bool {
     true
@@ -617,6 +622,10 @@ pub(crate) struct AppSettings {
         skip_serializing_if = "is_default_repair_on_import"
     )]
     repair_on_import: bool,
+    /// Whether Repair removes the sealed cavities (#818). Omitted in TOML
+    /// while off (the default).
+    #[serde(default, skip_serializing_if = "is_default_repair_removes_cavities")]
+    repair_removes_cavities: bool,
     /// Whether a model reloads when its file is saved again (#721).
     /// Omitted in TOML while on (the default).
     #[serde(
@@ -679,6 +688,7 @@ impl Default for AppSettings {
             export_name_template: None,
             show_start_dialog: default_show_start_dialog(),
             repair_on_import: default_repair_on_import(),
+            repair_removes_cavities: false,
             reload_on_change: default_reload_on_change(),
             check_updates: default_check_updates(),
             recent_files: Vec::new(),
@@ -1116,6 +1126,14 @@ impl AppSettings {
 
     pub(crate) fn set_repair_on_import(&mut self, on: bool) {
         self.repair_on_import = on;
+    }
+
+    pub(crate) fn repair_removes_cavities(&self) -> bool {
+        self.repair_removes_cavities
+    }
+
+    pub(crate) fn set_repair_removes_cavities(&mut self, on: bool) {
+        self.repair_removes_cavities = on;
     }
 
     pub(crate) fn reload_on_change(&self) -> bool {

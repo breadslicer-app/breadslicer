@@ -411,6 +411,7 @@ fn apply_snapshot_to_settings(settings: &mut AppSettings, snap: &PreferencesSnap
     settings.set_export_name_template(&snap.export_name_template);
     settings.set_show_start_dialog(snap.show_start_dialog);
     settings.set_repair_on_import(snap.repair_on_import);
+    settings.set_repair_removes_cavities(snap.repair_removes_cavities);
     settings.set_reload_on_change(snap.reload_on_change);
     settings.set_check_updates(snap.check_updates);
     settings.set_recent_files(snap.recent_files.clone());
@@ -591,6 +592,7 @@ impl AppState {
             export_name_template: settings.export_name_template(),
             show_start_dialog: settings.show_start_dialog(),
             repair_on_import: settings.repair_on_import(),
+            repair_removes_cavities: settings.repair_removes_cavities(),
             reload_on_change: settings.reload_on_change(),
             check_updates: settings.check_updates(),
             recent_files: settings.recent_files(),
@@ -805,6 +807,7 @@ impl AppState {
             ctrl.dialogs(),
         );
         let repair_run = RepairRun::install(ui, ctrl.document(), ctrl.dialogs(), ctrl.clone());
+        repair_run.follow_preferences(self.prefs.clone());
         let arrange_run = ArrangeRun::install(ui, ctrl.document(), ctrl.dialogs(), ctrl.clone());
         let support_run = SupportRun::install(
             ui,

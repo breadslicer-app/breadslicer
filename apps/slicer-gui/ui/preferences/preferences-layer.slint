@@ -65,6 +65,7 @@ export global Prefs {
     in-out property <int> current-language-index: 0;
     in-out property <bool> show-start-dialog: true;
     in-out property <bool> repair-on-import: true;
+    in-out property <bool> repair-removes-cavities: false;
     in-out property <bool> reload-on-change: true;
     in-out property <bool> check-updates: true;
     in property <int> silenced-message-count: 0;
@@ -124,6 +125,7 @@ export global Prefs {
     callback language-changed(int);
     callback show-start-dialog-changed(bool);
     callback repair-on-import-changed(bool);
+    callback repair-removes-cavities-changed(bool);
     callback reload-on-change-changed(bool);
     callback check-updates-changed(bool);
     callback export-name-template-edited(string);
@@ -353,6 +355,19 @@ component GeneralPage inherits VerticalLayout {
             toggled => {
                 Prefs.repair-on-import = self.checked;
                 Prefs.repair-on-import-changed(self.checked);
+            }
+        }
+    }
+    PrefRow {
+        title: @tr("PreferencesLayer" => "Remove cavities when repairing");
+        hint: @tr("PreferencesLayer" => "Repair takes the sealed cavities out of a model, so it comes back solid: a broken hollow from another program can be hollowed again here. Off, a hollow stays hollow. The same box is under every Repair button.");
+        ScCheckBox {
+            text: "";
+            checked: Prefs.repair-removes-cavities;
+            accessible-label: @tr("PreferencesLayer" => "Remove cavities when repairing");
+            toggled => {
+                Prefs.repair-removes-cavities = self.checked;
+                Prefs.repair-removes-cavities-changed(self.checked);
             }
         }
     }

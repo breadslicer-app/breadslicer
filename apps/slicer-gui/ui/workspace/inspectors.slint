@@ -1194,6 +1194,16 @@ component RepairControls inherits VerticalLayout {
             color: Theme.text-faint;
         }
     }
+    // Whether Repair takes the sealed cavities out (#818): one setting,
+    // shared with every Repair button and the preferences.
+    if !root.repairing: CheckBox {
+        text: @tr("Inspector" => "Remove cavities");
+        checked: RepairChoice.remove-cavities;
+        toggled => {
+            RepairChoice.remove-cavities = self.checked;
+            RepairChoice.remove-cavities-toggled(self.checked);
+        }
+    }
     if root.marks-available && !root.repairing: CheckBox {
         text: @tr("Inspector" => "Show what is left on the model");
         checked: root.marks-shown;
@@ -1201,6 +1211,13 @@ component RepairControls inherits VerticalLayout {
             root.marks-toggled(self.checked);
         }
     }
+}
+
+// Whether Repair removes the sealed cavities (#818). Rust sets it from the
+// preferences and saves what the box says.
+export global RepairChoice {
+    in-out property <bool> remove-cavities: false;
+    callback remove-cavities-toggled(bool);
 }
 
 // Repair through Caliper (#279): whether it is missing on this computer,

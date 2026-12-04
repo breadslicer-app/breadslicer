@@ -179,6 +179,7 @@ pub(crate) fn apply_preferences(prefs: &Prefs, snap: &PreferencesSnapshot) {
     prefs.set_controls_summary(snap.controls_layout.summary().into());
     prefs.set_show_start_dialog(snap.show_start_dialog);
     prefs.set_repair_on_import(snap.repair_on_import);
+    prefs.set_repair_removes_cavities(snap.repair_removes_cavities);
     prefs.set_reload_on_change(snap.reload_on_change);
     prefs.set_check_updates(snap.check_updates);
     if prefs.get_export_name_template().as_str() != snap.export_name_template {
@@ -219,6 +220,15 @@ fn wire_general(prefs: &Prefs, bus: &Rc<PreferencesBus>, _weak: &slint::Weak<Mai
         move |on| {
             bus.update(move |snap| {
                 snap.repair_on_import = on;
+                PreferencesChange::RepairOnImport
+            });
+        }
+    });
+    prefs.on_repair_removes_cavities_changed({
+        let bus = bus.clone();
+        move |on| {
+            bus.update(move |snap| {
+                snap.repair_removes_cavities = on;
                 PreferencesChange::RepairOnImport
             });
         }
@@ -519,6 +529,12 @@ fn restore_defaults(bus: &PreferencesBus, page: i32) {
                     PreferencesChange::RepairOnImport
                 });
             }
+            if now.repair_removes_cavities != shipped().repair_removes_cavities() {
+                bus.update(move |snap| {
+                    snap.repair_removes_cavities = shipped().repair_removes_cavities();
+                    PreferencesChange::RepairOnImport
+                });
+            }
             if now.reload_on_change != shipped().reload_on_change() {
                 bus.update(move |snap| {
                     snap.reload_on_change = shipped().reload_on_change();
@@ -601,6 +617,10 @@ fn searchable() -> Vec<(SharedString, i32)> {
         (ctr!("AppearancePreferences", "Language"), GENERAL),
         (ctr!("PreferencesLayer", "Start card"), GENERAL),
         (ctr!("PreferencesLayer", "Repair on import"), GENERAL),
+        (
+            ctr!("PreferencesLayer", "Remove cavities when repairing"),
+            GENERAL,
+        ),
         (ctr!("PreferencesLayer", "Exported file name"), GENERAL),
         (ctr!("PreferencesLayer", "Messages you silenced"), GENERAL),
         (ctr!("AppearancePreferences", "Theme"), LOOK),

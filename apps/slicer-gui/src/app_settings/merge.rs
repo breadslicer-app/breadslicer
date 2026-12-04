@@ -48,6 +48,7 @@ pub(super) fn merge(base: &AppSettings, ours: &AppSettings, theirs: AppSettings)
         export_name_template,
         show_start_dialog,
         repair_on_import,
+        repair_removes_cavities,
         reload_on_change,
         check_updates,
         recent_files,
@@ -144,6 +145,11 @@ pub(super) fn merge(base: &AppSettings, ours: &AppSettings, theirs: AppSettings)
             &base.repair_on_import,
             &ours.repair_on_import,
             repair_on_import,
+        ),
+        repair_removes_cavities: pick(
+            &base.repair_removes_cavities,
+            &ours.repair_removes_cavities,
+            repair_removes_cavities,
         ),
         reload_on_change: pick(
             &base.reload_on_change,

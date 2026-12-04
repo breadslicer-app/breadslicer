@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sc_geom::supports::{SupportSession, scene_model_leaves};
+use sc_geom::supports::{SupportSession, is_any_support_mesh, scene_model_leaves};
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::indexed_mesh::RepairPasses;
 use sc_mesh_core::indexed_mesh::repair::RepairEnd;
@@ -145,6 +145,8 @@ struct CompletedRepair {
     mended_sets: Vec<MendedSet>,
     /// The meshes Caliper repaired (#279), with its version and its time.
     caliper: Vec<CaliperNote>,
+    /// How many sealed cavities Breadslicer's own pass took out (#818).
+    cavities_removed: usize,
 }
 
 /// One mesh Caliper repaired before Breadslicer's own repair ran.
@@ -161,6 +163,7 @@ struct CaliperNote {
 fn repair_through_caliper(
     scene: &mut Scene,
     targets: &[MeshTarget],
+    remove_cavities: bool,
     watch: &dyn SceneRepairWatch,
 ) -> Result<Vec<CaliperNote>, RepairCancelled> {
     let Some(caliper) = crate::caliper::lookup() else {
@@ -177,7 +180,7 @@ fn repair_through_caliper(
         if mesh.faces().is_empty() || mesh.is_sliceable() {
             continue;
         }
-        match caliper.repair(mesh, &|| watch.cancelled()) {
+        match caliper.repair(mesh, remove_cavities, &|| watch.cancelled()) {
             crate::caliper::Outcome::Repaired { mut mesh, seconds } if mesh.is_sliceable() => {
                 // Its name and what it is stay; Caliper writes geometry only.
                 mesh.set_meta(scene.target_mesh(target).and_then(|m| m.meta().clone()));
@@ -281,6 +284,8 @@ pub(crate) struct RepairRun {
     shown_marks: RefCell<Option<ShownMarks>>,
     // Keeps the MESH CHECK card and the marks following the scene.
     scene_events: RefCell<Option<SceneSubscription>>,
+    /// Keeps the Remove cavities boxes following the setting (#818).
+    cavities_pref: RefCell<Option<crate::preferences_bus::Subscription>>,
 }
 
 impl RepairRun {
@@ -302,6 +307,7 @@ impl RepairRun {
             marks_shown: Cell::new(true),
             shown_marks: RefCell::new(None),
             scene_events: RefCell::new(None),
+            cavities_pref: RefCell::new(None),
         });
         let scene_events = {
             let weak = Rc::downgrade(&run);
@@ -336,6 +342,38 @@ impl RepairRun {
             .on_open_page(|| crate::app_state::open_in_browser(crate::caliper::PAGE));
         run.follow_caliper();
         run
+    }
+
+    /// Ties the Remove cavities boxes under the Repair buttons to the
+    /// setting (#818): a click saves it, and a change made in the
+    /// preferences shows on them.
+    pub(crate) fn follow_preferences(&self, bus: Rc<crate::preferences_bus::PreferencesBus>) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let choice = ui.global::<crate::RepairChoice>();
+        choice.set_remove_cavities(bus.snapshot().repair_removes_cavities);
+        {
+            let bus = bus.clone();
+            choice.on_remove_cavities_toggled(move |on| {
+                bus.update(move |snap| {
+                    snap.repair_removes_cavities = on;
+                    crate::preferences_bus::PreferencesChange::RepairOnImport
+                });
+            });
+        }
+        let ui = self.ui.clone();
+        let subscription = bus.subscribe(move |snap, change| {
+            if matches!(
+                change,
+                crate::preferences_bus::PreferencesChange::RepairOnImport
+            ) && let Some(ui) = ui.upgrade()
+            {
+                ui.global::<crate::RepairChoice>()
+                    .set_remove_cavities(snap.repair_removes_cavities);
+            }
+        });
+        *self.cavities_pref.borrow_mut() = Some(subscription);
     }
 
     /// Looks Caliper up off the window's thread and says on the repair cards
@@ -487,6 +525,7 @@ impl RepairRun {
         let slot: RepairSlot = Arc::new(Mutex::new(None));
         let watch = Arc::new(RunWatch::default());
         let held = held_sets(&self.document);
+        let remove_cavities = ui.global::<crate::RepairChoice>().get_remove_cavities();
         *self.job.borrow_mut() = Some(Job {
             slot: slot.clone(),
             watch: watch.clone(),
@@ -504,7 +543,7 @@ impl RepairRun {
         let ui_weak = self.ui.clone();
         std::thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_repair_watched(scene, &targets, watch.as_ref(), &held)
+                run_repair_watched(scene, &targets, watch.as_ref(), &held, remove_cavities)
             }))
             .map_err(|payload| panic_message(&payload));
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
@@ -684,8 +723,18 @@ impl RepairRun {
                     outcomes,
                     elapsed,
                     caliper,
+                    cavities_removed,
                     ..
                 } = completed;
+                let cavity_note = (cavities_removed > 0).then(|| {
+                    ctr!(
+                        "RepairDialog",
+                        "Removed {n} sealed cavity: the model is solid there now.",
+                        "Removed {n} sealed cavities: the models are solid there now.",
+                        cavities_removed
+                    )
+                    .to_string()
+                });
                 let caliper_lines: Vec<String> = caliper
                     .iter()
                     .filter_map(|note| {
@@ -705,6 +754,10 @@ impl RepairRun {
                 let with_caliper = {
                     let caliper_lines = caliper_lines.clone();
                     move |message: String| {
+                        let message = match &cavity_note {
+                            Some(note) => format!("{note} {message}"),
+                            None => message,
+                        };
                         if caliper_lines.is_empty() {
                             message
                         } else {
@@ -973,10 +1026,45 @@ fn names_in_run_order(graph: &Scene, targets: &[MeshTarget]) -> Vec<String> {
 #[cfg(test)]
 fn run_repair(scene: Scene) -> CompletedRepair {
     let targets = scene.mesh_targets();
-    match run_repair_watched(scene, &targets, &NoWatch, &[]) {
+    match run_repair_watched(scene, &targets, &NoWatch, &[], false) {
         Ok(completed) => completed,
         Err(RepairCancelled) => unreachable!("an unwatched repair was cancelled"),
     }
+}
+
+/// Takes the sealed cavities out of the meshes of `targets` that slice now,
+/// models only (#818): the closed shells that face inward, so the model is
+/// solid there. How many it took out.
+fn remove_sealed_cavities(scene: &mut Scene, targets: &[MeshTarget]) -> usize {
+    let mut removed = 0;
+    for &target in targets {
+        let Some(mesh) = scene.target_mesh(target) else {
+            continue;
+        };
+        if is_any_support_mesh(mesh) || !mesh.is_sliceable() {
+            continue;
+        }
+        let shells = sc_mesh_core::shells::FaceShells::of_mesh(mesh);
+        let voids: Vec<u32> = (0..shells.count()).filter(|&s| shells.is_void(s)).collect();
+        if voids.is_empty() {
+            continue;
+        }
+        let faces: Vec<usize> = shells
+            .labels()
+            .iter()
+            .enumerate()
+            .filter(|(_, shell)| voids.contains(shell))
+            .map(|(f, _)| f)
+            .collect();
+        let Some(solid) = crate::imported_supports::without_faces(mesh, &faces) else {
+            continue;
+        };
+        if let Some(slot) = scene.target_mesh_mut(target) {
+            *slot = solid;
+            removed += voids.len();
+        }
+    }
+    removed
 }
 
 /// A watch that never cancels, for tests.
@@ -999,14 +1087,20 @@ fn run_repair_watched(
     targets: &[MeshTarget],
     watch: &dyn SceneRepairWatch,
     held: &[HeldSet],
+    remove_cavities: bool,
 ) -> Result<CompletedRepair, RepairCancelled> {
     let start = Instant::now();
     let before: Vec<(MeshTarget, Arc<IndexedMesh>)> = targets
         .iter()
         .filter_map(|&target| Some((target, target_arc(&scene, target)?)))
         .collect();
-    let caliper = repair_through_caliper(&mut scene, targets, watch)?;
+    let caliper = repair_through_caliper(&mut scene, targets, remove_cavities, watch)?;
     let outcomes = scene.repair_targets_watched(targets, RepairPasses::default_repair(), watch)?;
+    let cavities_removed = if remove_cavities {
+        remove_sealed_cavities(&mut scene, targets)
+    } else {
+        0
+    };
     let replacements = before
         .into_iter()
         .filter_map(|(target, before_arc)| {
@@ -1046,6 +1140,7 @@ fn run_repair_watched(
         elapsed: start.elapsed(),
         mended_sets,
         caliper,
+        cavities_removed,
     })
 }
 
@@ -1227,6 +1322,65 @@ mod repair_run_tests {
             .expect("clean leaf");
         graph.add_child(root, clean).expect("attach");
         graph
+    }
+
+    /// A 20 mm box with a sealed 16 mm cavity inside, as one mesh: the
+    /// cavity's faces turned in.
+    fn hollow_box() -> IndexedMesh {
+        let unit = unit_cube_mesh();
+        let mut vertices = Vec::new();
+        let mut faces = Vec::new();
+        // The unit cube stands about the origin: both boxes are centred.
+        for (scale, offset, inward) in [(20.0f32, 0.0f32, false), (16.0, 0.0, true)] {
+            let base = vertices.len() as u32;
+            for v in unit.vertices() {
+                let [x, y, z] = v.coords();
+                vertices.push(Vertex::new([
+                    x * scale + offset,
+                    y * scale + offset,
+                    z * scale + offset,
+                ]));
+            }
+            for f in unit.faces() {
+                let [a, b, c] = f.vertices.map(|v| v.get() + base);
+                faces.push(IndexedTriangle::from_raw_indices(if inward {
+                    [a, c, b]
+                } else {
+                    [a, b, c]
+                }));
+            }
+        }
+        IndexedMesh::new(None, vertices, faces)
+    }
+
+    #[test]
+    fn remove_cavities_makes_a_hollow_solid_and_leaves_it_hollow_when_off() {
+        let mut graph = Scene::new();
+        let leaf = graph
+            .add_leaf(
+                None,
+                Transform3D::Identity,
+                LeafPayload::Mesh(Arc::new(hollow_box())),
+            )
+            .expect("leaf");
+        graph.add_root(leaf).expect("root");
+        let targets = graph.mesh_targets();
+        let faces = |completed: &CompletedRepair, scene: &Scene| {
+            completed
+                .replacements
+                .first()
+                .map(|r| r.after.faces().len())
+                .unwrap_or_else(|| scene.target_mesh(targets[0]).unwrap().faces().len())
+        };
+        let kept = run_repair_watched(graph.clone(), &targets, &NoWatch, &[], false).expect("kept");
+        assert_eq!(kept.cavities_removed, 0);
+        assert_eq!(faces(&kept, &graph), 24, "the hollow stays");
+        let solid =
+            run_repair_watched(graph.clone(), &targets, &NoWatch, &[], true).expect("solid");
+        assert_eq!(solid.cavities_removed, 1);
+        let after = &solid.replacements[0].after;
+        assert_eq!(after.faces().len(), 12, "only the outer box is left");
+        assert!(after.is_sliceable());
     }
 
     #[test]
@@ -1763,7 +1917,7 @@ mod repair_run_tests {
         let watch = RunWatch::default();
         watch.cancel.store(true, Ordering::Relaxed);
         let targets = scene.mesh_targets();
-        assert!(run_repair_watched(scene.clone(), &targets, &watch, &[]).is_err());
+        assert!(run_repair_watched(scene.clone(), &targets, &watch, &[], false).is_err());
         assert!(
             watch.progress.lock().unwrap().is_none(),
             "a stopped run tells no step"

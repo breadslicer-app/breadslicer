@@ -220,9 +220,15 @@ impl Drop for Scratch {
 
 impl Caliper {
     /// Repairs `mesh` with Caliper: sealed cavities are kept as they are (a
-    /// hollow stays hollow). `cancelled` is asked while it runs; a cancelled
-    /// run stops Caliper and leaves nothing behind.
-    pub(crate) fn repair(&self, mesh: &IndexedMesh, cancelled: &dyn Fn() -> bool) -> Outcome {
+    /// hollow stays hollow), or taken out when `remove_cavities` (#818).
+    /// `cancelled` is asked while it runs; a cancelled run stops Caliper and
+    /// leaves nothing behind.
+    pub(crate) fn repair(
+        &self,
+        mesh: &IndexedMesh,
+        remove_cavities: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Outcome {
         let scratch = match Scratch::new() {
             Ok(scratch) => scratch,
             Err(err) => return Outcome::Failed(format!("no folder for Caliper: {err}")),
@@ -239,7 +245,12 @@ impl Caliper {
             .arg(&input)
             .arg("--output")
             .arg(&output)
-            .args(["--cavities", "keep", "--quiet", "--json"])
+            .args([
+                "--cavities",
+                if remove_cavities { "remove" } else { "keep" },
+                "--quiet",
+                "--json",
+            ])
             .arg(&report)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -367,7 +378,7 @@ mod tests {
         let mut open = sc_mesh_fixtures::unit_cube_mesh();
         open.faces.pop();
         assert!(!open.is_sliceable());
-        match caliper.repair(&open, &|| false) {
+        match caliper.repair(&open, false, &|| false) {
             Outcome::Repaired { mesh, seconds } => {
                 eprintln!("repaired in {seconds} s, {} faces", mesh.faces().len());
                 assert!(mesh.is_sliceable());
@@ -376,7 +387,7 @@ mod tests {
         }
         let closed = sc_mesh_fixtures::unit_cube_mesh();
         assert!(matches!(
-            caliper.repair(&closed, &|| false),
+            caliper.repair(&closed, false, &|| false),
             Outcome::AlreadyClean
         ));
     }
