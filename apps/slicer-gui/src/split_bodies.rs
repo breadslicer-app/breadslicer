@@ -204,10 +204,20 @@ pub(crate) fn lasso_groups(
     (groups, crossed)
 }
 
+/// The pieces a model splits into, each with the metadata it takes.
+type Parts = Vec<(IndexedMesh, Option<SceneMetadata>)>;
+
+/// A model to split, and its pieces.
+type SplitPlan = (NodeId, Parts);
+
+/// A model the lines look at: its leaf, what it is, where it stands, and
+/// its footprint's corners in world X/Y.
+type LineSource = (NodeId, Source, Transform3D, [f32; 2], [f32; 2]);
+
 /// What the lines drawn would split (#817).
 struct LinesPlan {
     /// Each model split, with its pieces (empty when they were not made).
-    plans: Vec<(NodeId, Vec<(IndexedMesh, Option<SceneMetadata>)>)>,
+    plans: Vec<SplitPlan>,
     /// The models the lines leave whole.
     untouched: Vec<NodeId>,
     /// How many bodies a line crosses.
@@ -448,7 +458,7 @@ impl SplitBodies {
                 .unwrap_or_else(|| ctr!("SplitBodies", "Object").to_string())
         )
         .to_string();
-        let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = bodies
+        let parts: Parts = bodies
             .meshes(&source.mesh)
             .into_iter()
             .zip(bodies.bodies())
@@ -576,7 +586,7 @@ impl SplitBodies {
             }
             supports += source.supports;
             let meshes = bodies.grouped_meshes(&source.mesh, &groups, 2);
-            let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = meshes
+            let parts: Parts = meshes
                 .into_iter()
                 .map(|mesh| (mesh, source.meta.clone()))
                 .collect();
@@ -636,10 +646,7 @@ impl SplitBodies {
     /// Replaces each model of `plans` with its parts, in one undo entry,
     /// and remembers the splits. The leaves each split made, in order;
     /// `None` when nothing could be applied (and the person was told).
-    fn apply_splits(
-        &self,
-        plans: Vec<(NodeId, Vec<(IndexedMesh, Option<SceneMetadata>)>)>,
-    ) -> Option<Vec<Vec<NodeId>>> {
+    fn apply_splits(&self, plans: Vec<SplitPlan>) -> Option<Vec<Vec<NodeId>>> {
         let sizes: Vec<usize> = plans.iter().map(|(_, parts)| parts.len()).collect();
         let slots = self.document.allocate_leaf_slots(sizes.iter().sum());
         let mut chunks = Vec::with_capacity(sizes.len());
@@ -773,7 +780,7 @@ impl SplitBodies {
         let volume = self.ctrl.build_volume();
         let plates = self.document.plates();
         let sessions = self.document.support_sessions();
-        let sources: Vec<(NodeId, Source, Transform3D, [f32; 2], [f32; 2])> = self
+        let sources: Vec<LineSource> = self
             .document
             .with_scene(|spatial| {
                 let graph = spatial.graph();
@@ -871,7 +878,7 @@ impl SplitBodies {
             plan.crossed += crosses;
             plan.supports += source.supports;
             plan.objects += count;
-            let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = if make {
+            let parts: Parts = if make {
                 bodies
                     .grouped_meshes(&source.mesh, &groups, count)
                     .into_iter()
