@@ -630,6 +630,13 @@ export component MainWindow inherits Window {
     // stroke in flight as open path commands in viewport pixels.
     in-out property <bool> split-lines-tool: false;
     in property <string> split-lines-commands: "";
+    // The lines drawn and not applied yet (#817), what they would leave,
+    // and the buttons that apply them all, drop the last or drop them all.
+    in property <int> split-lines-count: 0;
+    in property <string> split-lines-note;
+    callback split-lines-apply();
+    callback split-lines-drop-last();
+    callback split-lines-drop-all();
     in property <int> hollow-solid-count: 0;
     in property <string> hollow-lasso-commands: "";
     // What the drain under the cursor would do (#302): 0 no drain there,
@@ -2359,6 +2366,13 @@ export component MainWindow inherits Window {
                                 root.split-lasso-tool = false;
                                 return true;
                             }
+                            // Esc drops the lines not applied first, then puts
+                            // the tool away (#817).
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool
+                                && root.split-lines-count > 0 {
+                                root.split-lines-drop-all();
+                                return true;
+                            }
                             if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool {
                                 root.split-lines-tool = false;
                                 return true;
@@ -2377,6 +2391,12 @@ export component MainWindow inherits Window {
                             return false;
                         }
                         tab-tool-key(key) => {
+                            // Enter splits along every line drawn (#817).
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool
+                                && root.split-lines-count > 0 && key == Key.Return {
+                                root.split-lines-apply();
+                                return true;
+                            }
                             // Measure (#652), in every tab.
                             if root.has-scene && (key == "q" || key == "Q") {
                                 root.measure-toggled(!root.measure-on);
@@ -2979,6 +2999,63 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                     }
+                    // While the lines tool is out (#817): the lines drawn,
+                    // what they would leave, and the buttons, at the bottom
+                    // right, under the layer slider.
+                    if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool: Rectangle {
+                        x: parent.width - self.width - 12px;
+                        y: parent.height - self.height - 8px;
+                        width: min(parent.width - 24px, lines-row.preferred-width + 24px);
+                        height: lines-row.preferred-height + 12px;
+                        border-radius: 2px;
+                        background: #171a1d;
+                        border-color: Theme.border-strong;
+                        border-width: 1px;
+
+                        lines-row := HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 6px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.split-lines-count == 0
+                                        ? @tr("Inspector" => "SPLIT WITH LINES")
+                                        : @tr("Inspector" => "SPLIT WITH LINES · {n} LINE" | "SPLIT WITH LINES · {n} LINES" % root.split-lines-count);
+                                    color: Theme.text;
+                                    font-size: 11px;
+                                    font-family: "Consolas";
+                                }
+                                Text {
+                                    text: root.split-lines-note;
+                                    color: #8b959d;
+                                    font-size: 10px;
+                                }
+                            }
+
+                            Button {
+                                text: @tr("Inspector" => "Remove last");
+                                enabled: root.split-lines-count > 0;
+                                clicked => {
+                                    root.split-lines-drop-last();
+                                }
+                            }
+
+                            Button {
+                                primary: true;
+                                text: @tr("Inspector" => "Split");
+                                enabled: root.split-lines-count > 0;
+                                clicked => {
+                                    root.split-lines-apply();
+                                }
+                            }
+                        }
+                    }
+
                     // While the dead zones' tool is out (#783): what it does,
                     // and the button that puts it away, at the bottom right,
                     // under the layer slider.
@@ -3966,7 +4043,7 @@ export component MainWindow inherits Window {
                     }
                     if root.status-notice == "": Text {
                         text: !root.has-scene ? @tr("Workspace" => "Open or drop a model to start.")
-                            : root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool ? @tr("Workspace" => "Draw a line across the plate between the parts: each line splits them into the zones it makes, one object per zone. A line that stops short goes on to the edge. Esc puts the tool away.")
+                            : root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool ? @tr("Workspace" => "Draw lines across the plate between the parts: a line that stops short goes on to the edge. Split, or Enter, splits them into the zones the lines make, one object per zone. Esc drops the lines, then puts the tool away.")
                             : root.workspace-section == WorkspaceSection.Transform && root.split-lasso-tool ? @tr("Workspace" => "Drag a loop around the parts of the selected model that should become their own object: a part the loop cuts stays where it is. Esc puts the lasso away.")
                             : root.workspace-section == WorkspaceSection.Transform ? @tr("Workspace" => "G move · R rotate · S scale, then X / Y / Z to lock an axis. Ctrl snaps, Shift is finer.")
                             : root.drain-misses ? @tr("Workspace" => "A drain here would not reach the cavity: hollowing leaves it out.")

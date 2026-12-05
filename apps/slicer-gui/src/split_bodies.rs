@@ -33,12 +33,13 @@
 //! one undo entry. A body the loop crosses stays. The same rules hold for
 //! supports and hollows.
 //!
-//! The lines tool (#817) looks straight down on the plate: each line drawn
-//! across it cuts the plate into zones ([`crate::split_lines::Zones`]), and
+//! The lines tool (#817) looks straight down on the plate: the lines drawn
+//! across it cut the plate into zones ([`crate::split_lines::Zones`]), and
 //! the bodies of the selected models (with none selected, of every model on
 //! the active plate) go to the zone the middle of their footprint stands
-//! in, one object per zone, in one undo entry. The tool stays armed, so
-//! line after line splits the pieces again.
+//! in, one object per zone. The lines wait while they are drawn, with how
+//! many objects they would leave shown; Split (or Enter) applies them all
+//! together, in one undo entry.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -203,6 +204,22 @@ pub(crate) fn lasso_groups(
     (groups, crossed)
 }
 
+/// What the lines drawn would split (#817).
+struct LinesPlan {
+    /// Each model split, with its pieces (empty when they were not made).
+    plans: Vec<(NodeId, Vec<(IndexedMesh, Option<SceneMetadata>)>)>,
+    /// The models the lines leave whole.
+    untouched: Vec<NodeId>,
+    /// How many bodies a line crosses.
+    crossed: usize,
+    /// Whether a model would split but was hollowed as a whole.
+    hollowed: bool,
+    /// Breadslicer support sets on the models split.
+    supports: usize,
+    /// How many objects the models looked at make after the split.
+    objects: usize,
+}
+
 /// The model to split, as the scene has it.
 struct Source {
     mesh: Arc<IndexedMesh>,
@@ -219,6 +236,9 @@ pub(crate) struct SplitBodies {
     ctrl: Rc<ViewportController>,
     /// The leaves each split made, while the scene is open.
     splits: RefCell<Vec<Vec<NodeId>>>,
+    /// The bodies of the meshes the lines tool looked at last, so a line
+    /// drawn after another does not find them again (#817).
+    bodies: RefCell<Vec<(std::sync::Weak<IndexedMesh>, Rc<Bodies>)>>,
     status_timer: slint::Timer,
     subscription: RefCell<Option<SceneSubscription>>,
 }
@@ -239,6 +259,7 @@ impl SplitBodies {
             dialogs,
             ctrl,
             splits: RefCell::new(Vec::new()),
+            bodies: RefCell::new(Vec::new()),
             status_timer: slint::Timer::default(),
             subscription: RefCell::new(None),
         });
@@ -260,11 +281,35 @@ impl SplitBodies {
         }
         {
             let weak = Rc::downgrade(&run);
-            run.ctrl.set_split_lines_handler(Rc::new(move |stroke| {
+            run.ctrl.set_split_lines_handler(Rc::new(move |lines| {
                 if let Some(run) = weak.upgrade() {
-                    run.lines_split(&stroke);
+                    run.lines_preview(lines);
                 }
             }));
+        }
+        {
+            let weak = Rc::downgrade(&run);
+            ui.on_split_lines_apply(move || {
+                if let Some(run) = weak.upgrade() {
+                    run.lines_apply();
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&run);
+            ui.on_split_lines_drop_last(move || {
+                if let Some(run) = weak.upgrade() {
+                    run.ctrl.drop_last_line();
+                }
+            });
+        }
+        {
+            let weak = Rc::downgrade(&run);
+            ui.on_split_lines_drop_all(move || {
+                if let Some(run) = weak.upgrade() {
+                    run.ctrl.drop_lines();
+                }
+            });
         }
         let weak = Rc::downgrade(&run);
         let subscription = run.document.subscribe(move |event| {
@@ -652,17 +697,78 @@ impl SplitBodies {
         }
     }
 
-    /// A line drawn across the plate with the lines tool (#817): the
-    /// bodies of the selected models, or of every model on the active plate
-    /// with none selected, go to the zones it cuts the plate into.
-    fn lines_split(&self, stroke: &[[f32; 2]]) {
+    /// The bodies of `mesh`, found once while the mesh lives.
+    fn bodies_of(&self, mesh: &Arc<IndexedMesh>) -> Rc<Bodies> {
+        let mut cache = self.bodies.borrow_mut();
+        cache.retain(|(m, _)| m.strong_count() > 0);
+        let found = cache
+            .iter()
+            .find(|(m, _)| m.upgrade().is_some_and(|m| Arc::ptr_eq(&m, mesh)))
+            .map(|(_, bodies)| bodies.clone());
+        if let Some(bodies) = found {
+            return bodies;
+        }
+        let bodies = Rc::new(Bodies::of_mesh(mesh));
+        cache.push((Arc::downgrade(mesh), bodies.clone()));
+        bodies
+    }
+
+    /// The lines drawn and not applied changed (#817): the tool says how
+    /// many there are and how many objects they would leave.
+    fn lines_preview(&self, lines: &[Vec<[f32; 2]>]) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_split_lines_count(lines.len() as i32);
+        let note = if lines.is_empty() {
+            ctr!(
+                "SplitBodies",
+                "Draw the lines between the parts: they split together when you press Split."
+            )
+            .to_string()
+        } else {
+            match self.plan_lines(lines, false) {
+                Ok(plan) if !plan.plans.is_empty() => ctr!(
+                    "SplitBodies",
+                    "1 object will be left.",
+                    "{n} objects will be left.",
+                    plan.objects
+                )
+                .to_string(),
+                Ok(_) => ctr!(
+                    "SplitBodies",
+                    "These lines split nothing yet: every part stands on the same side."
+                )
+                .to_string(),
+                Err(text) => text,
+            }
+        };
+        ui.set_split_lines_note(note.into());
+    }
+
+    /// Split (or Enter) with the lines tool (#817): every line drawn splits
+    /// the models together, in one undo entry, and the tool is put away.
+    fn lines_apply(&self) {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
         if !self.allowed(&ui) {
             return;
         }
-        let started = Instant::now();
+        let lines = self.ctrl.take_lines();
+        if lines.is_empty() {
+            return;
+        }
+        ui.set_split_lines_tool(false);
+        self.lines_split(&lines);
+    }
+
+    /// What the lines `lines` drawn across the plate would split (#817):
+    /// the bodies of the selected models, or of every model on the active
+    /// plate with none selected, go to the zones the lines cut the plate
+    /// into. The meshes of the pieces are made only when `make` holds. The
+    /// line that says why nothing can be split, as the error.
+    fn plan_lines(&self, lines: &[Vec<[f32; 2]>], make: bool) -> Result<LinesPlan, String> {
         let selected = self.document.selection_node_ids();
         let volume = self.ctrl.build_volume();
         let plates = self.document.plates();
@@ -705,11 +811,11 @@ impl SplitBodies {
             })
             .unwrap_or_default();
         if sources.is_empty() {
-            self.show_status(ctr!(
+            return Err(ctr!(
                 "SplitBodies",
-                "There is no model on this plate for the line to split."
-            ));
-            return;
+                "There is no model on this plate for the lines to split."
+            )
+            .to_string());
         }
         // The zones cover the active plate and every model to split, with
         // room around.
@@ -722,12 +828,16 @@ impl SplitBodies {
             hi = [hi[0].max(b[0]), hi[1].max(b[1])];
         }
         let margin = 5.0;
-        let Some(zones) = Zones::of_stroke(
-            stroke,
+        let Some(zones) = Zones::of_strokes(
+            lines,
             [lo[0] - margin, lo[1] - margin],
             [hi[0] + margin, hi[1] + margin],
         ) else {
-            return;
+            return Err(ctr!(
+                "SplitBodies",
+                "These lines are too short to split anything."
+            )
+            .to_string());
         };
         let hollows: Vec<Arc<IndexedMesh>> = self
             .document
@@ -736,34 +846,59 @@ impl SplitBodies {
             .iter()
             .map(|h| h.hollow.clone())
             .collect();
-        let mut plans = Vec::new();
-        let mut untouched = Vec::new();
-        let mut crossed = 0;
-        let mut hollowed = false;
-        let mut supports = 0;
+        let mut plan = LinesPlan {
+            plans: Vec::new(),
+            untouched: Vec::new(),
+            crossed: 0,
+            hollowed: false,
+            supports: 0,
+            objects: 0,
+        };
         for (leaf, source, world, _, _) in sources {
-            let bodies = Bodies::of_mesh(&source.mesh);
+            let bodies = self.bodies_of(&source.mesh);
             let (groups, count, crosses) = line_groups(&source.mesh, &bodies, &world, &zones);
             if count < 2 {
-                untouched.push(leaf);
+                plan.untouched.push(leaf);
+                plan.objects += 1;
                 continue;
             }
             if hollows.iter().any(|h| Arc::ptr_eq(h, &source.mesh)) {
-                hollowed = true;
-                untouched.push(leaf);
+                plan.hollowed = true;
+                plan.untouched.push(leaf);
+                plan.objects += 1;
                 continue;
             }
-            crossed += crosses;
-            supports += source.supports;
-            let meshes = bodies.grouped_meshes(&source.mesh, &groups, count);
-            let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = meshes
-                .into_iter()
-                .map(|mesh| (mesh, source.meta.clone()))
-                .collect();
-            plans.push((leaf, parts));
+            plan.crossed += crosses;
+            plan.supports += source.supports;
+            plan.objects += count;
+            let parts: Vec<(IndexedMesh, Option<SceneMetadata>)> = if make {
+                bodies
+                    .grouped_meshes(&source.mesh, &groups, count)
+                    .into_iter()
+                    .map(|mesh| (mesh, source.meta.clone()))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            plan.plans.push((leaf, parts));
         }
-        if plans.is_empty() {
-            let text = if hollowed {
+        Ok(plan)
+    }
+
+    /// The lines `lines` drawn with the lines tool split the models they
+    /// cut, together, in one undo entry (#817).
+    fn lines_split(&self, lines: &[Vec<[f32; 2]>]) {
+        let started = Instant::now();
+        let selected = self.document.selection_node_ids();
+        let plan = match self.plan_lines(lines, true) {
+            Ok(plan) => plan,
+            Err(text) => {
+                self.show_status(text.into());
+                return;
+            }
+        };
+        if plan.plans.is_empty() {
+            let text = if plan.hollowed {
                 ctr!(
                     "SplitBodies",
                     "This object was hollowed as a whole, so it is not split: undo the hollow, split the object, and hollow the parts you keep."
@@ -771,20 +906,21 @@ impl SplitBodies {
             } else {
                 ctr!(
                     "SplitBodies",
-                    "Nothing was split: every part stands on the same side of the line."
+                    "Nothing was split: every part stands on the same side of the lines."
                 )
             };
             self.show_status(text);
             return;
         }
-        let Some(made) = self.apply_splits(plans) else {
+        let Some(made) = self.apply_splits(plan.plans) else {
             return;
         };
         let count: usize = made.iter().map(Vec::len).sum();
         if !selected.is_empty() {
             // What was selected stays selected: the pieces in place of the
-            // models split, so the next line splits them again.
-            let mut keep: Vec<LeafId> = untouched
+            // models split.
+            let mut keep: Vec<LeafId> = plan
+                .untouched
                 .into_iter()
                 .filter(|leaf| selected.contains(leaf))
                 .map(LeafId)
@@ -794,21 +930,28 @@ impl SplitBodies {
             self.refresh();
         }
         crate::breadcrumbs::note(&format!(
-            "line split into {count} objects in {:.0} ms, {crossed} parts crossed",
-            started.elapsed().as_secs_f64() * 1e3
+            "{} lines split into {count} objects in {:.0} ms, {} parts crossed",
+            lines.len(),
+            started.elapsed().as_secs_f64() * 1e3,
+            plan.crossed
         ));
-        let text = if crossed > 0 {
+        let text = if plan.crossed > 0 {
             ctr!(
                 "SplitBodies",
-                "Split along the line. 1 part the line crosses went to the side its middle is on.",
-                "Split along the line. {n} parts the line crosses went to the side their middle is on.",
-                crossed
+                "Split into 1 object. Parts a line crosses went to the side their middle is on.",
+                "Split into {n} objects. Parts a line crosses went to the side their middle is on.",
+                count
             )
         } else {
-            ctr!("SplitBodies", "Split along the line.")
+            ctr!(
+                "SplitBodies",
+                "Split into 1 object.",
+                "Split into {n} objects.",
+                count
+            )
         };
         self.show_status(text);
-        self.tell_supports_stay(supports);
+        self.tell_supports_stay(plan.supports);
     }
 
     fn keep_only(&self) {
