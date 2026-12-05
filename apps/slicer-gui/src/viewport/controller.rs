@@ -319,9 +319,15 @@ pub(crate) struct ViewportController {
     lasso_handler: RefCell<Option<LassoHandler>>,
     /// Who takes the region of a lasso drawn in Prepare (#815).
     split_lasso_handler: RefCell<Option<LassoHandler>>,
-    /// Who takes a line drawn across the plate in Prepare, in world X/Y
-    /// (#817).
+    /// Who is told the lines drawn across the plate in Prepare, in world
+    /// X/Y, each time they change (#817): it says what they would split.
     split_lines_handler: RefCell<Option<LinesHandler>>,
+    /// The lines drawn across the plate and not applied yet (#817): they
+    /// split together when the person says so.
+    lines_pending: RefCell<Vec<Vec<[f32; 2]>>>,
+    /// The lines' picture last handed to the window, so a frame that does
+    /// not move them does not hand it again.
+    lines_shown: RefCell<String>,
     /// The camera as it was before the lines tool turned it to look down
     /// on the plate (#817); it comes back when the tool is put away.
     lines_camera: RefCell<Option<crate::camera::OrbitCamera>>,
@@ -365,7 +371,7 @@ type FocusCache = RefCell<
 /// Who takes the region a lasso stroke closes.
 type LassoHandler = Rc<dyn Fn(LassoRegion)>;
 /// Who takes a line drawn across the plate, its points in world X/Y.
-type LinesHandler = Rc<dyn Fn(Vec<[f32; 2]>)>;
+type LinesHandler = Rc<dyn Fn(&[Vec<[f32; 2]>])>;
 
 /// How far a press the Cut tool took moves before it is a drag, pixels.
 const CUT_DRAG_PX: f32 = 3.0;
@@ -504,6 +510,8 @@ impl ViewportController {
             lasso_handler: RefCell::new(None),
             split_lasso_handler: RefCell::new(None),
             split_lines_handler: RefCell::new(None),
+            lines_pending: RefCell::new(Vec::new()),
+            lines_shown: RefCell::new(String::new()),
             lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
@@ -603,6 +611,8 @@ impl ViewportController {
             lasso_handler: RefCell::new(None),
             split_lasso_handler: RefCell::new(None),
             split_lines_handler: RefCell::new(None),
+            lines_pending: RefCell::new(Vec::new()),
+            lines_shown: RefCell::new(String::new()),
             lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
@@ -1295,8 +1305,10 @@ impl ViewportController {
         self.input.modal_revision.set(None);
         self.mirror_modal_to_ui();
         self.camera.reset();
-        // A camera the lines tool kept belongs to the scene that went (#817).
+        // A camera the lines tool kept, and the lines not applied, belong
+        // to the scene that went (#817).
         self.lines_camera.borrow_mut().take();
+        self.drop_lines();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_has_scene(true);
             self.refresh_object_list_on(&ui);
@@ -1330,8 +1342,10 @@ impl ViewportController {
     /// and held-arrow bitset.
     fn on_scene_cleared(&self) {
         self.camera.reset();
-        // A camera the lines tool kept belongs to the scene that went (#817).
+        // A camera the lines tool kept, and the lines not applied, belong
+        // to the scene that went (#817).
         self.lines_camera.borrow_mut().take();
+        self.drop_lines();
         self.render.set_frame(FrameState::default());
         self.input.reset();
         self.mirror_modal_to_ui();
@@ -5313,10 +5327,44 @@ impl ViewportController {
         }
     }
 
-    /// Who takes a line drawn across the plate in Prepare: the bodies go to
-    /// the zones it cuts the plate into (#817).
-    pub(crate) fn set_split_lines_handler(&self, handler: Rc<dyn Fn(Vec<[f32; 2]>)>) {
+    /// Who is told the lines drawn across the plate in Prepare each time
+    /// they change (#817).
+    pub(crate) fn set_split_lines_handler(&self, handler: LinesHandler) {
         *self.split_lines_handler.borrow_mut() = Some(handler);
+    }
+
+    /// The lines drawn and not applied yet, taken away: they are applied
+    /// now (#817).
+    pub(crate) fn take_lines(&self) -> Vec<Vec<[f32; 2]>> {
+        let lines = std::mem::take(&mut *self.lines_pending.borrow_mut());
+        self.lines_changed();
+        lines
+    }
+
+    /// Drops the last line drawn and not applied yet (#817).
+    pub(crate) fn drop_last_line(&self) {
+        if self.lines_pending.borrow_mut().pop().is_some() {
+            self.lines_changed();
+        }
+    }
+
+    /// Drops every line drawn and not applied yet (#817).
+    pub(crate) fn drop_lines(&self) {
+        if !self.lines_pending.borrow().is_empty() {
+            self.lines_pending.borrow_mut().clear();
+            self.lines_changed();
+        }
+    }
+
+    /// The lines not applied changed: they are drawn again and their taker
+    /// told.
+    fn lines_changed(&self) {
+        self.show_lasso();
+        let handler = self.split_lines_handler.borrow().clone();
+        if let Some(handler) = handler {
+            let lines = self.lines_pending.borrow().clone();
+            handler(&lines);
+        }
     }
 
     /// Whether the lines tool is armed in Prepare (#817).
@@ -5339,11 +5387,18 @@ impl ViewportController {
         }
         let mut slot = self.camera.camera_cell().borrow_mut();
         if !armed {
+            // Lines not applied go with the tool.
+            self.drop_lines();
             let before = self.lines_camera.borrow_mut().take();
             if let (Some(before), Some(camera)) = (before, slot.as_mut()) {
                 *camera = before;
             }
         } else if let Some(camera) = slot.as_mut() {
+            // The card tells what to do before the first line.
+            let handler = self.split_lines_handler.borrow().clone();
+            if let Some(handler) = handler {
+                handler(&[]);
+            }
             *self.lines_camera.borrow_mut() = Some(camera.clone());
             camera.orthographic = true;
             camera.set_axis_view(AxisView::Top);
@@ -5439,12 +5494,12 @@ impl ViewportController {
         points.push([cursor.x, cursor.y]);
         self.show_lasso();
         if self.lines_armed() {
+            // The line waits with the others until they are applied
+            // together.
             let stroke = self.plate_points(&points);
-            let handler = self.split_lines_handler.borrow().clone();
-            if stroke.len() > 1
-                && let Some(handler) = handler
-            {
-                handler(stroke);
+            if stroke.len() > 1 {
+                self.lines_pending.borrow_mut().push(stroke);
+                self.lines_changed();
             }
             return true;
         }
@@ -5476,17 +5531,66 @@ impl ViewportController {
             return;
         };
         let lines = self.lines_armed();
-        let commands = match self.lasso.borrow().as_ref() {
+        let mut commands = match self.lasso.borrow().as_ref() {
             Some(points) if points.len() > 1 => lasso_commands(points, !lines),
             _ => String::new(),
         };
         if lines {
-            ui.set_split_lines_commands(commands.into());
+            commands.push_str(&self.pending_lines_commands());
+            if *self.lines_shown.borrow() != commands {
+                ui.set_split_lines_commands(commands.as_str().into());
+                *self.lines_shown.borrow_mut() = commands;
+            }
             ui.set_hollow_lasso_commands(Default::default());
         } else {
             ui.set_hollow_lasso_commands(commands.into());
             ui.set_split_lines_commands(Default::default());
+            self.lines_shown.borrow_mut().clear();
         }
+    }
+
+    /// The lines drawn and not applied yet, each carried on to the edges of
+    /// the active plate as it splits, in viewport pixels as the camera
+    /// sees them now (#817).
+    fn pending_lines_commands(&self) -> String {
+        let pending = self.lines_pending.borrow();
+        if pending.is_empty() {
+            return String::new();
+        }
+        let Some(viewport) = self.render.viewport() else {
+            return String::new();
+        };
+        let slot = self.camera.camera_cell().borrow();
+        let Some(camera) = slot.as_ref() else {
+            return String::new();
+        };
+        let projector = super::box_select::Projector::new(
+            camera,
+            crate::mesh_render::default_fov_y(),
+            viewport.width(),
+            viewport.height(),
+        );
+        let volume = self.session.build_volume();
+        let at = crate::plates::offset(&volume, self.session.document().plates().active());
+        let (lo, hi) = (volume.envelope_min_mm() + at, volume.envelope_max_mm() + at);
+        let (lo, hi) = ([lo.x, lo.y], [hi.x, hi.y]);
+        let reach = (hi[0] - lo[0]).hypot(hi[1] - lo[1]) * 2.0;
+        let mut out = String::new();
+        for stroke in pending.iter() {
+            let Some(carried) = crate::split_lines::carried_on(stroke, reach) else {
+                continue;
+            };
+            for piece in crate::split_lines::clipped_to(&carried, lo, hi) {
+                let pixels: Vec<[f32; 2]> = piece
+                    .iter()
+                    .filter_map(|p| projector.project(glam::Vec3::new(p[0], p[1], 0.0)))
+                    .collect();
+                if pixels.len() > 1 {
+                    out.push_str(&lasso_commands(&pixels, false));
+                }
+            }
+        }
+        out
     }
 
     /// The world region behind the closed curve `points` (viewport pixels),
@@ -7114,6 +7218,10 @@ impl ViewportController {
     fn paint_frame(&self) {
         if !self.render.frame().redraw_owed() || self.render.hold_frame() {
             return;
+        }
+        // The lines not applied follow a zoom or a pan (#817).
+        if !self.lines_pending.borrow().is_empty() {
+            self.show_lasso();
         }
 
         let mut renderer_slot = self.render.renderer_cell().borrow_mut();
