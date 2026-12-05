@@ -12113,3 +12113,86 @@ msgstr[1] "Lo que está dentro del lazo pasó a ser un objeto aparte. {n} partes
 msgctxt "SplitBodies"
 msgid "Split what the loop holds into its own object."
 msgstr "Lo que está dentro del lazo pasó a ser un objeto aparte."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with Lines"
+msgstr "Separar con líneas"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with lines: seen from above, each line drawn across the plate splits the parts"
+msgstr "Separar con líneas: vista desde arriba, cada línea que dibujás sobre la cama separa las partes"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Draw lines across the plate between the parts: a line that stops short goes on to the edge. Split, or Enter, splits them into the zones the lines make, one object per zone. Esc drops the lines, then puts the tool away."
+msgstr "Dibujá líneas sobre la cama entre las partes: una línea que no llega al borde sigue sola hasta el borde. Separar, o Enter, las separa en las zonas que arman las líneas, un objeto por zona. Esc borra las líneas y después guarda la herramienta."
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "SPLIT WITH LINES"
+msgstr "SEPARAR CON LÍNEAS"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "SPLIT WITH LINES · {n} LINE"
+msgid_plural "SPLIT WITH LINES · {n} LINES"
+msgstr[0] "SEPARAR CON LÍNEAS · {n} LÍNEA"
+msgstr[1] "SEPARAR CON LÍNEAS · {n} LÍNEAS"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Remove last"
+msgstr "Quitar la última"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split"
+msgstr "Separar"
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Draw the lines between the parts: they split together when you press Split."
+msgstr "Dibujá las líneas entre las partes: se separa todo junto cuando apretás Separar."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "1 object will be left."
+msgid_plural "{n} objects will be left."
+msgstr[0] "Va a quedar 1 objeto."
+msgstr[1] "Van a quedar {n} objetos."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "These lines split nothing yet: every part stands on the same side."
+msgstr "Estas líneas todavía no separan nada: todas las partes quedan del mismo lado."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "There is no model on this plate for the lines to split."
+msgstr "No hay ningún modelo en esta cama para que las líneas separen."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "These lines are too short to split anything."
+msgstr "Estas líneas son demasiado cortas para separar algo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: every part stands on the same side of the lines."
+msgstr "No se separó nada: todas las partes quedan del mismo lado de las líneas."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split into 1 object. Parts a line crosses went to the side their middle is on."
+msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
+msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
+msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split into 1 object."
+msgid_plural "Split into {n} objects."
+msgstr[0] "Separado en 1 objeto."
+msgstr[1] "Separado en {n} objetos."

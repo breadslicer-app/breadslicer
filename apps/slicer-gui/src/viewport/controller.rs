@@ -319,6 +319,18 @@ pub(crate) struct ViewportController {
     lasso_handler: RefCell<Option<LassoHandler>>,
     /// Who takes the region of a lasso drawn in Prepare (#815).
     split_lasso_handler: RefCell<Option<LassoHandler>>,
+    /// Who is told the lines drawn across the plate in Prepare, in world
+    /// X/Y, each time they change (#817): it says what they would split.
+    split_lines_handler: RefCell<Option<LinesHandler>>,
+    /// The lines drawn across the plate and not applied yet (#817): they
+    /// split together when the person says so.
+    lines_pending: RefCell<Vec<Vec<[f32; 2]>>>,
+    /// The lines' picture last handed to the window, so a frame that does
+    /// not move them does not hand it again.
+    lines_shown: RefCell<String>,
+    /// The camera as it was before the lines tool turned it to look down
+    /// on the plate (#817); it comes back when the tool is put away.
+    lines_camera: RefCell<Option<crate::camera::OrbitCamera>>,
     /// The Cut tool (#56): who is offered the pointer in the Transform tab
     /// first while it is open, and a press it took: where, and whether it
     /// has moved yet.
@@ -358,6 +370,8 @@ type FocusCache = RefCell<
 
 /// Who takes the region a lasso stroke closes.
 type LassoHandler = Rc<dyn Fn(LassoRegion)>;
+/// Who takes a line drawn across the plate, its points in world X/Y.
+type LinesHandler = Rc<dyn Fn(&[Vec<[f32; 2]>])>;
 
 /// How far a press the Cut tool took moves before it is a drag, pixels.
 const CUT_DRAG_PX: f32 = 3.0;
@@ -495,6 +509,10 @@ impl ViewportController {
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
             split_lasso_handler: RefCell::new(None),
+            split_lines_handler: RefCell::new(None),
+            lines_pending: RefCell::new(Vec::new()),
+            lines_shown: RefCell::new(String::new()),
+            lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -592,6 +610,10 @@ impl ViewportController {
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
             split_lasso_handler: RefCell::new(None),
+            split_lines_handler: RefCell::new(None),
+            lines_pending: RefCell::new(Vec::new()),
+            lines_shown: RefCell::new(String::new()),
+            lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -1283,6 +1305,10 @@ impl ViewportController {
         self.input.modal_revision.set(None);
         self.mirror_modal_to_ui();
         self.camera.reset();
+        // A camera the lines tool kept, and the lines not applied, belong
+        // to the scene that went (#817).
+        self.lines_camera.borrow_mut().take();
+        self.drop_lines();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_has_scene(true);
             self.refresh_object_list_on(&ui);
@@ -1316,6 +1342,10 @@ impl ViewportController {
     /// and held-arrow bitset.
     fn on_scene_cleared(&self) {
         self.camera.reset();
+        // A camera the lines tool kept, and the lines not applied, belong
+        // to the scene that went (#817).
+        self.lines_camera.borrow_mut().take();
+        self.drop_lines();
         self.render.set_frame(FrameState::default());
         self.input.reset();
         self.mirror_modal_to_ui();
@@ -2223,6 +2253,9 @@ impl ViewportController {
     /// drag in progress, else the selection, else the camera's target. The
     /// marker shows the pivot for a moment.
     pub(crate) fn on_orbit_step(&self, horizontal: i32, vertical: i32) {
+        if self.lines_camera.borrow().is_some() {
+            return;
+        }
         let Some(vp) = self.render.viewport() else {
             return;
         };
@@ -2270,6 +2303,10 @@ impl ViewportController {
     }
 
     pub(crate) fn on_rotate(&self, delta: ScreenDelta) {
+        // The lines tool looks straight down on the plate (#817).
+        if self.lines_camera.borrow().is_some() {
+            return;
+        }
         if let OrbitDrag::Armed(cursor) = self.camera.orbit_drag() {
             self.hold_orbit_pivot(cursor);
         }
@@ -5285,9 +5322,139 @@ impl ViewportController {
         };
         match self.session.section() {
             WorkspaceSection::Hollow => ui.get_hollow_lasso_tool(),
-            WorkspaceSection::Transform => ui.get_split_lasso_tool(),
+            WorkspaceSection::Transform => ui.get_split_lasso_tool() || ui.get_split_lines_tool(),
             _ => false,
         }
+    }
+
+    /// Who is told the lines drawn across the plate in Prepare each time
+    /// they change (#817).
+    pub(crate) fn set_split_lines_handler(&self, handler: LinesHandler) {
+        *self.split_lines_handler.borrow_mut() = Some(handler);
+    }
+
+    /// The lines drawn and not applied yet, taken away: they are applied
+    /// now (#817).
+    pub(crate) fn take_lines(&self) -> Vec<Vec<[f32; 2]>> {
+        let lines = std::mem::take(&mut *self.lines_pending.borrow_mut());
+        self.lines_changed();
+        lines
+    }
+
+    /// Drops the last line drawn and not applied yet (#817).
+    pub(crate) fn drop_last_line(&self) {
+        if self.lines_pending.borrow_mut().pop().is_some() {
+            self.lines_changed();
+        }
+    }
+
+    /// Drops every line drawn and not applied yet (#817).
+    pub(crate) fn drop_lines(&self) {
+        if !self.lines_pending.borrow().is_empty() {
+            self.lines_pending.borrow_mut().clear();
+            self.lines_changed();
+        }
+    }
+
+    /// The lines not applied changed: they are drawn again and their taker
+    /// told.
+    fn lines_changed(&self) {
+        self.show_lasso();
+        let handler = self.split_lines_handler.borrow().clone();
+        if let Some(handler) = handler {
+            let lines = self.lines_pending.borrow().clone();
+            handler(&lines);
+        }
+    }
+
+    /// Whether the lines tool is armed in Prepare (#817).
+    fn lines_armed(&self) -> bool {
+        self.session.section() == WorkspaceSection::Transform
+            && self
+                .ui
+                .upgrade()
+                .is_some_and(|ui| ui.get_split_lines_tool())
+    }
+
+    /// The lines tool looks straight down on the active plate in an
+    /// orthographic view while it is armed, and puts the camera back as it
+    /// was when it is put away (#817).
+    fn follow_lines_camera(&self) {
+        let armed = self.lines_armed();
+        let held = self.lines_camera.borrow().is_some();
+        if armed == held {
+            return;
+        }
+        let mut slot = self.camera.camera_cell().borrow_mut();
+        if !armed {
+            // Lines not applied go with the tool.
+            self.drop_lines();
+            let before = self.lines_camera.borrow_mut().take();
+            if let (Some(before), Some(camera)) = (before, slot.as_mut()) {
+                *camera = before;
+            }
+        } else if let Some(camera) = slot.as_mut() {
+            // The card tells what to do before the first line.
+            let handler = self.split_lines_handler.borrow().clone();
+            if let Some(handler) = handler {
+                handler(&[]);
+            }
+            *self.lines_camera.borrow_mut() = Some(camera.clone());
+            camera.orthographic = true;
+            camera.set_axis_view(AxisView::Top);
+            if let Some(vp) = self.render.viewport() {
+                let volume = self.session.build_volume();
+                let at = crate::plates::offset(&volume, self.session.document().plates().active());
+                let mut lo = volume.envelope_min_mm() + at;
+                let mut hi = volume.envelope_max_mm() + at;
+                lo.z = 0.0;
+                hi.z = 0.0;
+                camera.frame_bounds(
+                    lo,
+                    hi,
+                    crate::mesh_render::default_fov_y(),
+                    vp.width() / vp.height().max(1.0),
+                );
+            }
+        }
+        let orthographic = slot.as_ref().is_some_and(|c| c.orthographic);
+        drop(slot);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_orthographic_view(orthographic);
+        }
+        self.mark_dirty();
+    }
+
+    /// The world X/Y where each pixel of `points` looks down onto the plate,
+    /// as the camera sees it now.
+    fn plate_points(&self, points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        let Some(viewport) = self.render.viewport() else {
+            return Vec::new();
+        };
+        let slot = self.camera.camera_cell().borrow();
+        let Some(camera) = slot.as_ref() else {
+            return Vec::new();
+        };
+        let fov = crate::mesh_render::default_fov_y();
+        points
+            .iter()
+            .filter_map(|p| {
+                let ray = picking::ray_from_pixel(
+                    camera,
+                    fov,
+                    viewport.width(),
+                    viewport.height(),
+                    p[0],
+                    p[1],
+                );
+                if ray.direction.z.abs() < 1e-6 {
+                    return None;
+                }
+                let t = -ray.origin.z / ray.direction.z;
+                let at = ray.origin + ray.direction * t;
+                Some([at.x, at.y])
+            })
+            .collect()
     }
 
     /// A left press with the lasso armed starts a stroke there.
@@ -5326,6 +5493,16 @@ impl ViewportController {
         };
         points.push([cursor.x, cursor.y]);
         self.show_lasso();
+        if self.lines_armed() {
+            // The line waits with the others until they are applied
+            // together.
+            let stroke = self.plate_points(&points);
+            if stroke.len() > 1 {
+                self.lines_pending.borrow_mut().push(stroke);
+                self.lines_changed();
+            }
+            return true;
+        }
         let region = self.lasso_region(&points);
         let handler = if self.session.section() == WorkspaceSection::Transform {
             self.split_lasso_handler.borrow().clone()
@@ -5353,11 +5530,67 @@ impl ViewportController {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
-        let commands = match self.lasso.borrow().as_ref() {
-            Some(points) if points.len() > 1 => lasso_commands(points),
+        let lines = self.lines_armed();
+        let mut commands = match self.lasso.borrow().as_ref() {
+            Some(points) if points.len() > 1 => lasso_commands(points, !lines),
             _ => String::new(),
         };
-        ui.set_hollow_lasso_commands(commands.into());
+        if lines {
+            commands.push_str(&self.pending_lines_commands());
+            if *self.lines_shown.borrow() != commands {
+                ui.set_split_lines_commands(commands.as_str().into());
+                *self.lines_shown.borrow_mut() = commands;
+            }
+            ui.set_hollow_lasso_commands(Default::default());
+        } else {
+            ui.set_hollow_lasso_commands(commands.into());
+            ui.set_split_lines_commands(Default::default());
+            self.lines_shown.borrow_mut().clear();
+        }
+    }
+
+    /// The lines drawn and not applied yet, each carried on to the edges of
+    /// the active plate as it splits, in viewport pixels as the camera
+    /// sees them now (#817).
+    fn pending_lines_commands(&self) -> String {
+        let pending = self.lines_pending.borrow();
+        if pending.is_empty() {
+            return String::new();
+        }
+        let Some(viewport) = self.render.viewport() else {
+            return String::new();
+        };
+        let slot = self.camera.camera_cell().borrow();
+        let Some(camera) = slot.as_ref() else {
+            return String::new();
+        };
+        let projector = super::box_select::Projector::new(
+            camera,
+            crate::mesh_render::default_fov_y(),
+            viewport.width(),
+            viewport.height(),
+        );
+        let volume = self.session.build_volume();
+        let at = crate::plates::offset(&volume, self.session.document().plates().active());
+        let (lo, hi) = (volume.envelope_min_mm() + at, volume.envelope_max_mm() + at);
+        let (lo, hi) = ([lo.x, lo.y], [hi.x, hi.y]);
+        let reach = (hi[0] - lo[0]).hypot(hi[1] - lo[1]) * 2.0;
+        let mut out = String::new();
+        for stroke in pending.iter() {
+            let Some(carried) = crate::split_lines::carried_on(stroke, reach) else {
+                continue;
+            };
+            for piece in crate::split_lines::clipped_to(&carried, lo, hi) {
+                let pixels: Vec<[f32; 2]> = piece
+                    .iter()
+                    .filter_map(|p| projector.project(glam::Vec3::new(p[0], p[1], 0.0)))
+                    .collect();
+                if pixels.len() > 1 {
+                    out.push_str(&lasso_commands(&pixels, false));
+                }
+            }
+        }
+        out
     }
 
     /// The world region behind the closed curve `points` (viewport pixels),
@@ -5397,6 +5630,7 @@ impl ViewportController {
     pub(crate) fn on_tab_tools_changed(&self) {
         self.cancel_support_drag();
         self.set_preview_overlay(None);
+        self.follow_lines_camera();
         // The lasso hides the supports, and they come back with it (#512).
         self.render.request_redraw();
         if let Some(ui) = self.ui.upgrade() {
@@ -6985,6 +7219,10 @@ impl ViewportController {
         if !self.render.frame().redraw_owed() || self.render.hold_frame() {
             return;
         }
+        // The lines not applied follow a zoom or a pan (#817).
+        if !self.lines_pending.borrow().is_empty() {
+            self.show_lasso();
+        }
 
         let mut renderer_slot = self.render.renderer_cell().borrow_mut();
         let Some(renderer) = renderer_slot.as_mut() else {
@@ -7422,8 +7660,9 @@ const LASSO_MAX_POINTS: usize = 512;
 /// The least area, in square pixels, a lasso must enclose to count.
 const LASSO_MIN_AREA_PX: f32 = 64.0;
 
-/// The path commands that draw the lasso stroke `points`, closed.
-fn lasso_commands(points: &[[f32; 2]]) -> String {
+/// The path commands that draw the stroke `points`, `closed` for a lasso,
+/// open for a line (#817).
+fn lasso_commands(points: &[[f32; 2]], closed: bool) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(points.len() * 16);
     for (i, p) in points.iter().enumerate() {
@@ -7435,7 +7674,9 @@ fn lasso_commands(points: &[[f32; 2]]) -> String {
             p[1]
         );
     }
-    out.push('Z');
+    if closed {
+        out.push('Z');
+    }
     out
 }
 
