@@ -23,6 +23,9 @@
 
 </div>
 
+Breadslicer is a free, open-source resin (MSLA) slicer for Windows: supports, hollowing, repair and
+print files for 170+ printers. Download it at [breadslicer.app](https://breadslicer.app).
+
 Breadslicer prepares resin prints from start to finish: place and orient your models, hollow them,
 support them, review every layer and export the file your printer reads. It is written in Rust with its
 own GPU viewport, so it opens fast and stays smooth with millions of triangles.
