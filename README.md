@@ -11,12 +11,12 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](https://github.com/breadslicer-app/breadslicer/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE.md)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RHq6DXMcC)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/8vFp9444mv)
 [![Website](https://img.shields.io/badge/web-breadslicer.app-1d2630)](https://breadslicer.app)
 
 [**Download**](https://github.com/breadslicer-app/breadslicer/releases/latest) ·
 [Website](https://breadslicer.app) ·
-[Discord](https://discord.gg/RHq6DXMcC) ·
+[Discord](https://discord.gg/8vFp9444mv) ·
 [Report a bug](https://github.com/breadslicer-app/breadslicer/issues/new/choose)
 
 <img src="https://breadslicer.app/assets/shots/supports.webp" alt="Breadslicer generating supports for a miniature" width="820">
