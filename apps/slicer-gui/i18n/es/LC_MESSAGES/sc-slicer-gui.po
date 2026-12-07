@@ -4708,13 +4708,13 @@ msgstr "Listo"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Voxelizing surface"
-msgstr "Voxelizando la superficie"
+msgid "Finding the surface"
+msgstr "Buscando la superficie"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Filling outside"
-msgstr "Rellenando el exterior"
+msgid "Telling inside from outside"
+msgstr "Separando adentro de afuera"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
@@ -4723,23 +4723,23 @@ msgstr "Recuperando los huecos cerrados"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Measuring wall distance"
-msgstr "Midiendo la distancia a la pared"
+msgid "Measuring depth"
+msgstr "Midiendo la profundidad"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Measuring exact wall distance"
-msgstr "Midiendo la distancia exacta a la pared"
+msgid "Measuring the wall"
+msgstr "Midiendo la pared"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Choosing wall voxels"
-msgstr "Eligiendo los vóxeles de la pared"
+msgid "Choosing what stays solid"
+msgstr "Eligiendo lo que queda macizo"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Building cavity surface"
-msgstr "Armando la superficie de la cavidad"
+msgid "Shaping the cavity"
+msgstr "Dando forma a la cavidad"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
@@ -4748,18 +4748,18 @@ msgstr "Armando el relleno"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Checking hollow mesh"
-msgstr "Revisando la malla ahuecada"
+msgid "Joining the hollow"
+msgstr "Uniendo el ahuecado"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Cutting drain holes"
-msgstr "Perforando los agujeros de drenaje"
+msgid "Cutting drains"
+msgstr "Perforando los drenajes"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Validating result"
-msgstr "Validando el resultado"
+msgid "Checking the result"
+msgstr "Revisando el resultado"
 
 #: src/hollow_run.rs
 #, rust-format

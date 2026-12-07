@@ -60,14 +60,14 @@ impl Volume {
     pub fn build(mesh: IndexedMesh, voxel_mm: f32, ctl: Control<'_>) -> Result<Self, Cancelled> {
         let bbox = mesh.bbox();
         let grid = GridSpec::for_bbox_with_voxel(&bbox, voxel_mm);
-        ctl.stage(Stage::Voxelize)?;
+        ctl.stage(Stage::Crossings)?;
         let (crossings, tree) = rayon::join(|| crossings(&mesh, &grid), || Surface::new(&mesh));
         ctl.check()?;
-        ctl.stage(Stage::FloodFill)?;
+        ctl.stage(Stage::Inside)?;
         let solid = fill(&grid, &crossings);
         drop(crossings);
         let occupied = solid.par_iter().filter(|s| **s).count();
-        ctl.stage(Stage::DistanceField)?;
+        ctl.stage(Stage::Depth)?;
         let near = seed_distances(&mesh, &grid, ctl)?;
         Ok(Self {
             mesh,

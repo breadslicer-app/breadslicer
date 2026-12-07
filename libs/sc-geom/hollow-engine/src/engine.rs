@@ -668,7 +668,7 @@ impl Session {
         if let Some((built_for, cavity)) = self.cached_cavity()
             && built_for == *settings
         {
-            for stage in [Stage::WallDistance, Stage::KeepMask, Stage::CavitySurface] {
+            for stage in [Stage::Wall, Stage::Keep, Stage::Contour] {
                 ctl.stage(stage)?;
             }
             return Ok(cavity);
@@ -702,7 +702,7 @@ impl Session {
     /// once per session and kept: a thinner wall reuses them, a thicker one
     /// measures only the voxels it adds.
     fn wall_distances(&self, wall_mm: f32, ctl: Control<'_>) -> Result<Vec<f32>, Cancelled> {
-        ctl.stage(Stage::WallDistance)?;
+        ctl.stage(Stage::Wall)?;
         let band = wall_mm.max(0.2) / self.grid.voxel_mm + WALL_BAND_MARGIN_VOXELS;
         let measured = match self.measured_wall() {
             Some(known) if known.band() >= band => known,
@@ -981,7 +981,7 @@ impl Session {
     ) -> Result<HollowApplied, HollowError> {
         let built = self.cavity(settings, ctl)?;
         let cavity = &built.exact;
-        ctl.stage(Stage::Stabilize)?;
+        ctl.stage(Stage::Join)?;
         let added = built.surface().clone();
         if !cavity.closed {
             return Err(HollowError::NotClosed(edge_defects(&added)));
@@ -1053,7 +1053,7 @@ impl Session {
         // Every step that produced `mesh` checked it edge-manifold (the
         // source and the cavity on their own, then each cut); the stage
         // marks the hand-over.
-        ctl.stage(Stage::Validate)?;
+        ctl.stage(Stage::Check)?;
         debug_assert!(is_edge_manifold(&mesh));
         let output_volume = mesh.signed_volume();
         let mut stats = self.stats(

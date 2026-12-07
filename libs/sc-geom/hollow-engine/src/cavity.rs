@@ -68,11 +68,11 @@ pub(crate) fn exact_cavity(
     let solid = volume.solid_mask();
     let wall_vox = spec.wall_mm.max(0.2) / grid.voxel_mm;
 
-    ctl.stage(Stage::KeepMask)?;
+    ctl.stage(Stage::Keep)?;
     let keep = keep_mask(&grid, solid, dist, wall_vox, spec);
     let kept = keep.par_iter().filter(|k| **k).count();
 
-    ctl.stage(Stage::CavitySurface)?;
+    ctl.stage(Stage::Contour)?;
     let mut field = wall_field(solid, &keep, dist, wall_vox);
     place_on_solid_regions(&grid, solid, &keep, &spec.solid_regions, &mut field);
     let wall = contour(&grid, &field, solid);

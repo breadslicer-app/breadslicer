@@ -374,15 +374,15 @@ fn progress_reports_every_stage_in_order() {
     assert_eq!(
         seen,
         vec![
-            Stage::Voxelize,
-            Stage::FloodFill,
-            Stage::DistanceField,
-            Stage::WallDistance,
-            Stage::KeepMask,
-            Stage::CavitySurface,
-            Stage::Stabilize,
+            Stage::Crossings,
+            Stage::Inside,
+            Stage::Depth,
+            Stage::Wall,
+            Stage::Keep,
+            Stage::Contour,
+            Stage::Join,
             Stage::Drains,
-            Stage::Validate,
+            Stage::Check,
         ]
     );
 }

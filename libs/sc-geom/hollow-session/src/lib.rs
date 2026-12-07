@@ -864,7 +864,7 @@ pub fn start_drill_mesh(
             |stage: Stage| report(step.fetch_add(1, Ordering::Relaxed).min(total), stage);
         let cancelled = || worker.is_cancelled();
         let ctl = Control::with_check(&cancelled, Some(&progress));
-        report(0, Stage::Stabilize);
+        report(0, Stage::Join);
         let built;
         let target = match &probe {
             Some(probe) => &probe.target,
@@ -895,7 +895,7 @@ pub fn start_drill_mesh(
         } else {
             (*mesh).clone()
         };
-        report(total, Stage::Validate);
+        report(total, Stage::Check);
         Ok(DrillOutcome {
             mesh: out,
             drains: drilled.drains,

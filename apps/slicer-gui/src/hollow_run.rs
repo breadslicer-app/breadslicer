@@ -104,16 +104,16 @@ const DRAIN_SIDES: u32 = 24;
 
 /// Every stage of the hollow engine, in the order it runs them.
 const STAGES: [Stage; 10] = [
-    Stage::Voxelize,
-    Stage::FloodFill,
-    Stage::DistanceField,
-    Stage::WallDistance,
-    Stage::KeepMask,
-    Stage::CavitySurface,
+    Stage::Crossings,
+    Stage::Inside,
+    Stage::Depth,
+    Stage::Wall,
+    Stage::Keep,
+    Stage::Contour,
     Stage::Infill,
-    Stage::Stabilize,
+    Stage::Join,
     Stage::Drains,
-    Stage::Validate,
+    Stage::Check,
 ];
 
 /// The phase a hollow job reports, in the person's language. The engine
@@ -131,16 +131,16 @@ fn phase_text(phase: &str) -> slint::SharedString {
 
 fn stage_text(stage: Stage) -> slint::SharedString {
     match stage {
-        Stage::Voxelize => ctr!("HollowRun", "Voxelizing surface"),
-        Stage::FloodFill => ctr!("HollowRun", "Filling outside"),
-        Stage::DistanceField => ctr!("HollowRun", "Measuring wall distance"),
-        Stage::WallDistance => ctr!("HollowRun", "Measuring exact wall distance"),
-        Stage::KeepMask => ctr!("HollowRun", "Choosing wall voxels"),
-        Stage::CavitySurface => ctr!("HollowRun", "Building cavity surface"),
+        Stage::Crossings => ctr!("HollowRun", "Finding the surface"),
+        Stage::Inside => ctr!("HollowRun", "Telling inside from outside"),
+        Stage::Depth => ctr!("HollowRun", "Measuring depth"),
+        Stage::Wall => ctr!("HollowRun", "Measuring the wall"),
+        Stage::Keep => ctr!("HollowRun", "Choosing what stays solid"),
+        Stage::Contour => ctr!("HollowRun", "Shaping the cavity"),
         Stage::Infill => ctr!("HollowRun", "Building infill"),
-        Stage::Stabilize => ctr!("HollowRun", "Checking hollow mesh"),
-        Stage::Drains => ctr!("HollowRun", "Cutting drain holes"),
-        Stage::Validate => ctr!("HollowRun", "Validating result"),
+        Stage::Join => ctr!("HollowRun", "Joining the hollow"),
+        Stage::Drains => ctr!("HollowRun", "Cutting drains"),
+        Stage::Check => ctr!("HollowRun", "Checking the result"),
     }
 }
 

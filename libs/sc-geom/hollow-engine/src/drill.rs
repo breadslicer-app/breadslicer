@@ -271,7 +271,7 @@ impl DrillTarget {
                 &clear_channels(members, &channels, (wall, &wall_tree)),
             );
         }
-        ctl.stage(Stage::Validate)?;
+        ctl.stage(Stage::Check)?;
         Ok(Drilled {
             mesh,
             drains: reports,
