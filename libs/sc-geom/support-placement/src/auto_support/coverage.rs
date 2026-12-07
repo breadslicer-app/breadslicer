@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/coverage.ts`. See this crate's NOTICE.
+
 //! How much of an overhang region the tips placed cover.
 
 use std::collections::HashMap;

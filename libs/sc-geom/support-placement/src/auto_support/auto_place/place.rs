@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/autoPlace.ts`. See this crate's NOTICE.
+
 //! One contact placed, as a click by hand places it too: hung from a
 //! support nearby when it can be, else on a trunk of its own (sized for its
 //! zone), else bridged from the model below when the trunk cannot reach the

@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! The model as the builders ask it questions: its distance field (shafts,
 //! cones and stumps against the model) and its rays (shaft and short bridge
 //! collisions), together.

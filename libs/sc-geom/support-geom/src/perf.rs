@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! Run timings.
 //!
 //! A *frame* collects, per label, the total time and how many times it was

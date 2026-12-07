@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoBracing/settings.ts`. See this crate's NOTICE.
+
 //! What a bracing run is told: the brace size, how pairs of shafts are
 //! braced up their height, how shafts are grouped, and the fixed rules no
 //! setting changes.

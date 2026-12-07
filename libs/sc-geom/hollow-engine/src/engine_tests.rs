@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 use super::*;
 use crate::control::CancelToken;
 use crate::shapes::{icosphere, tessellated_box};

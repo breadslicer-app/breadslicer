@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! A support session as data (#145): what a project file keeps of the
 //! supports instead of their mesh, and the session rebuilt from it.
 //!

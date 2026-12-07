@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-mesh-repair/src/hollowing.rs`. See this crate's NOTICE.
+
 //! Exact squared distances over the grid, one axis after another.
 
 use rayon::prelude::*;

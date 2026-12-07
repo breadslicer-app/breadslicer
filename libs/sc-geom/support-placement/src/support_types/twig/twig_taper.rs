@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Twig/twigTaper.ts`. See this crate's NOTICE.
+
 //! Joint sizing along a twig. A twig is one body from disk to disk, and every
 //! joint or knot that sits on it is drawn a little wider than the twig there.
 

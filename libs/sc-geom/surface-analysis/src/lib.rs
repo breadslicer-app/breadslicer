@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): src-tauri/src/overhang.rs
+// (overhang regions, steep faces, compute_stability_report). See this crate's NOTICE.
+
 //! How a posed model's surface faces the plate, read once for the support
 //! stages and the live overhang map.
 //!

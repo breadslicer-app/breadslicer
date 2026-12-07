@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): `src-tauri/src/mesh_minima.rs`.
+// See this crate's NOTICE.
+
 //! The island scan of a posed model, as the support stages read it: the
 //! `islands` crate's births and lowest points on this engine's mesh, and,
 //! when asked, its overhang regions.

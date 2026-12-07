@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 //! Closed test shapes, shared by the tests and the benchmarks.
 
 use crate::mesh::{IndexedMesh, Vec3};

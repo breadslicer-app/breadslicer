@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! Editing supports after a run (BS-1, BS-3): a support is added where the
 //! person clicks the model the way a run places one contact (`place_one_candidate`): a fan or a merge onto a nearby support,
 //! its own routed trunk, a grid attachment to a neighbour, the gridless

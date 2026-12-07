@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 //! Drain holes: an exact cut of a closed mesh by a convex prism.
 //!
 //! Done here, in pure Rust, for the one shape a drain needs: a closed

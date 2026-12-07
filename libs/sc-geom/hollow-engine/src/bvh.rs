@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-mesh-core/src/bvh.rs`. See this crate's NOTICE.
+
 //! A tree of boxes over the triangles of an [`IndexedMesh`], for the rays
 //! and the nearest-surface questions the hollow asks of a mesh: whether a
 //! point is inside, where a drain meets the cavity, how thick a wall is.

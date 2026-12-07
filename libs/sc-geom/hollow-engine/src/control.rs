@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 //! Cancellation and progress for the long stages of a hollow.
 //!
 //! A hollow runs as a cancellable job: every stage reports itself and every

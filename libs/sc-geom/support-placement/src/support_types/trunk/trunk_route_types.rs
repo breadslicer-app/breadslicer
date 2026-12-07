@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Trunk/trunkRouteTypes.ts`. See this crate's NOTICE.
+
 //! The route a trunk takes from its root to its contact.
 
 use serde::{Deserialize, Serialize};
