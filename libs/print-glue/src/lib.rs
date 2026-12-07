@@ -39,7 +39,7 @@ pub mod projection;
 pub mod scale_compensation;
 pub mod slice_plate;
 
-pub use export::{ExportJob, UnexportableSlice, prepare_export};
+pub use export::{ExportJob, UnexportableSlice, ZSource, prepare_export};
 pub use fallback_report::{FallbackKind, FallbackUsed, fallback_report_lines, fallbacks_used};
 pub use fingerprint::{
     PersistedSliceValidity, SliceInputFingerprint, SliceInputFingerprintError,
@@ -58,7 +58,7 @@ pub use sc_sl1cer::adaptive::AdaptiveLayers;
 pub use scale_compensation::{SupportOwners, scale_factors};
 pub use slice_plate::{
     MismatchedLayerCount, PlateContours, PlateFrame, SlicePlateError, SliceRun, SlicedPlate,
-    SlicingParams, schedule_for_selection, slice_plate,
+    SlicingParams, Z_SUB_LAYERS, ZLayersError, schedule_for_selection, slice_plate, z_layers,
 };
 
 #[cfg(test)]

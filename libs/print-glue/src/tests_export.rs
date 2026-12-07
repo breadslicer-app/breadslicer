@@ -579,3 +579,84 @@ fn a_uniform_slice_keeps_the_resin_exposure_on_every_layer() {
     let last = job.program().layers.last().unwrap();
     assert_eq!(last.exposure_sec.value(), 2.5);
 }
+
+/// Z anti-aliasing (#814): a cube tilted on the plate, its models cut 4
+/// times in each layer, and the frames a file holds. Without it every pixel
+/// is black or white; with it the faces turned up take greys, and the
+/// pixels it does not grey stay as they were.
+#[test]
+fn z_anti_aliasing_greys_the_faces_of_a_tilted_cube_that_face_up() {
+    use std::sync::Arc;
+
+    use sc_sl1cer::raster::rle::RleRun;
+    use sc_sla_formats::layer_images::write_layer_images;
+
+    let tilt = AffineTransform3D::from_rotation_x(30_f64.to_radians());
+    let scale = AffineTransform3D::from_uniform_scale(4.0);
+    let place = AffineTransform3D::from_translation([0.0, 0.0, 6.0]);
+    let scene = leaves_as_roots([(
+        unit_cube_mesh(),
+        Transform3D::Affine(place.compose(&tilt).compose(&scale)),
+    )]);
+    let params = resin_defaults();
+    let contours = contours_of(&scene, &params);
+    let layers = contours.stack().layers().len();
+    let z = super::slice_plate::z_layers(
+        &scene,
+        &printer(),
+        &calibrated(),
+        &params,
+        &SupportOwners::new(),
+        &[],
+        &CancelToken::new(),
+    )
+    .expect("the models cut")
+    .expect("a model to cut");
+    assert_eq!(z.sub(), super::slice_plate::Z_SUB_LAYERS);
+
+    let job = export(contours.clone(), &calibrated(), &SceneOverrides::default())
+        .expect("the export prepares");
+    let frames = |raster: &RasterSetup| {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        write_layer_images(
+            contours.stack(),
+            raster,
+            1,
+            |_, rows: &[RleRun]| {
+                rows.iter()
+                    .flat_map(|run| std::iter::repeat_n(run.value, run.length as usize))
+                    .collect::<Vec<u8>>()
+            },
+            |_, frame| -> Result<(), ()> {
+                out.push(frame);
+                Ok(())
+            },
+        )
+        .expect("the frames are made");
+        out
+    };
+    let plain = frames(&job.program.raster);
+    let smooth = frames(&job.program.raster.clone().with_z_layers(Some(Arc::new(z))));
+    assert_eq!(plain.len(), layers);
+    assert_eq!(smooth.len(), layers);
+    // The layers under the floating cube hold only the placeholder pixel of
+    // a dark layer (#309), wherever it falls: left out.
+    let lit = |frame: &&Vec<u8>| frame.iter().filter(|&&v| v > 0).count() > 1;
+    let grey = |frames: &[Vec<u8>]| {
+        frames
+            .iter()
+            .filter(lit)
+            .flatten()
+            .filter(|&&v| v > 0 && v < u8::MAX)
+            .count()
+    };
+    assert_eq!(grey(&plain), 0, "anti-aliasing off: black and white");
+    assert!(grey(&smooth) > 0, "the faces turned up take greys");
+    // Z anti-aliasing only greys: a pixel it changes is grey, every other
+    // one is as the layer cut at its middle has it.
+    for (plain, smooth) in plain.iter().zip(&smooth).filter(|(plain, _)| lit(plain)) {
+        for (&p, &s) in plain.iter().zip(smooth) {
+            assert!(s == p || (s > 0 && s < u8::MAX), "{p} became {s}");
+        }
+    }
+}

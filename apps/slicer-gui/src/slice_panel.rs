@@ -126,6 +126,16 @@ impl SlicePanelBridge {
         }
 
         {
+            // Z anti-aliasing (#814), next to the anti-aliasing.
+            let bus = bridge.bus.clone();
+            ui.on_slice_z_aa_toggled(move |on| {
+                bus.update(move |snap| {
+                    snap.z_aa = on;
+                    PreferencesChange::AaLevel
+                });
+            });
+        }
+        {
             let weak = Rc::downgrade(&bridge);
             let sub = bridge.document.subscribe(move |event| {
                 let Some(bridge) = weak.upgrade() else {
@@ -252,6 +262,8 @@ impl SlicePanelBridge {
         // The held slice exports with the anti-aliasing in force (#19): one
         // reopened, brought back for its plate, or with the level changed.
         self.document.follow_aa_level(snapshot.aa_level);
+        ui.set_slice_z_aa(snapshot.z_aa);
+        self.document.follow_z_aa(snapshot.z_aa);
         let selection = self
             .document
             .print_selection()

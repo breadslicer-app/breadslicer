@@ -35,7 +35,7 @@ mod z_bins;
 
 pub use api::{
     CancelToken, LeafSlices, SliceOutcome, SliceProgress, slice_leaf, slice_scene,
-    slice_scene_with_progress, sliceable_leaves,
+    slice_scene_leaves, slice_scene_with_progress, sliceable_leaves,
 };
 
 /// This crate's package version. Surfaced so downstream tooling can
