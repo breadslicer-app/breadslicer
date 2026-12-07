@@ -627,3 +627,80 @@ fn export_frames_for_an_outside_check() {
         );
     }
 }
+
+/// #756: pressing on a support's own body a little below its tip, which
+/// support Move tip grabs: the nearest tip within 3 mm, against the support
+/// whose shaft passes there. Prints how often each takes another one.
+///
+/// ```text
+/// SC_BENCH_STL=C:/a.stl [SC_BENCH_HEIGHT=mm] \
+///   cargo test --release -p bread-support-session --test main bench_support_job::grabs_on_real_models -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "needs SC_BENCH_STL"]
+fn grabs_on_real_models() {
+    let Ok(paths) = std::env::var("SC_BENCH_STL") else {
+        return;
+    };
+    let height = std::env::var("SC_BENCH_HEIGHT")
+        .ok()
+        .and_then(|h| h.parse().ok());
+    let (scene, _) = plate(&paths, height);
+    let request = SupportRequest {
+        options: bread_support_session::SupportOptions {
+            zones: Some(bread_support_session::zone_presets::minis_30()),
+            ..Default::default()
+        },
+        ..SupportRequest::default()
+    };
+    let outcome = start_supports(&scene, request).unwrap().join().unwrap();
+    let dist = |a: [f64; 3], b: [f64; 3]| {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    };
+    // The point `d` mm down a path from its first (highest) point.
+    let along = |path: &[[f64; 3]], d: f64| -> Option<[f64; 3]> {
+        let mut left = d;
+        for w in path.windows(2) {
+            let l = dist(w[0], w[1]);
+            if l >= left && l > 0.0 {
+                let t = left / l;
+                return Some(std::array::from_fn(|k| w[0][k] + (w[1][k] - w[0][k]) * t));
+            }
+            left -= l;
+        }
+        None
+    };
+    for set in &outcome.sets {
+        let s = &set.session;
+        let tips: std::collections::HashSet<String> =
+            s.tips().into_iter().map(|(id, _)| id).collect();
+        let (mut presses, mut nearest_wrong, mut nearest_none, mut shaft_wrong) = (0, 0, 0, 0);
+        for (id, path) in s.support_paths() {
+            if !tips.contains(&id) {
+                continue;
+            }
+            for d in [0.5, 1.0, 1.5, 2.0, 2.5] {
+                let Some(p) = along(&path, d) else { continue };
+                presses += 1;
+                match s.tip_near(p, 3.0) {
+                    Some(got) if got != id => nearest_wrong += 1,
+                    None => nearest_none += 1,
+                    _ => {}
+                }
+                let picked = s
+                    .shaft_near(p, 1.5)
+                    .filter(|got| tips.contains(got))
+                    .or_else(|| s.tip_near(p, 3.0));
+                if picked.as_deref() != Some(id.as_str()) {
+                    shaft_wrong += 1;
+                }
+            }
+        }
+        println!(
+            "{} supports, {presses} presses: nearest tip takes another {nearest_wrong} ({:.1} %), none {nearest_none}; shaft first takes another {shaft_wrong} ({:.1} %)",
+            tips.len(),
+            100.0 * nearest_wrong as f64 / presses.max(1) as f64,
+            100.0 * shaft_wrong as f64 / presses.max(1) as f64,
+        );
+    }
+}

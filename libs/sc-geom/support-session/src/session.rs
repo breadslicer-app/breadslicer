@@ -3048,6 +3048,11 @@ impl SupportSession {
     /// branch for a point on that branch, as each is drawn, not its nearest
     /// tip or joint.
     pub fn shaft_near(&self, point: [f64; 3], reach_mm: f64) -> Option<String> {
+        self.shaft_nearest(point, reach_mm).map(|(_, id)| id)
+    }
+
+    /// [`Self::shaft_near`], with how far its axis passes from `point`.
+    pub fn shaft_nearest(&self, point: [f64; 3], reach_mm: f64) -> Option<(f64, String)> {
         self.support_paths()
             .into_iter()
             .filter_map(|(id, path)| {
@@ -3063,7 +3068,6 @@ impl SupportSession {
             })
             .filter(|(d, _)| *d <= reach_mm)
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, id)| id)
     }
 
     /// The parts of supports `ids` alone, drawn (#377): each one's shaft,

@@ -1771,6 +1771,25 @@ fn along_supports(paths: Vec<(String, Vec<[f64; 3]>)>) -> Vec<(String, Vec<[f32;
 /// How far from a support's tip a press on the support grabs it, in mm.
 const GRAB_REACH_MM: f64 = 3.0;
 
+/// The support a press of Move tip at `p` (world mm) grabs, and how far it
+/// is (#756): the one whose own shaft passes there, as Select picks it; off
+/// every shaft, the one with the nearest tip within [`GRAB_REACH_MM`]. The
+/// nearest tip alone took a neighbour on dense minis about half the time.
+fn tip_grabbed_at(session: &SupportSession, p: [f64; 3]) -> Option<(f64, String)> {
+    let tips = session.tips();
+    let has_tip = |id: &str| tips.iter().any(|(t, _)| t == id);
+    if let Some((d, id)) = session.shaft_nearest(p, SHAFT_PICK_MM)
+        && has_tip(&id)
+    {
+        return Some((d, id));
+    }
+    let dist = |a: [f64; 3]| (0..3).map(|k| (a[k] - p[k]).powi(2)).sum::<f64>().sqrt();
+    tips.into_iter()
+        .map(|(id, at)| (dist(at), id))
+        .filter(|(d, _)| *d <= GRAB_REACH_MM)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// Distance from `p` to the segment `a`-`b`, on screen.
 /// How near an elbow of a picked support a drag of the Select tool takes
 /// that elbow rather than the trunk, mm (#377).
@@ -1983,9 +2002,8 @@ impl HoverWorker {
                                 None => Err(EditError::NothingThere),
                             },
                             // Move tip's hover: what a press there grabs.
-                            (4, _) => ask
-                                .base
-                                .tip_near(p, GRAB_REACH_MM)
+                            (4, _) => tip_grabbed_at(&ask.base, p)
+                                .map(|(_, tip)| tip)
                                 .ok_or(EditError::NothingThere)
                                 .and_then(|tip| ask.base.preview_remove_tips(&[tip]))
                                 .map(|v| (v, None)),
@@ -9613,20 +9631,14 @@ impl SupportRun {
         self.me.borrow().upgrade()
     }
 
-    /// The set in force whose support has its tip within grab of `point`
-    /// (world mm, on the supports), the nearest: what Move tip grabs.
+    /// The set in force whose support Move tip grabs at `point` (world mm,
+    /// on the supports), the nearest ([`tip_grabbed_at`]).
     fn set_of_tip(&self, point: [f32; 3]) -> Option<DrawnSet> {
         let p = point.map(f64::from);
         self.sets_in_force()
             .into_iter()
             .filter_map(|drawn| {
-                let tip = drawn.session.tip_near(p, GRAB_REACH_MM)?;
-                let d = drawn
-                    .session
-                    .tips()
-                    .into_iter()
-                    .find(|(id, _)| *id == tip)
-                    .map(|(_, at)| (0..3).map(|k| (at[k] - p[k]).powi(2)).sum::<f64>().sqrt())?;
+                let (d, _) = tip_grabbed_at(&drawn.session, p)?;
                 Some((d, drawn))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -10404,7 +10416,7 @@ impl SupportDragHandler for SupportRun {
                 let Some(drawn) = self.set_of_tip(at) else {
                     return false;
                 };
-                let Some(tip) = drawn.session.tip_near(at.map(f64::from), GRAB_REACH_MM) else {
+                let Some((_, tip)) = tip_grabbed_at(&drawn.session, at.map(f64::from)) else {
                     return false;
                 };
                 crate::breadcrumbs::note("supports: move tip started");
@@ -15708,6 +15720,71 @@ mod hand_edit_tests {
                 assert!(window.get_supports_last_run().contains("Left where it was"));
                 assert!(Arc::ptr_eq(&in_force_session(&run).unwrap(), &generated));
             }
+        });
+    }
+
+    /// #756: a press of Move tip on a support's own body, below its tip,
+    /// grabs that support, through the drag too. (On dense minis the nearest
+    /// tip took a neighbour about half the time: `grabs_on_real_models` in
+    /// bread-support-session measures it.)
+    #[test]
+    fn move_tip_grabs_the_support_under_the_press() {
+        on_fresh_slint_thread(|| {
+            let window = MainWindow::new().expect("the headless platform creates a main window");
+            let (_document, run) = supported_slab(&window);
+            let generated = in_force_session(&run).expect("editable");
+            let tips: std::collections::HashSet<String> =
+                generated.tips().into_iter().map(|(id, _)| id).collect();
+            let dist = |a: [f64; 3], b: [f64; 3]| {
+                (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+            };
+            let below = |path: &[[f64; 3]], d: f64| {
+                let mut left = d;
+                for w in path.windows(2) {
+                    let l = dist(w[0], w[1]);
+                    if l >= left && l > 0.0 {
+                        return Some(std::array::from_fn(|k| {
+                            w[0][k] + (w[1][k] - w[0][k]) * left / l
+                        }));
+                    }
+                    left -= l;
+                }
+                None
+            };
+            let mut presses = 0;
+            for (id, path) in generated.support_paths() {
+                if !tips.contains(&id) {
+                    continue;
+                }
+                for d in [0.5, 1.0, 1.5, 2.0] {
+                    let Some(p) = below(&path, d) else { continue };
+                    presses += 1;
+                    assert_eq!(
+                        tip_grabbed_at(&generated, p).map(|(_, t)| t),
+                        Some(id.clone())
+                    );
+                }
+            }
+            assert!(presses > 50, "{presses}");
+
+            // Through the drag itself: the support the press is on moves.
+            let (id, p) = generated
+                .support_paths()
+                .into_iter()
+                .filter(|(id, _)| tips.contains(id))
+                .find_map(|(id, path)| Some((id, below(&path, 1.5)?)))
+                .expect("a support to press on");
+            let grab = DragPoint {
+                cursor: [0.0, 0.0],
+                model: None,
+                support: Some(p.map(|c| c as f32)),
+            };
+            assert!(run.drag_start(SupportDragKind::MoveTip, &grab, &FROM_ABOVE));
+            match run.drag.borrow().as_ref() {
+                Some(DragState::Move { tip, .. }) => assert_eq!(*tip, id),
+                _ => panic!("a move"),
+            }
+            run.drag_end(false);
         });
     }
 
