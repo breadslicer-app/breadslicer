@@ -1114,6 +1114,8 @@ mod transformed_aabb {
     }
 }
 
+// Every check here needs debug assertions: release-like profiles skip it.
+#[cfg(debug_assertions)]
 mod construction_contract {
     use super::*;
 
