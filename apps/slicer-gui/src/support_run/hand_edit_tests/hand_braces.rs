@@ -216,6 +216,21 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, bid)| bid.clone())
         };
+        // A pixel on the brace and not on a support it passes close to:
+        // there a click would take the support.
+        let paths = braced.support_paths();
+        let clear_of_supports = |x: [f32; 3]| {
+            let x = x.map(f64::from);
+            paths.iter().all(|(_, path)| {
+                path.windows(2).all(|w| {
+                    let ab: [f64; 3] = std::array::from_fn(|k| w[1][k] - w[0][k]);
+                    let ax: [f64; 3] = std::array::from_fn(|k| x[k] - w[0][k]);
+                    let len2 = ab.iter().map(|v| v * v).sum::<f64>().max(1e-12);
+                    let t = ((0..3).map(|k| ax[k] * ab[k]).sum::<f64>() / len2).clamp(0.0, 1.0);
+                    (0..3).map(|k| (ax[k] - ab[k] * t).powi(2)).sum::<f64>() > 1.5f64.powi(2)
+                })
+            })
+        };
         // Looked at from around until it shows between the run's supports.
         let middle = [
             ((p.x + q.x) / 2.0) as f32,
@@ -240,7 +255,7 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
                         let close =
                             (0..3).map(|k| (seen.point[k] - on[k]).powi(2)).sum::<f32>() < 1.0;
                         let under = nearest_brace(seen.point)?;
-                        close.then_some((at, under))
+                        (close && clear_of_supports(seen.point)).then_some((at, under))
                     })
                     .next()
             })

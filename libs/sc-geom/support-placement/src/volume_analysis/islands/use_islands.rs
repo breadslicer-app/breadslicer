@@ -140,7 +140,7 @@ pub fn derive_islands(
     let layers: Vec<DetectedIsland> = combined
         .voxel_islands
         .iter()
-        .filter(|v| ipc32(v.area_mm2) >= settings.min_area_mm2)
+        .filter(|v| ipc32(v.area_mm2.max(v.grown_mm2)) >= settings.min_area_mm2)
         .map(|v| DetectedIsland {
             id: v.id.clone(),
             source: IslandSource::Voxel,

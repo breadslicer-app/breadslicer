@@ -15541,6 +15541,15 @@ mod hand_edit_tests {
         window: &MainWindow,
         change: impl FnOnce(&mut SupportOptions),
     ) -> (Rc<SceneDocument>, Rc<SupportRun>) {
+        supported_slab_at(window, 9.0, change)
+    }
+
+    /// [`supported_slab_with`] with the slab's underside `z` mm up.
+    fn supported_slab_at(
+        window: &MainWindow,
+        z: f64,
+        change: impl FnOnce(&mut SupportOptions),
+    ) -> (Rc<SceneDocument>, Rc<SupportRun>) {
         let bus = PreferencesBus::new(PreferencesSnapshot::for_tests());
         let ctrl = Rc::new(ViewportController::new_for_test());
         let document = ctrl.document();
@@ -15571,7 +15580,7 @@ mod hand_edit_tests {
         let leaf = graph
             .add_leaf(
                 None,
-                translation([10.0, 20.0, 9.0]),
+                translation([10.0, 20.0, z]),
                 LeafPayload::Mesh(Arc::new(slab)),
             )
             .unwrap();

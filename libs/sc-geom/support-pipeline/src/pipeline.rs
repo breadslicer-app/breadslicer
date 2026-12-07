@@ -76,7 +76,7 @@ pub struct ModelInput {
 }
 
 /// The native island scan's knobs: `useIslands`' state defaults.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IslandScanSettings {
     pub px_mm: f64,
     pub support_buffer_mm: f64,
@@ -325,7 +325,7 @@ fn soup_normals(soup: &[f32]) -> Vec<[f32; 3]> {
 
 /// The settings an island and overhang scan depend on, with the world
 /// geometry it ran on (as a hash): the same key, the same scan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ScanKey {
     soup: u64,
     soup_len: usize,
@@ -338,7 +338,7 @@ pub struct ScanKey {
     merge_epsilon: u32,
     angle: u32,
     has_raft: bool,
-    bodies: Option<([u32; 4], u8, u32)>,
+    bodies: Option<(Vec<u64>, u64)>,
     steep_angle: Option<u32>,
 }
 
@@ -357,11 +357,10 @@ impl ScanKey {
             merge_epsilon: s.merge_epsilon.to_bits(),
             angle: angle.to_bits(),
             has_raft,
-            bodies: s.island_bodies.map(|b| {
+            bodies: s.island_bodies.as_ref().map(|b| {
                 (
-                    b.section_heights_mm.map(f32::to_bits),
-                    b.heights,
-                    b.volume_cap_mm3.to_bits(),
+                    b.heights_mm.iter().map(|h| h.to_bits()).collect(),
+                    b.enough_mm3.to_bits(),
                 )
             }),
             steep_angle: s.steep_angle_deg.map(f32::to_bits),
@@ -470,7 +469,7 @@ fn scan_model(
                 s.support_buffer_mm,
                 s.connectivity,
                 s.minima_k,
-                s.island_bodies,
+                s.island_bodies.clone(),
             );
             (r, t.elapsed())
         },

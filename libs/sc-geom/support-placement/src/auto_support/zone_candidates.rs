@@ -15,9 +15,7 @@ use super::grid_placement::{
 use super::resting::{RESTING_LAYERS, rests_on_model};
 use super::support_blockers::is_support_blocked_contact;
 use super::types::{AutoSupportMesh, CandidatePoint, CandidateSource, js_compare};
-use crate::native::islands::body::BODY_CELL_MM;
 use crate::volume_analysis::islands::types::{DetectedIsland, IslandClass, IslandSource, Vec3Loop};
-use crate::volume_analysis::islands::voxel_footprint::FootprintPoint;
 use bread_support_geom::bvh::Side;
 use bread_support_geom::geom::math_utils::js_to_fixed;
 use bread_support_geom::geom::{Ray, Vec3};
@@ -78,126 +76,6 @@ fn surface_up(
         .find(|h| h.point.z >= lo && h.point.z <= hi)?;
     let normal = face_normal_at(m.mesh.rays, hit.face_index)?;
     Some((hit.point, normal))
-}
-
-/// Points of an island's first layer `spacing` apart along its contours
-/// shrunk inward (#465): the first contour a tip's radius (`inset`) in from
-/// the edge, so the tip lands whole on the island, each next a spacing
-/// further in. A layer too narrow for the first contour gets its middle, the
-/// cell farthest from the edge. `cells` are the centres of [`BODY_CELL_MM`]
-/// cells, and so are the points.
-fn contour_points(cells: &[[f32; 2]], spacing: f64, inset: f64) -> Vec<(f64, f64)> {
-    use std::cmp::Reverse;
-    use std::collections::{BinaryHeap, HashMap};
-    if cells.is_empty() || !(spacing > 0.0) {
-        return Vec::new();
-    }
-    let key = |x: f64, y: f64| {
-        (
-            (x / BODY_CELL_MM).floor() as i64,
-            (y / BODY_CELL_MM).floor() as i64,
-        )
-    };
-    let centres: Vec<(f64, f64)> = cells
-        .iter()
-        .map(|c| (f64::from(c[0]), f64::from(c[1])))
-        .collect();
-    let index: HashMap<(i64, i64), usize> = centres
-        .iter()
-        .enumerate()
-        .map(|(i, &(x, y))| (key(x, y), i))
-        .collect();
-    // How far in from the edge each cell lies: a cell with a side open is
-    // half a cell in; steps between cells cost what they span.
-    #[derive(PartialEq)]
-    struct Far(f64);
-    impl Eq for Far {}
-    impl Ord for Far {
-        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-            self.0.total_cmp(&other.0)
-        }
-    }
-    impl PartialOrd for Far {
-        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-            Some(self.cmp(other))
-        }
-    }
-    let n = centres.len();
-    let mut dist = vec![f64::INFINITY; n];
-    let mut heap = BinaryHeap::new();
-    let cell_of = |i: usize| key(centres[i].0, centres[i].1);
-    for (i, slot) in dist.iter_mut().enumerate() {
-        let (cx, cy) = cell_of(i);
-        let open = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-            .iter()
-            .any(|(dx, dy)| !index.contains_key(&(cx + dx, cy + dy)));
-        if open {
-            *slot = BODY_CELL_MM * 0.5;
-            heap.push(Reverse((Far(*slot), i)));
-        }
-    }
-    let diagonal = BODY_CELL_MM * std::f64::consts::SQRT_2;
-    while let Some(Reverse((Far(d), i))) = heap.pop() {
-        if d > dist[i] {
-            continue;
-        }
-        let (cx, cy) = cell_of(i);
-        for (dx, dy, step) in [
-            (1, 0, BODY_CELL_MM),
-            (-1, 0, BODY_CELL_MM),
-            (0, 1, BODY_CELL_MM),
-            (0, -1, BODY_CELL_MM),
-            (1, 1, diagonal),
-            (1, -1, diagonal),
-            (-1, 1, diagonal),
-            (-1, -1, diagonal),
-        ] {
-            if let Some(&j) = index.get(&(cx + dx, cy + dy))
-                && d + step < dist[j]
-            {
-                dist[j] = d + step;
-                heap.push(Reverse((Far(dist[j]), j)));
-            }
-        }
-    }
-    let deepest = dist.iter().copied().fold(0.0_f64, f64::max);
-    let (mx, my) = centres
-        .iter()
-        .fold((0.0, 0.0), |(sx, sy), &(x, y)| (sx + x, sy + y));
-    let (mx, my) = (mx / n as f64, my / n as f64);
-    let band = BODY_CELL_MM * 0.75;
-    let mut out: Vec<(f64, f64)> = Vec::new();
-    let min_d2 = (spacing * 0.9) * (spacing * 0.9);
-    let mut ring = 0u32;
-    loop {
-        let at = inset + f64::from(ring) * spacing;
-        if at > deepest + band {
-            break;
-        }
-        // The ring's cells, walked around the island.
-        let mut on: Vec<usize> = (0..n).filter(|&i| (dist[i] - at).abs() <= band).collect();
-        on.sort_by(|&a, &b| {
-            let angle = |i: usize| (centres[i].1 - my).atan2(centres[i].0 - mx);
-            angle(a).total_cmp(&angle(b)).then(a.cmp(&b))
-        });
-        for i in on {
-            let (x, y) = centres[i];
-            if out
-                .iter()
-                .all(|&(px, py)| (px - x) * (px - x) + (py - y) * (py - y) >= min_d2)
-            {
-                out.push((x, y));
-            }
-        }
-        ring += 1;
-    }
-    if out.is_empty() {
-        let middle = (0..n)
-            .max_by(|&a, &b| dist[a].total_cmp(&dist[b]).then(b.cmp(&a)))
-            .expect("cells");
-        out.push(centres[middle]);
-    }
-    out
 }
 
 /// Surface points about `spacing` apart **on the surface** over a region:
@@ -463,7 +341,6 @@ pub fn generate_zone_candidates(input: &ZoneInput<'_>) -> Vec<CandidatePoint> {
         });
     };
 
-    let section_heights = rules.section_heights_mm();
     for island in input.islands {
         if island.source == IslandSource::Overhang {
             let rule = &rules.overhang;
@@ -516,11 +393,9 @@ pub fn generate_zone_candidates(input: &ZoneInput<'_>) -> Vec<CandidatePoint> {
         // An island: its first layer, then its reinforcement.
         let area = island.area_mm2.unwrap_or(0.0);
         let body = island.body.as_deref();
-        let free = body.is_some_and(|b| !b.attached);
+        let free = body.is_some_and(|b| !b.leaning);
         let ignore = &rules.ignore_small_islands;
-        if free
-            && body.is_some_and(|b| ignore.ignores(f64::from(b.volume_mm3), f64::from(b.height_mm)))
-        {
+        if free && body.is_some_and(|b| ignore.ignores(b.volume_mm3, b.height_mm)) {
             continue;
         }
         let base_z = island.base_z;
@@ -540,15 +415,15 @@ pub fn generate_zone_candidates(input: &ZoneInput<'_>) -> Vec<CandidatePoint> {
                 false,
             );
             let half = band.spacing_mm * 0.5;
-            // Along the island's contours shrunk in from its edge (#465).
             let inset = rules
                 .sizes
                 .get(size)
                 .map_or(0.0, |s| s.tip_diameter_mm * 0.5);
-            let lattice = body.map_or_else(Vec::new, |b| {
-                contour_points(&b.first_layer_cells, band.spacing_mm, inset)
-            });
-            for (k, (x, y)) in lattice.into_iter().enumerate() {
+            // Along the island's first layer, a tip's radius in from its
+            // edge and a spacing apart (#465).
+            let lattice =
+                body.map_or_else(Vec::new, |b| b.first.inner_points(band.spacing_mm, inset));
+            for (k, [x, y]) in lattice.into_iter().enumerate() {
                 let (dx, dy) = (x - island.contact.x, y - island.contact.y);
                 if dx * dx + dy * dy < half * half {
                     continue;
@@ -574,37 +449,19 @@ pub fn generate_zone_candidates(input: &ZoneInput<'_>) -> Vec<CandidatePoint> {
         let Some(body) = body.filter(|_| free) else {
             continue;
         };
-        let Some(band) = rules.reinforcement_band(f64::from(body.volume_mm3)) else {
+        let Some(band) = rules.reinforcement_band(body.volume_mm3) else {
             continue;
         };
         let Some(size) = rules.size_index(&band.size) else {
             continue;
         };
-        let Some(cells) = section_heights
-            .iter()
-            .position(|h| *h == band.height_mm)
-            .and_then(|k| body.sections.get(k))
-            .filter(|c| !c.is_empty())
-        else {
+        let Some(slice) = body.at(band.height_mm).filter(|p| !p.is_empty()) else {
             continue;
         };
-        let footprint: Vec<FootprintPoint> = cells
-            .iter()
-            .map(|c| FootprintPoint {
-                x: f64::from(c[0]),
-                y: f64::from(c[1]),
-                z: None,
-            })
-            .collect();
-        let ring = build_boundary_points(&footprint, band.spacing_mm, base_z);
-        for (k, p) in ring.into_iter().enumerate() {
-            let Some((pos, normal)) = surface_up(
-                mesh,
-                p.x,
-                p.y,
-                base_z + lh,
-                base_z + band.height_mm + 2.0 * lh,
-            ) else {
+        for (k, [x, y]) in slice.edge_points(band.spacing_mm).into_iter().enumerate() {
+            let Some((pos, normal)) =
+                surface_up(mesh, x, y, base_z + lh, base_z + band.height_mm + 2.0 * lh)
+            else {
                 continue;
             };
             if normal.z > -0.1 {
@@ -681,12 +538,10 @@ pub fn generate_zone_candidates(input: &ZoneInput<'_>) -> Vec<CandidatePoint> {
         let below = RESTING_LAYERS * lh;
         pending.retain(|p| !rests_on_model(m.mesh.rays, p.candidate.tip_pos, below));
     }
-    // Inside a closed cavity, fewer and stiffer (#632).
+    // Inside a closed cavity, fewer and stiffer (#632), whatever asked for
+    // the contact: a cavity's ceiling is an island of its own.
     if let Some(m) = mesh {
         for p in &mut pending {
-            if !matches!(p.zone, Zone::Overhang | Zone::Stabilization) {
-                continue;
-            }
             let Some(size) = p.candidate.zone_size else {
                 continue;
             };
@@ -928,34 +783,6 @@ fn thin(pending: Vec<Pending>, anchors: &HashSet<String>) -> Vec<CandidatePoint>
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn contour_points_stand_a_tip_in_from_the_edge_and_a_spacing_apart() {
-        // A 4 × 4 mm square of cells.
-        let mut cells = Vec::new();
-        for i in 0..16 {
-            for j in 0..16 {
-                cells.push([(i as f32 + 0.5) * 0.25, (j as f32 + 0.5) * 0.25]);
-            }
-        }
-        let (spacing, inset) = (0.8, 0.12);
-        let points = contour_points(&cells, spacing, inset);
-        assert!(points.len() >= 9, "{}", points.len());
-        let edge = |(x, y): (f64, f64)| x.min(y).min(4.0 - x).min(4.0 - y);
-        for &p in &points {
-            assert!(edge(p) >= inset - 0.01, "{p:?} out at the edge");
-        }
-        // The first contour runs along the edge, a tip in.
-        assert!(points.iter().any(|&p| edge(p) < inset + 0.3));
-        for (i, a) in points.iter().enumerate() {
-            for b in &points[i + 1..] {
-                assert!((a.0 - b.0).hypot(a.1 - b.1) >= spacing * 0.9 - 1e-9);
-            }
-        }
-        // Narrower than the first contour: its middle.
-        let strip: Vec<[f32; 2]> = (0..12).map(|i| [(i as f32 + 0.5) * 0.25, 0.125]).collect();
-        assert_eq!(contour_points(&strip, spacing, 0.5).len(), 1);
-    }
 
     #[test]
     fn thinning_keeps_the_more_urgent_of_a_close_pair() {

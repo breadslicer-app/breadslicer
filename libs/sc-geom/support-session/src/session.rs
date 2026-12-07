@@ -5663,7 +5663,9 @@ pub(crate) mod session_tests {
         // stays where it is.
         let mut left = session.tips();
         left.sort_by(|a, b| b.1[0].total_cmp(&a.1[0]));
-        let aim = |from: [f64; 3]| [from[0] - 1.5, from[1] + 1.0, 12.0];
+        // Along the slab and a millimetre in towards its middle, so the tip
+        // stays on it wherever the run put it.
+        let aim = |from: [f64; 3]| [from[0] - 1.5, from[1] + (5.0 - from[1]).signum(), 12.0];
         let (moved_id, moved_from) = left
             .into_iter()
             .skip(1)
