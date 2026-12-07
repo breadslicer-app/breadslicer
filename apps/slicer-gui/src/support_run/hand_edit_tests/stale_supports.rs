@@ -656,8 +656,9 @@ fn brace_places(session: &SupportSession) -> Vec<[[i64; 3]; 2]> {
 fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
     on_fresh_slint_thread(|| {
         let window = MainWindow::new().expect("the headless platform creates a main window");
-        // Braces from 1 mm up, so that the run braces the slab's trunks.
-        let (document, run) = supported_slab_with(&window, |options| {
+        // Braces from 1 mm up on a slab 25 mm up, so that the run braces
+        // its trunks.
+        let (document, run) = supported_slab_at(&window, 25.0, |options| {
             if let Some(zones) = options.zones.as_mut() {
                 zones.bracing = sc_geom::supports::zone_presets::bracing_presets()
                     .into_iter()
@@ -738,7 +739,7 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         // Moved in the plate plane: the braces go along; Undo brings them
         // back.
         let model = slab_model(&document);
-        let (at, there) = ([10.0, 20.0, 9.0], [13.0, 18.0, 9.0]);
+        let (at, there) = ([10.0, 20.0, 25.0], [13.0, 18.0, 25.0]);
         move_live(&document, model, at, there);
         commit_move(&document, model, at, there);
         let moved = in_force_session(&run).expect("editable");

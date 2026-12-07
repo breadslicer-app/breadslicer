@@ -39,6 +39,10 @@ pub struct VoxelIsland {
     pub contact: ScanPoint,
     pub base_z: f64,
     pub area_mm2: f32,
+    /// What stands over it two layers up (#909): a tip that starts as a
+    /// speck still counts.
+    #[serde(default)]
+    pub grown_mm2: f32,
     pub layer_span: [u32; 2],
     /// Its body (#360), when the scan was asked for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,15 +118,15 @@ pub fn scan_islands_with_bodies(
     k: Option<usize>,
     bodies: Option<IslandBodyScan>,
 ) -> CombinedIslandScanResult {
-    let settings = bread_islands::ScanSettings {
-        layer_height_mm,
-        px_mm,
-        support_buffer_mm,
-        corners: connectivity == 8,
+    let ask = bread_islands::Ask {
+        layer_mm: layer_height_mm,
+        pixel_mm: px_mm,
+        reach_mm: support_buffer_mm,
+        diagonal: connectivity == 8,
         rings: k.unwrap_or(2),
         bodies,
     };
-    let (found, low) = bread_islands::scan(&mesh.positions, &mesh.triangles, &settings);
+    let (found, low) = bread_islands::find(&mesh.positions, &mesh.triangles, &ask);
     let v = |p: [f32; 3]| ScanPoint {
         x: p[0],
         y: p[1],
@@ -136,9 +140,10 @@ pub fn scan_islands_with_bodies(
                 id: format!("v{i}"),
                 source: "voxel".to_string(),
                 contact: v(island.contact),
-                base_z: island.base_z,
-                area_mm2: island.area_mm2,
-                layer_span: island.layer_span,
+                base_z: island.floor_z,
+                area_mm2: island.start_mm2,
+                grown_mm2: island.grown_mm2,
+                layer_span: [island.layer, island.layer],
                 body: island.body,
             })
             .collect(),
