@@ -12184,3 +12184,13 @@ msgid "Split into 1 object. Parts a line crosses went to the side their middle i
 msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
 msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
 msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."
+
+#: src/scene_loader.rs
+msgctxt "SupportDialog"
+msgid "Changed by another program"
+msgstr "Cambiado por otro programa"
+
+#: src/scene_loader.rs
+msgctxt "SupportDialog"
+msgid "Another program changed some models after this file was saved. Their supports are checked again on their own: they stay where every tip still touches the model, and are made again, keeping your edits, where not. A hollow still prints as it is; Hollow again starts from the original."
+msgstr "Otro programa cambió algunos modelos después de que se guardó este archivo. Sus soportes se revisan de nuevo solos: quedan donde cada punta sigue tocando el modelo, y se hacen de nuevo, conservando tus ediciones, donde no. Un hueco se sigue imprimiendo como está; Ahuecar de nuevo arranca desde el original."

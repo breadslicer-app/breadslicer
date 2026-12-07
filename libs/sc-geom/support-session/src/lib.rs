@@ -56,8 +56,8 @@ pub use bread_support_placement::native::overhang::{
     is_overhang_normal_z, overhang_and_stability_from_soup, overhang_normal_z_limit,
 };
 pub use document::{
-    Drawings, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
-    is_support_generator,
+    Drawings, ModelChanged, ModelStamp, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION,
+    SUPPORT_GENERATOR, is_support_generator,
 };
 pub use hand_log::{HandEditKind, KeptEdits, LostEdit, LostWhy};
 pub use options::{DEFAULT_SUPPORT_LIFT_MM, RaftMode, SupportOptions, recommended_lift_mm};

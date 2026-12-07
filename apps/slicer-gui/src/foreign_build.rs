@@ -106,6 +106,7 @@ pub(crate) fn build_foreign(
                 leaf,
                 model,
                 session,
+                changed: None,
             }),
             None => lost_supports += session.tips().len(),
         }

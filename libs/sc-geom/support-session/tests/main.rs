@@ -11,6 +11,7 @@
 
 mod bench_support_job;
 mod cavity_and_sizes;
+mod model_stamp;
 mod support_document;
 mod support_follow;
 mod detail_paint;

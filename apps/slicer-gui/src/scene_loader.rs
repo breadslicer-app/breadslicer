@@ -646,6 +646,28 @@ impl SceneLoader {
                         details: details.as_str().into(),
                     });
                 }
+                // Models another program changed after this file was saved
+                // (#801): said once, as the file opens.
+                let supports_changed = prepared
+                    .restored_supports
+                    .sets
+                    .iter()
+                    .filter(|set| set.changed.is_some())
+                    .count();
+                let hollows_changed = prepared.restored_hollows.changed.len();
+                if failures.is_empty() && (supports_changed > 0 || hollows_changed > 0) {
+                    crate::breadcrumbs::note(&format!(
+                        "load: changed elsewhere, {supports_changed} support sets, {hollows_changed} hollows"
+                    ));
+                    self.dialogs.show_info(move || InfoTexts {
+                        heading: ctr!("SupportDialog", "Changed by another program"),
+                        message: ctr!(
+                            "SupportDialog",
+                            "Another program changed some models after this file was saved. Their supports are checked again on their own: they stay where every tip still touches the model, and are made again, keeping your edits, where not. A hollow still prints as it is; Hollow again starts from the original."
+                        ),
+                        details: Default::default(),
+                    });
+                }
                 Some(Finished::Scene(prepared))
             }
             Err(err) => {

@@ -90,6 +90,17 @@
 //! scene from another slicer): as version 6, then per area a `u8` (1: it
 //! has a depth) and, when set, 2 `f32`, the range along `w` it reaches. Only
 //! a hollow with such an area is written as version 7.
+//!
+//! Version 8 remembers the hollow mesh (#801): another program may repair
+//! it before the file comes back, and then the hollow the tab knows is not
+//! the one the model shows. As version 7, every part written, then:
+//!
+//! ```text
+//! 48 bytes                                the SHA-384 of the hollow mesh's
+//!                                         geometry, as a `.bread` names paint
+//! ```
+//!
+//! Every hollow is written as version 8 since.
 
 use std::sync::Arc;
 
@@ -111,7 +122,7 @@ pub(crate) const HOLLOWER: &str = "breadslicer";
 const EARLIER_HOLLOWER: &str = "df";
 
 /// The newest document version this build writes and reads.
-pub(crate) const HOLLOW_DOCUMENT_VERSION: u32 = 7;
+pub(crate) const HOLLOW_DOCUMENT_VERSION: u32 = 8;
 
 /// The hollows to save with the scene of `spatial`: each hollow made here
 /// that a leaf still shows, once, with the first leaf that shows it. Copies
@@ -131,7 +142,9 @@ pub(crate) fn hollow_documents(doc: &SceneDocument, spatial: &SceneSpatial) -> V
                 return None;
             }
             saved.push(Arc::as_ptr(mesh));
-            let (version, document) = encode(hollowed);
+            let mut stamp = [0u8; 48];
+            stamp.copy_from_slice(hollowed.hollow.geometry_fingerprint().as_ref());
+            let (version, document) = encode_as(hollowed, Some(&stamp));
             Some(HollowDocument {
                 leaf,
                 original: hollowed.original.clone(),
@@ -151,6 +164,10 @@ pub(crate) struct RestoredHollows {
     /// Why some could not be read, one line each. Those models open as
     /// they were saved, hollow, but the Hollow tab does not know them.
     pub(crate) failures: Vec<String>,
+    /// The leaves of the hollows whose mesh another program changed since
+    /// (#801): a repair, say. Each still prints as it shows; a new drain or
+    /// Hollow again starts from the original, as for any hollow.
+    pub(crate) changed: Vec<NodeId>,
 }
 
 /// Reads `documents` against the leaves of `scene`, off the UI thread.
@@ -158,14 +175,21 @@ pub(crate) fn restore_hollows(scene: &Scene, documents: Vec<HollowDocument>) -> 
     let mut restored = RestoredHollows::default();
     for document in documents {
         match restore(scene, &document) {
-            Ok(hollowed) => restored.hollows.push(hollowed),
+            Ok((hollowed, changed)) => {
+                if changed {
+                    restored.changed.push(document.leaf);
+                }
+                restored.hollows.push(hollowed);
+            }
             Err(why) => restored.failures.push(why),
         }
     }
     restored
 }
 
-fn restore(scene: &Scene, document: &HollowDocument) -> Result<Hollowed, String> {
+/// The hollow `document` keeps, and whether its mesh is not the one the
+/// hollow left (#801).
+fn restore(scene: &Scene, document: &HollowDocument) -> Result<(Hollowed, bool), String> {
     if document.hollower != HOLLOWER && document.hollower != EARLIER_HOLLOWER {
         return Err(format!(
             "a hollow was made by an unknown hollower, \"{}\"",
@@ -192,7 +216,10 @@ fn restore(scene: &Scene, document: &HollowDocument) -> Result<Hollowed, String>
             })
         })
         .collect();
-    Ok(Hollowed {
+    let changed = decoded
+        .stamp
+        .is_some_and(|stamp| hollow.geometry_fingerprint().as_ref() != stamp);
+    let hollowed = Hollowed {
         hollow,
         original: document.original.clone(),
         drains: decoded.drains,
@@ -202,7 +229,8 @@ fn restore(scene: &Scene, document: &HollowDocument) -> Result<Hollowed, String>
         engine: decoded.engine,
         stretch: decoded.stretch,
         drilled: decoded.drilled,
-    })
+    };
+    Ok((hollowed, changed))
 }
 
 /// What tells a plug's mesh apart: its vertex and face counts and a hash
@@ -278,10 +306,18 @@ fn needs_shapes(hollowed: &Hollowed) -> bool {
     !(tool_plain && drains_plain && hollowed.plugs.is_empty())
 }
 
-/// The document of `hollowed`, and its version.
+/// The document of `hollowed` as the oldest version that holds it, and the
+/// version: what builds before #801 wrote.
+#[cfg(test)]
 fn encode(hollowed: &Hollowed) -> (u32, Vec<u8>) {
+    encode_as(hollowed, None)
+}
+
+/// The document of `hollowed`, and its version: version 8 with `stamp`, the
+/// fingerprint of its hollow mesh; without, the oldest version that holds it.
+fn encode_as(hollowed: &Hollowed, stamp: Option<&[u8; 48]>) -> (u32, Vec<u8>) {
     let drilled = hollowed.drilled;
-    let depths = hollowed.solids.iter().any(|s| s.depth.is_some());
+    let depths = stamp.is_some() || hollowed.solids.iter().any(|s| s.depth.is_some());
     let width = depths || drilled || hollowed.options.min_width_mm > 0.0;
     let record = width || hollowed.engine.is_some() || hollowed.stretch.is_some();
     let solids = record || !hollowed.solids.is_empty();
@@ -383,7 +419,12 @@ fn encode(hollowed: &Hollowed) -> (u32, Vec<u8>) {
             }
         }
     }
-    let version = if depths {
+    if let Some(stamp) = stamp {
+        out.extend_from_slice(stamp);
+    }
+    let version = if stamp.is_some() {
+        8
+    } else if depths {
         7
     } else if drilled {
         6
@@ -463,16 +504,18 @@ struct Decoded {
     engine: Option<u32>,
     stretch: Option<[f64; 9]>,
     drilled: bool,
+    /// The fingerprint of the hollow mesh, from version 8 on (#801).
+    stamp: Option<[u8; 48]>,
 }
 
-/// Reads a document of `version` (1 to 7).
+/// Reads a document of `version` (1 to 8).
 fn decode(bytes: &[u8], version: u32) -> Option<Decoded> {
     let (shapes, solids, record, width) = match version {
         0 | 1 => (false, false, false, false),
         2 => (true, false, false, false),
         3 => (true, true, false, false),
         4 => (true, true, true, false),
-        5..=7 => (true, true, true, true),
+        5..=8 => (true, true, true, true),
         _ => return None,
     };
     let mut input = Reader(bytes);
@@ -625,6 +668,11 @@ fn decode(bytes: &[u8], version: u32) -> Option<Decoded> {
             };
         }
     }
+    let stamp = if version >= 8 {
+        Some(<[u8; 48]>::try_from(input.take(48)?).ok()?)
+    } else {
+        None
+    };
     input.0.is_empty().then_some(Decoded {
         options,
         drains,
@@ -633,6 +681,7 @@ fn decode(bytes: &[u8], version: u32) -> Option<Decoded> {
         engine,
         stretch,
         drilled,
+        stamp,
     })
 }
 
@@ -1098,6 +1147,48 @@ mod hollow_persist_tests {
             assert!(decode(&longer, version).is_none());
             assert!(decode(&[], version).is_none());
         }
+    }
+
+    /// A hollow remembers its mesh (#801): read back against a leaf that
+    /// still shows that mesh it is the same, against one another program
+    /// changed (a repair) it is still the hollow, and told as changed.
+    #[test]
+    fn a_hollow_tells_a_mesh_another_program_changed() {
+        let h = shaped();
+        let mut stamp = [0u8; 48];
+        stamp.copy_from_slice(h.hollow.geometry_fingerprint().as_ref());
+        let (version, bytes) = encode_as(&h, Some(&stamp));
+        assert_eq!(version, HOLLOW_DOCUMENT_VERSION);
+        let decoded = decode(&bytes, version).expect("it reads back");
+        assert_eq!(decoded.stamp, Some(stamp));
+        assert_eq!(decoded.drains, h.drains);
+        let opened = |mesh: IndexedMesh| {
+            let mut scene = Scene::new();
+            let leaf = scene
+                .add_leaf(
+                    None,
+                    sc_mesh_core::transform::Transform3D::Identity,
+                    sc_scene::LeafPayload::Mesh(Arc::new(mesh)),
+                )
+                .unwrap();
+            scene.add_root(leaf).unwrap();
+            let document = HollowDocument {
+                leaf,
+                original: h.original.clone(),
+                hollower: HOLLOWER.to_owned(),
+                version,
+                document: bytes.clone(),
+            };
+            restore_hollows(&scene, vec![document])
+        };
+        let same = opened((*h.hollow).clone());
+        assert!(same.failures.is_empty() && same.changed.is_empty());
+        let mut repaired = (*h.hollow).clone();
+        let p = *repaired.vertices[0].as_array();
+        repaired.vertices[0] = sc_mesh_core::Vertex::new([p[0], p[1], p[2] + 0.01]);
+        let changed = opened(repaired);
+        assert_eq!(changed.hollows.len(), 1, "still the hollow");
+        assert_eq!(changed.changed.len(), 1, "told as changed");
     }
 
     /// #316–#318 through a `.bread`: a hollow with shaped drains and a plug

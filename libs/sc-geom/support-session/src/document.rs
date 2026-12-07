@@ -21,6 +21,7 @@ use bread_support_geom::geom::Vec3;
 use bread_support_model::types::SupportState;
 use bread_support_pipeline::ModelInput;
 use sc_mesh_core::IndexedMesh;
+use sc_mesh_core::transform::{AffineTransform3D, Transform3D};
 use sc_scene::{LeafPayload, NodeId, NodeKind, Scene};
 use serde::{Deserialize, Serialize};
 
@@ -61,7 +62,101 @@ struct Document {
     #[serde(default)]
     hand_log: Option<HandLog>,
     models: Vec<ModelPrint>,
+    /// The model as the supports were made on it (#801): documents written
+    /// before it leave it out.
+    #[serde(default)]
+    model_stamp: Option<ModelStamp>,
     state: SupportState,
+}
+
+/// What a support document remembers of its model as the supports were made
+/// on it (#801): another program may repair the model's mesh or move it
+/// before the file comes back, and the supports must not be taken for ones
+/// still standing on it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelStamp {
+    /// The SHA-384 of the model mesh's geometry, the one a `.bread` names
+    /// surface paint by, in hex.
+    pub fingerprint: String,
+    /// The model leaf's world transform: the row-major 3×3 linear part, then
+    /// the translation.
+    pub world: [f64; 12],
+}
+
+impl ModelStamp {
+    /// The stamp of a model showing `mesh`, standing at `world`.
+    pub fn of(mesh: &IndexedMesh, world: &Transform3D) -> Self {
+        Self::from_parts(Self::fingerprint_of(mesh), world)
+    }
+
+    /// The fingerprint a stamp keeps of `mesh`.
+    pub fn fingerprint_of(mesh: &IndexedMesh) -> String {
+        mesh.geometry_fingerprint()
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// The stamp of a model whose mesh has `fingerprint`
+    /// ([`Self::fingerprint_of`]), standing at `world`.
+    pub fn from_parts(fingerprint: String, world: &Transform3D) -> Self {
+        let affine = match world {
+            Transform3D::Identity => AffineTransform3D::identity(),
+            Transform3D::Affine(a) => *a,
+        };
+        let l = affine.linear();
+        let t = affine.translation();
+        ModelStamp {
+            fingerprint,
+            world: [
+                l[0][0], l[0][1], l[0][2], l[1][0], l[1][1], l[1][2], l[2][0], l[2][1], l[2][2],
+                t[0], t[1], t[2],
+            ],
+        }
+    }
+
+    /// The world transform the stamp keeps.
+    pub fn world(&self) -> Transform3D {
+        let w = &self.world;
+        Transform3D::Affine(AffineTransform3D::from_linear_and_translation(
+            [[w[0], w[1], w[2]], [w[3], w[4], w[5]], [w[6], w[7], w[8]]],
+            [w[9], w[10], w[11]],
+        ))
+    }
+}
+
+/// How the model of a reopened set differs from the one its supports were
+/// made on (#801), when another program changed it in between.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelChanged {
+    /// Its mesh is another one: a repair, say.
+    pub mesh: bool,
+    /// Where it stood when the supports were made, when it stands otherwise
+    /// now in a way that its supports cannot follow (lifted, tilted,
+    /// scaled). A move on the plate, which they follow, is not one.
+    pub world: Option<Transform3D>,
+}
+
+/// The move on the plate that takes a model standing at `from` to `to`: a
+/// turn of the angle about the Z axis through the origin, then a shift along
+/// X and Y. `None` when the model went otherwise.
+fn plane_move(from: &Transform3D, to: &Transform3D) -> Option<(f64, [f64; 2])> {
+    let delta = to.compose(&from.inverse().ok()?);
+    let (l, t) = match delta {
+        Transform3D::Identity => return Some((0.0, [0.0, 0.0])),
+        Transform3D::Affine(a) => (*a.linear(), *a.translation()),
+    };
+    let (c, s) = (l[0][0], l[1][0]);
+    let about_z = (l[1][1] - c).abs() <= 1e-9
+        && (l[0][1] + s).abs() <= 1e-9
+        && (l[2][2] - 1.0).abs() <= 1e-9
+        && [l[0][2], l[1][2], l[2][0], l[2][1]]
+            .iter()
+            .all(|v| v.abs() <= 1e-9)
+        && (c * c + s * s - 1.0).abs() <= 1e-9;
+    (about_z && t[2].abs() <= SAME_MM).then(|| (s.atan2(c), [t[0], t[1]]))
 }
 
 /// A session's [`Document`] as it is written, borrowing what the session
@@ -76,6 +171,8 @@ struct DocumentView<'a> {
     #[serde(skip_serializing_if = "no_hand_log")]
     hand_log: &'a HandLog,
     models: Vec<ModelPrint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_stamp: Option<&'a ModelStamp>,
     state: &'a SupportState,
 }
 
@@ -213,6 +310,10 @@ pub struct RestoredSet {
     /// The model they stand on.
     pub model: NodeId,
     pub session: SupportSession,
+    /// Set when another program changed the model after the supports were
+    /// made (#801), so that they stand where they stood then: they are to
+    /// be made again, or kept once every tip still touches the model.
+    pub changed: Option<ModelChanged>,
 }
 
 impl SupportSession {
@@ -232,7 +333,16 @@ impl SupportSession {
     /// `None` when it cannot be kept as data: its run was given its settings
     /// outright, so there is no recipe to make them again.
     pub fn to_document(&self) -> Option<Vec<u8>> {
-        serde_json::to_vec(&self.document_view()?).ok()
+        self.to_document_stamped(None)
+    }
+
+    /// [`Self::to_document`], remembering the model as the supports were
+    /// made on it (#801), so a file another program changed in between is
+    /// told apart on reopening.
+    pub fn to_document_stamped(&self, stamp: Option<&ModelStamp>) -> Option<Vec<u8>> {
+        let mut view = self.document_view()?;
+        view.model_stamp = stamp;
+        serde_json::to_vec(&view).ok()
     }
 
     /// What [`Self::to_document`] writes, or `None` when it writes nothing.
@@ -245,6 +355,7 @@ impl SupportSession {
             hand_edited: self.hand_edited(),
             hand_log: self.hand_log(),
             models: self.model_prints(),
+            model_stamp: None,
             state: self.state(),
         })
     }
@@ -271,17 +382,24 @@ impl SupportSession {
     /// models the session was saved with must be in the scene; others may
     /// be there too.
     pub fn from_document(scene: &Scene, version: u32, bytes: &[u8]) -> Result<Self, RestoreError> {
-        Self::from_document_on_leaves(scene, None, version, bytes).map(|(session, _)| session)
+        Self::from_document_on_leaves(scene, None, version, bytes).map(|(session, _, _)| session)
     }
 
     /// [`Self::from_document`], with the leaf of each of the session's
-    /// models, in its order.
+    /// models, in its order, and how its model changed since the supports
+    /// were made on it, when another program changed it (#801).
+    ///
+    /// With `only` a single leaf, the model the file names, and a document
+    /// that stamped its model, the model is that leaf whatever it looks like
+    /// now: a model moved on the plate takes its supports along, and one
+    /// changed otherwise comes back with its supports as they stood and says
+    /// so. Without a stamp, the model has to be the one it was.
     fn from_document_on_leaves(
         scene: &Scene,
         only: Option<&[NodeId]>,
         version: u32,
         bytes: &[u8],
-    ) -> Result<(Self, Vec<NodeId>), RestoreError> {
+    ) -> Result<(Self, Vec<NodeId>, Option<ModelChanged>), RestoreError> {
         if version > SUPPORT_DOCUMENT_VERSION {
             return Err(RestoreError::NewerVersion(version));
         }
@@ -290,8 +408,38 @@ impl SupportSession {
         let leaves =
             scene_model_leaves(scene, only).map_err(|e| RestoreError::Scene(e.to_string()))?;
         let scene_models: Vec<ModelInput> = leaves.iter().map(|(_, m)| m.clone()).collect();
-        let picks =
-            match_models(&document.models, &scene_models).ok_or(RestoreError::ModelsChanged)?;
+        let stamped = match (&document.model_stamp, only, &document.models[..]) {
+            (Some(stamp), Some(&[model]), [_]) if scene_models.len() == 1 => {
+                Some((stamp.clone(), model))
+            }
+            _ => None,
+        };
+        // The move on the plate to take the supports along, and how else the
+        // model changed.
+        let mut motion = None;
+        let mut changed = None;
+        let picks = match stamped {
+            Some((stamp, model)) => {
+                let now = model_stamp_in(scene, model)?;
+                let mesh = now.fingerprint != stamp.fingerprint;
+                let (from, to) = (stamp.world(), now.world());
+                let world = if same_transform(&from, &to) {
+                    None
+                } else if let Some(along) = plane_move(&from, &to) {
+                    motion = Some(along);
+                    None
+                } else {
+                    Some(from)
+                };
+                if mesh || world.is_some() {
+                    changed = Some(ModelChanged { mesh, world });
+                }
+                vec![0]
+            }
+            None => {
+                match_models(&document.models, &scene_models).ok_or(RestoreError::ModelsChanged)?
+            }
+        };
         let mut models = Vec::with_capacity(picks.len());
         let mut ids = Vec::with_capacity(picks.len());
         for (pick, saved) in picks.into_iter().zip(&document.models) {
@@ -311,7 +459,8 @@ impl SupportSession {
             unrecorded: hand_edited,
             ..HandLog::default()
         });
-        let session = SupportSession::restored(
+        let now = models.first().cloned();
+        let mut session = SupportSession::restored(
             models,
             settings,
             Some(document.recipe),
@@ -321,7 +470,12 @@ impl SupportSession {
             hand_edited,
             hand_log,
         );
-        Ok((session, ids))
+        // Moved on the plate since (#801, bread-format#203): the supports,
+        // standing where they were made, go along as they do in a move here.
+        if let (Some((angle, delta)), Some(now)) = (motion, now) {
+            session = session.turned_in_plane(0, now, angle, delta);
+        }
+        Ok((session, ids, changed))
     }
 
     /// Rebuilds the supports of a document, as [`Self::from_document`], one
@@ -357,7 +511,7 @@ impl SupportSession {
         drawings: &mut Drawings,
     ) -> Result<Vec<RestoredSet>, RestoreError> {
         let only = model.map(|model| [model]);
-        let (session, models) =
+        let (session, models, changed) =
             Self::from_document_on_leaves(scene, only.as_ref().map(|m| &m[..]), version, bytes)?;
         let (meta, transform) = match scene.node(leaf) {
             Some(node) => (node.meta.clone(), node.local_transform),
@@ -383,7 +537,7 @@ impl SupportSession {
                 .mesh()
                 .map_err(|e| RestoreError::Mesh(e.to_string()))?
                 .ok_or_else(|| RestoreError::Mesh("no supports left".to_owned()))?;
-            let mesh = if transform == sc_mesh_core::transform::Transform3D::Identity {
+            let mesh = if transform == Transform3D::Identity {
                 Arc::new(mesh)
             } else {
                 let mut local = mesh;
@@ -410,10 +564,22 @@ impl SupportSession {
                 leaf: at,
                 model,
                 session,
+                changed,
             });
         }
         Ok(sets)
     }
+}
+
+/// The stamp of the model leaf `model` of `scene` as it now stands.
+fn model_stamp_in(scene: &Scene, model: NodeId) -> Result<ModelStamp, RestoreError> {
+    let mesh = scene
+        .leaf_mesh_arc(model)
+        .ok_or_else(|| RestoreError::Scene("the model shows no mesh".to_owned()))?;
+    let world = scene
+        .world_transform_of(model)
+        .map_err(|e| RestoreError::Scene(e.to_string()))?;
+    Ok(ModelStamp::of(mesh, &world))
 }
 
 /// The sets drawn so far while a file is read (#561), each with what tells
@@ -427,7 +593,7 @@ struct Drawing {
     geometry: Arc<bread_support_geom::geom::buffer_geometry::BufferGeometry>,
     model: bread_support_mesh::rafts::crenelated::geometry::model_plate_footprint::ModelTransform,
     shape: (Vec<[f64; 3]>, [usize; 9]),
-    leaf: sc_mesh_core::transform::Transform3D,
+    leaf: Transform3D,
     mesh: Arc<IndexedMesh>,
 }
 
@@ -440,12 +606,7 @@ impl Drawings {
     /// copy of the model, when the leaf it goes in (placed by `leaf`) shows
     /// it there: the same supports in the model's frame, and the leaf moved
     /// as the model is.
-    fn shown_for(
-        &self,
-        session: &SupportSession,
-        leaf: &sc_mesh_core::transform::Transform3D,
-    ) -> Option<Arc<IndexedMesh>> {
-        use sc_mesh_core::transform::{AffineTransform3D, Transform3D};
+    fn shown_for(&self, session: &SupportSession, leaf: &Transform3D) -> Option<Arc<IndexedMesh>> {
         let model = session.first_model()?;
         let shape = session.shape_in_model()?;
         self.0.iter().find_map(|d| {
@@ -475,12 +636,7 @@ impl Drawings {
     }
 
     /// Keeps `mesh`, drawn for `session` in a leaf placed by `leaf`.
-    fn keep(
-        &mut self,
-        session: &SupportSession,
-        leaf: &sc_mesh_core::transform::Transform3D,
-        mesh: &Arc<IndexedMesh>,
-    ) {
+    fn keep(&mut self, session: &SupportSession, leaf: &Transform3D, mesh: &Arc<IndexedMesh>) {
         let (Some(model), Some(shape)) = (session.first_model(), session.shape_in_model()) else {
             return;
         };
@@ -510,11 +666,7 @@ fn same_points(a: &[[f64; 3]], b: &[[f64; 3]]) -> bool {
 }
 
 /// Whether two transforms place alike, to [`SAME_MM`].
-fn same_transform(
-    a: &sc_mesh_core::transform::Transform3D,
-    b: &sc_mesh_core::transform::Transform3D,
-) -> bool {
-    use sc_mesh_core::transform::Transform3D;
+fn same_transform(a: &Transform3D, b: &Transform3D) -> bool {
     let parts = |t: &Transform3D| match t {
         Transform3D::Identity => (
             [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -532,7 +684,7 @@ fn same_transform(
 fn add_root_leaf(
     scene: &mut Scene,
     meta: Option<sc_scene::SceneMetadata>,
-    transform: sc_mesh_core::transform::Transform3D,
+    transform: Transform3D,
     mesh: Arc<IndexedMesh>,
 ) -> Result<NodeId, RestoreError> {
     let leaf_error = |e: sc_scene::SceneError| RestoreError::Leaf(e.to_string());

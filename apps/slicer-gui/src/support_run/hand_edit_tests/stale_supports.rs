@@ -794,3 +794,81 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         close_messages(&window);
     });
 }
+
+/// A saved file whose model another program changed before it came back
+/// (#801): the supports were stamped with the model as they were made on
+/// it, so they open out of date instead of being left out, and are brought
+/// in step on their own: kept, with the hand edits, when only the mesh
+/// changed and every tip still touches it; made again when the model was
+/// tilted.
+#[test]
+fn a_file_whose_model_another_program_changed_opens_with_its_supports() {
+    on_fresh_slint_thread(|| {
+        let opened = |change: &dyn Fn(&mut Scene, NodeId)| {
+            let window = MainWindow::new().expect("the headless platform creates a main window");
+            let (document, run) = supported_slab(&window);
+            run.dialogs.attach(&window);
+            close_messages(&window);
+            edit_by_hand(&window, &run);
+            let edited = in_force_session(&run).expect("editable");
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("changed.bread");
+            crate::scene_save::save_project_to(&document, &target, &PrintDefaults::default())
+                .expect("the project saves");
+            let loaded = sc_project_formats::load_scene(&target, None, |_| {}).unwrap();
+            let sc_project_formats::LoadedContent::Project(project) = loaded.content else {
+                panic!("a .bread opens as a project");
+            };
+            let mut scene = project.scene;
+            let model = project.supports[0]
+                .model
+                .expect("the supports name their model");
+            change(&mut scene, model);
+            let restored = crate::support_persist::restore_supports(&mut scene, project.supports);
+            assert!(restored.failures.is_empty(), "{:?}", restored.failures);
+            assert!(restored.sets[0].changed.is_some(), "told as changed");
+            document.install_project_graph(scene, target.clone(), project.payload);
+            crate::support_persist::install_sets(&document, restored.sets);
+            assert!(
+                in_force_session(&run).is_none(),
+                "out of date until checked"
+            );
+            run.last_change
+                .set(Instant::now() - Duration::from_secs(10));
+            run.heal_stale_sets(&window);
+            (window, run, edited)
+        };
+
+        // Repaired: the top a hundredth of a millimetre higher.
+        let (window, run, edited) = opened(&|scene, model| {
+            let target = scene.leaf_mesh_target(model).expect("a mesh leaf");
+            let mesh = scene.target_mesh_mut(target).expect("its mesh");
+            for v in &mut mesh.vertices {
+                let p = *v.as_array();
+                if p[2] > 0.01 {
+                    *v = sc_mesh_core::Vertex::new([p[0], p[1], p[2] + 0.01]);
+                }
+            }
+        });
+        let now = in_force_session(&run).expect("in step again");
+        assert!(
+            !window.get_support_gen_in_progress(),
+            "kept, not made again"
+        );
+        assert_eq!(tip_places(&now), tip_places(&edited), "the edits stay");
+
+        // Tilted: the supports cannot follow, so they are made again.
+        let (window, run, _) = opened(&|scene, model| {
+            let node = scene.node(model).expect("the model");
+            let tilt = Transform3D::Affine(AffineTransform3D::from_rotation_x(0.2));
+            let tilted = tilt.compose(&node.local_transform);
+            scene.set_local_transform(model, tilted).expect("a leaf");
+        });
+        assert!(
+            window.get_support_gen_in_progress(),
+            "made again on its own"
+        );
+        until_generated(&window, &run);
+        assert!(in_force_session(&run).is_some());
+    });
+}

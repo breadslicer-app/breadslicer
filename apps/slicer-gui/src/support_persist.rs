@@ -25,7 +25,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use sc_geom::supports::{
-    RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR, SupportSession, is_support_mesh,
+    ModelStamp, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR, SupportSession,
+    is_support_mesh,
 };
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::transform::Transform3D;
@@ -535,18 +536,31 @@ pub(crate) struct SupportsToSave {
 pub(crate) fn support_documents(doc: &SceneDocument, spatial: &SceneSpatial) -> SupportsToSave {
     let sessions = doc.support_sessions();
     let mut kept = SupportsToSave::default();
+    // Copies of a model share its mesh: one fingerprint for them all.
+    let mut fingerprints: std::collections::HashMap<*const IndexedMesh, String> =
+        std::collections::HashMap::new();
     for (leaf, leaf_mesh) in support_leaves(spatial) {
         let drawing = match in_force(spatial, &sessions, leaf) {
-            Some(drawn) => Some((drawn.model, drawn.session)),
+            Some(drawn) => Some(drawn),
             None => sessions
                 .borrow()
                 .iter()
                 .rev()
                 .filter(|d| d.leaf == leaf)
-                .map(|d| (d.model, d.session.clone()))
-                .find(|(_, session)| drew(session, spatial, &leaf_mesh)),
+                .find(|d| drew(&d.session, spatial, &leaf_mesh))
+                .cloned(),
         };
-        let (model, document) = match drawing.map(|(model, s)| (model, s.to_document())) {
+        // The model as the supports were made on it (#801): another program
+        // may change it before the file comes back.
+        let stamped = drawing.map(|d| {
+            let fingerprint = fingerprints
+                .entry(Arc::as_ptr(&d.model_mesh))
+                .or_insert_with(|| ModelStamp::fingerprint_of(&d.model_mesh))
+                .clone();
+            let stamp = ModelStamp::from_parts(fingerprint, &d.model_world);
+            (d.model, d.session.to_document_stamped(Some(&stamp)))
+        });
+        let (model, document) = match stamped {
             Some((model, Some(document))) => (model, document),
             missing => {
                 let why = match missing {
@@ -651,6 +665,22 @@ pub(crate) fn install_sets(doc: &SceneDocument, sets: Vec<RestoredSet>) {
     sessions.borrow_mut().clear();
     for set in sets {
         record(doc, &sessions, set.leaf, set.model, Arc::new(set.session));
+        // Another program changed the model since the supports were made
+        // (#801): they are recorded as made on the model as it was, so they
+        // are out of date, and they are brought in step on their own, as
+        // after a repair here (#526): kept where every tip still touches the
+        // model, made again, keeping the edits made by hand, where not.
+        if let Some(changed) = set.changed {
+            let mut sessions = sessions.borrow_mut();
+            if let Some(drawn) = sessions.iter_mut().rev().find(|d| d.leaf == set.leaf) {
+                if changed.mesh {
+                    drawn.model_mesh = Arc::new(IndexedMesh::new(None, Vec::new(), Vec::new()));
+                }
+                if let Some(world) = changed.world {
+                    drawn.model_world = world;
+                }
+            }
+        }
     }
 }
 
