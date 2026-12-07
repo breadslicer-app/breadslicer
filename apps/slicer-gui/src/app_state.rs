@@ -370,6 +370,7 @@ fn apply_snapshot_to_settings(settings: &mut AppSettings, snap: &PreferencesSnap
     settings.set_favourite_resins(snap.favourite_resins.clone());
     settings.set_output_format_by_printer(snap.output_format_by_printer.clone());
     settings.set_aa_level(snap.aa_level);
+    settings.set_z_aa(snap.z_aa);
     settings.set_prescan_supports(snap.prescan_supports);
     settings.set_smooth_models(snap.smooth_models);
     settings.set_frame_rate(snap.frame_rate);
@@ -547,6 +548,7 @@ impl AppState {
             favourite_resins: settings.favourite_resins(),
             output_format_by_printer: settings.output_format_by_printer(),
             aa_level: settings.aa_level(),
+            z_aa: settings.z_aa(),
             prescan_supports: settings.prescan_supports(),
             smooth_models: settings.smooth_models(),
             frame_rate: settings.frame_rate(),
@@ -925,7 +927,10 @@ impl AppState {
                 else {
                     return;
                 };
-                supports.reinforce(&ui, stress.weak_supports());
+                if let Some(job) = stress.reinforce_job() {
+                    stress.reinforcing();
+                    supports.reinforce(&ui, job, stress.no_help());
+                }
             });
         }
         WindowDrivers {
@@ -3709,6 +3714,48 @@ mod window_wiring_tests {
             )
         });
         assert_eq!(kept, (1, true));
+    }
+
+    /// Nothing is drawn ahead while a repair is running or about to start
+    /// on what came in: it would take every core from it (#803). Once the
+    /// repair is done, the drawing comes.
+    #[test]
+    fn footprints_wait_for_a_repair() {
+        let (during, after) = on_fresh_slint_thread(|| {
+            let app = test_app(PreferencesSnapshot::for_tests());
+            let id = add_window(&app);
+            let window = window_of(&app, id);
+            load_selected_cube(&app, id);
+            // The cube slices as it came: the check on import lets go at
+            // once. A broken model would keep the flag up until its repair.
+            let started = std::time::Instant::now();
+            while window.get_repair_on_import_pending()
+                && started.elapsed() < std::time::Duration::from_secs(2)
+            {
+                settle();
+            }
+            window.set_repair_on_import_pending(true);
+            let mesh = controller_of(&app, id)
+                .document()
+                .with_scene(|scene| {
+                    let leaf = scene.leaf_id_at_index(0)?;
+                    scene.graph().leaf_mesh_arc(leaf).cloned()
+                })
+                .flatten()
+                .expect("the cube's mesh");
+            let wait = |until: std::time::Duration| {
+                let started = std::time::Instant::now();
+                while bread_arrange::kept_parts_of(&mesh) == 0 && started.elapsed() < until {
+                    settle();
+                    thread::sleep(std::time::Duration::from_millis(50));
+                }
+                bread_arrange::kept_parts_of(&mesh)
+            };
+            let during = wait(std::time::Duration::from_secs(2));
+            window.set_repair_on_import_pending(false);
+            (during, wait(std::time::Duration::from_secs(10)))
+        });
+        assert_eq!((during, after), (0, 1));
     }
 
     #[test]

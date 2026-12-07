@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Kickstand/kickstandRules.ts`. See this crate's NOTICE.
+
 //! Where a kickstand may attach.
 
 use bread_support_geom::geom::math_utils::clamp;

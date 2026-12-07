@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Trunk/trunkBuilder.ts`. See this crate's NOTICE.
+
 //! A trunk: a support from its own root on the plate up to a model contact.
 //!
 //! A placement (the straight one without a mesh, the router with one) says

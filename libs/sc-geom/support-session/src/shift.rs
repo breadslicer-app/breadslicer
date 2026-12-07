@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! Moving a model's supports with it in the plate plane: in X/Y (#119), and
 //! turned about the vertical axis (#153). Every point of the supports that
 //! stand on one model goes where the motion takes it; directions (normals,

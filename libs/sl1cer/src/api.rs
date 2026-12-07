@@ -237,7 +237,7 @@ pub fn slice_scene(
     scene: &Scene,
     profile: &SliceProfile,
 ) -> Result<Vec<LeafSlices>, SliceSceneError> {
-    match slice_scene_core(scene, profile, &CancelToken::new(), &|_| {})? {
+    match slice_scene_core(scene, profile, &CancelToken::new(), &|_| {}, &|_| true)? {
         SliceOutcome::Completed(slices) => Ok(slices),
         // The token created above is never cancelled, so a completed run is the
         // only reachable outcome here; the arm exists only to satisfy the type
@@ -273,7 +273,21 @@ pub fn slice_scene_with_progress<F>(
 where
     F: Fn(SliceProgress) + Sync,
 {
-    slice_scene_core(scene, profile, cancel, &on_progress)
+    slice_scene_core(scene, profile, cancel, &on_progress, &|_| true)
+}
+
+/// Slices as [`slice_scene_with_progress`] does, but only the mesh leaves
+/// `keep` takes, without reporting progress: the models of a plate alone,
+/// at another schedule, as Z anti-aliasing cuts them (#814). Leaves left
+/// out are neither validated nor sliced; with none kept the outcome is an
+/// empty completed run.
+pub fn slice_scene_leaves(
+    scene: &Scene,
+    profile: &SliceProfile,
+    cancel: &CancelToken,
+    keep: &(dyn Fn(NodeId) -> bool + Sync),
+) -> Result<SliceOutcome, SliceSceneError> {
+    slice_scene_core(scene, profile, cancel, &|_| {}, keep)
 }
 
 /// Runs the slice-scene body that both public entry points share: collects the
@@ -285,11 +299,13 @@ fn slice_scene_core<F>(
     profile: &SliceProfile,
     cancel: &CancelToken,
     on_progress: &F,
+    keep: &(dyn Fn(NodeId) -> bool + Sync),
 ) -> Result<SliceOutcome, SliceSceneError>
 where
     F: Fn(SliceProgress) + Sync,
 {
-    let leaves = collect_mesh_leaves(scene)?;
+    let mut leaves = collect_mesh_leaves(scene)?;
+    leaves.retain(|(leaf, _)| keep(*leaf));
     let layers = profile.layer_schedule().total_layers() as usize;
     let total = leaves.len().saturating_mul(layers);
     let completed = AtomicUsize::new(0);

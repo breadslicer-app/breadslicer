@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Kickstand/types.ts`. See this crate's NOTICE.
+
 //! The data a kickstand is placed with and built into.
 
 use serde::{Deserialize, Serialize};

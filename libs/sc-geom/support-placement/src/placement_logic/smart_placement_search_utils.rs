@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/smartPlacementSearchUtils.ts`. See this crate's NOTICE.
+
 //! Distances and leans of support segments, and how far a segment of a given
 //! length may lean from vertical.
 

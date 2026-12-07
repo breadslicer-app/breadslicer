@@ -100,6 +100,7 @@ pub(crate) struct PlateOptions {
     pub first_layer_height: Option<PositiveFiniteMm>,
     pub adaptive_layers: Option<AdaptiveRange>,
     pub aa: AaLevel,
+    pub z_aa: bool,
     pub verbose: bool,
     pub no_auto_place: bool,
     pub repair: bool,
@@ -394,6 +395,12 @@ fn get_plate_options() -> impl Parser<PlateOptions> {
         .argument::<AaLevel>("AA")
         .fallback(AaLevel::Off);
 
+    let z_aa = long("z-aa")
+        .help(
+            "Z anti-aliasing on the surfaces that face up: the models are cut 4 times inside each layer, and a pixel of a surface facing up is lit by the share of the layer it fills. Surfaces facing down and supports keep their pixels whole.",
+        )
+        .switch();
+
     let verbose = short('v')
         .long("verbose")
         .help(
@@ -438,6 +445,7 @@ fn get_plate_options() -> impl Parser<PlateOptions> {
         first_layer_height,
         adaptive_layers,
         aa,
+        z_aa,
         verbose,
         no_auto_place,
         repair,

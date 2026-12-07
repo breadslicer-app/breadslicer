@@ -1,6 +1,11 @@
 /*
  * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-FileCopyrightText: 2026 Open Resin Alliance
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * The SDCP v3 exchange follows df-plugin-sdcp-v3 (Open Resin Alliance, MIT,
+ * https://github.com/Open-Resin-Alliance/df-plugin-sdcp-v3). See this
+ * crate's NOTICE.
  */
 
 //! SDCP v3, how Elegoo's network printers take a print.

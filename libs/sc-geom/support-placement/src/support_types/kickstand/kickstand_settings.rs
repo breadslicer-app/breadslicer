@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Kickstand/kickstandSettings.ts`. See this crate's NOTICE.
+
 //! The layout of a kickstand's column, and the sizes it takes from the
 //! support settings.
 

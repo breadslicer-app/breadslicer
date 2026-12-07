@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/autoPlace.ts`. See this crate's NOTICE.
+
 //! One model's run: its contacts by the zone rules, each placed in turn;
 //! lone trunks that can hang from a neighbour made members, long island
 //! branches hung shorter; islands still bare hung from what stands near, and

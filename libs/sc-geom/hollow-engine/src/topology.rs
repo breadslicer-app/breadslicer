@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-mesh-core/src/halfedge.rs`. See this crate's NOTICE.
+
 //! How the triangles of an [`IndexedMesh`] hang together: the edge defects
 //! the slicer refuses, and the pieces a mesh falls into.
 

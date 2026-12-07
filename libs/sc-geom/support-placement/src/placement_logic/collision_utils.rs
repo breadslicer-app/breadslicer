@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/CollisionUtils.ts`. See this crate's NOTICE.
+
 //! Whether a support's shaft or tip cone runs into the model: rays cast
 //! along it, through both sides of every face.
 

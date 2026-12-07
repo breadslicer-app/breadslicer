@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/PlacementUtils.ts`. See this crate's NOTICE.
+
 //! The surface normal at a ray hit, smoothed from the vertex normals.
 
 use bread_support_geom::bvh::Intersection;

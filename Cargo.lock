@@ -765,11 +765,13 @@ version = "0.1.0"
 
 [[package]]
 name = "bread-format"
-version = "0.5.0"
-source = "git+https://github.com/breadslicer-app/bread-format?tag=v0.5.0#dd6847e976072288be986b64bf2dd3fb03629c1f"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "088ecc633d6beb22795dccedc0a5b910779804f3d07abec912db953c0e50ce5c"
 dependencies = [
  "crc32fast",
  "meshopt",
+ "sha2",
  "zstd",
 ]
 

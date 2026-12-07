@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/Rafts/Crenelated/geometry/computeRaftFootprint.ts`. See this crate's
+// NOTICE.
+
 //! A raft's outline: the hull of the support roots, one per group of roots
 //! the model's footprint does not separate, with the footprint (grown by its
 //! clearance) cut out; and the raft's heights.

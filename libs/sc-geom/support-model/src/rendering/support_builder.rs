@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/rendering/SupportBuilder.tsx`. See this crate's NOTICE.
+
 //! `SupportData`: what a builder hands the drawing, and its errors.
 
 use serde::{Deserialize, Serialize};

@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Trunk/trunkConstructionJoints.ts`. See this crate's
+// NOTICE.
+
 //! The joint a straight trunk gets partway up its shaft.
 
 use bread_support_geom::geom::math_utils::{js_max, js_min};

@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/supportBlockers.ts`. See this crate's NOTICE.
+
 //! Surfaces painted to take no support: the check the placement passes make.
 
 use std::collections::HashSet;

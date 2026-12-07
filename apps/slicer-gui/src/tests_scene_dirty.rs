@@ -502,6 +502,7 @@ mod unsaved_project_state_tests {
                 hidden: Vec::new(),
                 locked: Vec::new(),
                 metadata: Vec::new(),
+                others: Default::default(),
             }
         );
     }
@@ -541,6 +542,7 @@ mod unsaved_project_state_tests {
             hidden: Vec::new(),
             locked: Vec::new(),
             metadata: Vec::new(),
+            others: Default::default(),
         };
         let doc = SceneDocument::new();
         doc.install_project_graph(

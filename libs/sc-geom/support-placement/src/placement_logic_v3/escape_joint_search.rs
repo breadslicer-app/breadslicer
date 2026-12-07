@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogicV3/EscapeJointSearch.ts`. See this crate's NOTICE.
+
 //! The route of a trunk from its tip cone's socket to the plate: one
 //! diagonal at a fixed lean out of the way of the model, then a straight
 //! drop. The search walks out along the diagonal in each of a fan of
