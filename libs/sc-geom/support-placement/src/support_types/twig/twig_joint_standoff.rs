@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Twig/twigJointStandoff.ts`. See this crate's NOTICE.
+
 //! How far a twig's end joint stands off the model.
 
 use bread_support_geom::geom::math_utils::js_max;

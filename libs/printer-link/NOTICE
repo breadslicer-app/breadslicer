@@ -1,0 +1,11 @@
+Breadslicer printer link
+========================
+
+How this crate speaks SDCP v3 to ELEGOO's network printers follows ELEGOO's
+published SDCP v3 documentation and the SDCP plugin for DragonFruit:
+
+  df-plugin-sdcp-v3, Open Resin Alliance (MIT)
+  https://github.com/Open-Resin-Alliance/df-plugin-sdcp-v3
+
+Its MIT notice is kept in COPYING-DragonFruit-SDCP. This crate is licensed
+Apache-2.0; MIT code is compatible with it.

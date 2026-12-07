@@ -31,12 +31,15 @@ pub(crate) const APP_NAME: &str = if update_check::is_dev_version(VERSION) {
 } else {
     "Breadslicer"
 };
+mod dead_pixel_pictures;
+mod dead_pixels;
 mod dead_zones;
 mod plate_sheet;
 mod about_window;
 mod app_settings;
 mod app_state;
 mod arrange_run;
+mod calibration_wizard;
 mod controls_layout;
 mod setup_forms;
 mod setup_window;
@@ -135,6 +138,7 @@ mod resin_cost;
 mod slice_run;
 mod slice_selection;
 mod split_bodies;
+mod split_lines;
 mod start_dialog;
 mod startup_token;
 mod support_edges;

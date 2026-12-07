@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): src-tauri/src/overhang.rs
+// (overhang regions, steep faces, compute_stability_report). See this crate's NOTICE.
+
 use crate::*;
 
 /// A welded mesh from triangles given by their corners.

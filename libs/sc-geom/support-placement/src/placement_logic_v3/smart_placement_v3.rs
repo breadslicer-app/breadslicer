@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogicV3/SmartPlacementV3.ts`. See this crate's NOTICE.
+
 //! The trunk router: where a trunk's shaft runs from its tip cone to the
 //! plate, in the one shape a printed support takes:
 //!

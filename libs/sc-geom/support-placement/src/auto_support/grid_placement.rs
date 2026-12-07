@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/gridPlacement.ts`. See this crate's NOTICE.
+
 //! Reading a region's surface: its height under a point (every height where
 //! the region folds over itself), the points round its edge, and a face's
 //! normal.

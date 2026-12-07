@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/shaftVerticality.ts`. See this crate's NOTICE.
+
 //! How far a shaft leans off plumb. Sticks and twigs hold their shafts to
 //! limits of their own (a thick column and a thin strut tolerate different
 //! cants); this is the measurement those limits read.

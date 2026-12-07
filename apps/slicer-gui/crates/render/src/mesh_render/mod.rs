@@ -258,17 +258,42 @@ impl Pipelines {
     /// Builds every pipeline of the viewport against `device`.
     fn create(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Self, RendererInitError> {
         let at = |stage: RendererStage| move |source| RendererInitError { stage, source };
-        let mesh = MeshPipeline::create(device, queue).map_err(at(RendererStage::Mesh))?;
-        let outline = OutlinePipeline::create(device).map_err(at(RendererStage::Outline))?;
-        let gizmo_buffers =
-            GizmoBuffers::create(device, queue).map_err(at(RendererStage::GizmoBuffers))?;
-        let gizmo =
-            GizmoPipeline::create(device, &gizmo_buffers).map_err(at(RendererStage::Gizmo))?;
-        let plate = PlatePipeline::create(device, &mesh).map_err(at(RendererStage::Plate))?;
-        let cap = CapPipeline::create(device, &mesh).map_err(at(RendererStage::Cap))?;
-        let label = LabelPipeline::create(device, &mesh).map_err(at(RendererStage::Label))?;
-        let surface_paint =
-            SurfacePaintPipeline::create(device, &mesh).map_err(at(RendererStage::SurfacePaint))?;
+        // Their shaders compile on several threads at once: with FXC on DX12
+        // each stage takes tens of milliseconds (#359). All but the paint
+        // pipeline need nothing from the mesh pipeline but the uniforms
+        // buffer, made first, so they build beside it.
+        let uniform_buffer = MeshPipeline::uniform_buffer(device);
+        let (mesh, outline, gizmo, plate, cap, label) = std::thread::scope(|scope| {
+            let uniforms = &uniform_buffer;
+            let outline = beside(scope, || OutlinePipeline::create(device));
+            let gizmo = beside(scope, || {
+                let buffers =
+                    GizmoBuffers::create(device, queue).map_err(at(RendererStage::GizmoBuffers))?;
+                let pipeline =
+                    GizmoPipeline::create(device, &buffers).map_err(at(RendererStage::Gizmo))?;
+                Ok::<_, RendererInitError>((buffers, pipeline))
+            });
+            let plate = beside(scope, move || PlatePipeline::create(device, uniforms));
+            let cap = beside(scope, move || CapPipeline::create(device, uniforms));
+            let label = beside(scope, move || LabelPipeline::create(device, uniforms));
+            let mesh = MeshPipeline::create_with(device, queue, uniforms.clone());
+            (
+                mesh,
+                outline.finish(),
+                gizmo.finish(),
+                plate.finish(),
+                cap.finish(),
+                label.finish(),
+            )
+        });
+        let mesh = mesh.map_err(at(RendererStage::Mesh))?;
+        let outline = outline.map_err(at(RendererStage::Outline))?;
+        let (gizmo_buffers, gizmo) = gizmo?;
+        let plate = plate.map_err(at(RendererStage::Plate))?;
+        let cap = cap.map_err(at(RendererStage::Cap))?;
+        let label = label.map_err(at(RendererStage::Label))?;
+        let surface_paint = SurfacePaintPipeline::create(device, &mesh);
+        let surface_paint = surface_paint.map_err(at(RendererStage::SurfacePaint))?;
         Ok(Self {
             mesh,
             outline,
@@ -283,6 +308,40 @@ impl Pipelines {
             surface_paint,
             plate_buffers: None,
         })
+    }
+}
+
+/// Work started on its own thread by [`beside`], or already done here when
+/// no thread could start.
+enum Beside<'scope, T> {
+    Running(std::thread::ScopedJoinHandle<'scope, T>),
+    Done(T),
+}
+
+impl<T> Beside<'_, T> {
+    /// What the work made, waiting for it if it is still running.
+    fn finish(self) -> T {
+        match self {
+            Self::Running(handle) => handle
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Self::Done(value) => value,
+        }
+    }
+}
+
+/// Starts `work` on its own thread in `scope`, or does it here when no thread
+/// can start.
+fn beside<'scope, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    work: impl FnOnce() -> T + Send + Clone + 'scope,
+) -> Beside<'scope, T> {
+    match std::thread::Builder::new()
+        .name("viewport-pipelines".into())
+        .spawn_scoped(scope, work.clone())
+    {
+        Ok(handle) => Beside::Running(handle),
+        Err(_) => Beside::Done(work()),
     }
 }
 
@@ -391,6 +450,8 @@ pub struct Renderer {
     hints: overlay::OverlaySlot,
     /// The scene's plates (#545): every plate piece is drawn once for each.
     plates: crate::plates::Plates,
+    /// The dead zones of the printer's screen (#783), mm from a plate's middle.
+    dead_zones: Vec<[f32; 4]>,
     /// Out of focus dims even with nothing in focus ([`Self::set_dim_all`]).
     dim_all: bool,
     /// The active plate's tools (#545): shown or not, and the one under the
@@ -411,6 +472,8 @@ pub struct Renderer {
     /// The islands' paint where something stands in front of it (#542):
     /// seen through the models, never laid over what shows.
     island_hidden: overlay::OverlaySlot,
+    /// Marks on the plate's floor (#783), hidden by what stands in front.
+    floor_marks: overlay::OverlaySlot,
     /// The marks last handed to [`Self::set_hint_marks`], split between
     /// `hints` and `island_marks`.
     hint_source: Option<Overlay>,
@@ -530,6 +593,7 @@ impl Renderer {
             overlay: overlay::OverlaySlot::default(),
             hints: overlay::OverlaySlot::default(),
             plates: crate::plates::Plates::one(),
+            dead_zones: Vec::new(),
             dim_all: false,
             plate_tools: None,
             plate_names: (Vec::new(), None),
@@ -537,6 +601,7 @@ impl Renderer {
             cap_plate: 0,
             island_marks: overlay::OverlaySlot::default(),
             island_hidden: overlay::OverlaySlot::default(),
+            floor_marks: overlay::OverlaySlot::default(),
             hint_source: None,
             stress_bands: None,
             stress_marks: overlay::OverlaySlot::default(),
@@ -1129,6 +1194,16 @@ impl Renderer {
         self.plates = plates;
     }
 
+    /// The dead zones of the printer's screen (#783), each its front left
+    /// and back right corners, mm from its plate's middle: what stands over
+    /// one is painted like what is off the plate. Past
+    /// [`frame::MAX_DEAD_ZONES`] they are not painted.
+    pub fn set_dead_zones(&mut self, zones: &[[f32; 4]]) {
+        if self.dead_zones.as_slice() != zones {
+            self.dead_zones = zones.to_vec();
+        }
+    }
+
     /// Whether what is not in focus dims even when nothing is (#545): with
     /// several plates and nothing selected, every object off the active
     /// plate dims, and with the active plate empty, every object.
@@ -1580,6 +1655,19 @@ impl Renderer {
                 (Some(bands), true) => bands.packed(),
                 _ => [[0.0; 4]; STRESS_BANDS / 4],
             },
+            dead_zone_count: [
+                self.dead_zones.len().min(frame::MAX_DEAD_ZONES) as f32,
+                0.0,
+                0.0,
+                0.0,
+            ],
+            dead_zones: {
+                let mut zones = [[0.0; 4]; frame::MAX_DEAD_ZONES];
+                for (slot, zone) in zones.iter_mut().zip(&self.dead_zones) {
+                    *slot = *zone;
+                }
+                zones
+            },
         };
         self.core.queue.write_buffer(
             &self.pipelines.mesh.uniform_buffer,
@@ -1712,6 +1800,11 @@ impl Renderer {
                 }
             }
             if contents == FrameContents::Workspace {
+                self.floor_marks.record(
+                    &mut pass,
+                    &self.pipelines.mesh.hint_pipeline,
+                    &self.pipelines.mesh.uniforms_bind_group,
+                );
                 self.hints.record(
                     &mut pass,
                     &self.pipelines.mesh.hint_pipeline,

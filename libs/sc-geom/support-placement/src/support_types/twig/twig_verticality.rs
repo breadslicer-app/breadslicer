@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Twig/twigVerticality.ts`. See this crate's NOTICE.
+
 //! The lean a twig may have and still be kept. It is looser than a stick's,
 //! from measured builds: twigs across thin gaps and off floors lean 17° or
 //! less, props from a pointed tip to a nearby wall 23° to 43°, and the ones

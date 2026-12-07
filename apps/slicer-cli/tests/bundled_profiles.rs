@@ -414,73 +414,8 @@ fn every_known_format_a_printer_declares_names_a_printer_file() {
     }
 }
 
-/// The bundled printers that cannot export yet: every format they declare
-/// still waits for its writer (#778). Each format that lands takes its
-/// printers off.
-const PRINTERS_WITHOUT_A_WRITER: [&str; 59] = [
-    "anet-n4",
-    "anet-n7",
-    "anycubic-photon",
-    "concepts3d-athena-12k",
-    "concepts3d-athena-8k",
-    "elegoo-jupiter-2",
-    "emake3d-galaxy-1",
-    "flashforge-explorer-max",
-    "flashforge-focus-13-3",
-    "flashforge-focus-8-9",
-    "flashforge-foto-13-3",
-    "flashforge-foto-6-0",
-    "flashforge-foto-8-9",
-    "flashforge-foto-8-9s",
-    "flashforge-hunter",
-    "generic-machine",
-    "kelant-s400",
-    "longer-orange-10",
-    "longer-orange-120",
-    "longer-orange-30",
-    "longer-orange-4k",
-    "nova3d-bene4",
-    "nova3d-bene4-mono",
-    "nova3d-bene5",
-    "nova3d-bene6",
-    "nova3d-elfin",
-    "nova3d-elfin2",
-    "nova3d-elfin2-mono-se",
-    "nova3d-elfin3-mini",
-    "nova3d-whale",
-    "nova3d-whale2",
-    "peopoly-phenom-forge",
-    "peopoly-phenom-xxl-v2",
-    "phrozen-shuffle",
-    "phrozen-shuffle-4k",
-    "phrozen-shuffle-lite",
-    "phrozen-shuffle-xl",
-    "phrozen-shuffle-xl-lite",
-    "phrozen-sonic",
-    "phrozen-sonic-mega-8k-s",
-    "phrozen-sonic-mega-8k-v2",
-    "phrozen-sonic-mighty-revo-16k",
-    "phrozen-sonic-mighty-revo-16k-max",
-    "phrozen-sonic-mini",
-    "phrozen-sonic-xl-4k-2022",
-    "phrozen-transform",
-    "uniformation-gkone",
-    "uniformation-gktwo",
-    "uniz-ibee",
-    "uniz-ibee-klipper",
-    "voxelab-ceres-8-9",
-    "voxelab-polaris-5-5",
-    "voxelab-proxima-6",
-    "voxelab-proxima-6-svgx",
-    "wanhao-cgr-mini-mono",
-    "wanhao-cgr-mono",
-    "wanhao-d7",
-    "wanhao-d8",
-    "zortrax-inkspire",
-];
-
 #[test]
-fn every_bundled_printer_exports_save_the_ones_still_waiting_for_a_writer() {
+fn every_bundled_printer_exports() {
     bread_sla_formats_uvtools::install();
     let mut unwritable: Vec<String> = bundled_printers()
         .iter()
@@ -494,12 +429,12 @@ fn every_bundled_printer_exports_save_the_ones_still_waiting_for_a_writer() {
         .map(|printer| printer.identity.id.as_str().to_owned())
         .collect();
     unwritable.sort();
-    assert_eq!(unwritable, PRINTERS_WITHOUT_A_WRITER);
+    assert!(unwritable.is_empty(), "no writer for {unwritable:?}");
 }
 
 /// The printers no photo can be shipped for: the image sources the
 /// library vendors (see `images/README.md`) have none of them, so their
-/// profiles name no image, as the generic machine does.
+/// profiles name no image.
 const PRINTERS_WITHOUT_A_SHIPPABLE_PHOTO: [&str; 3] = [
     "creality-halot-one",
     "creality-halot-one-plus",
@@ -564,11 +499,6 @@ fn every_shipped_photo_is_named_by_its_printer() {
 fn every_bundled_printer_id_is_the_machine_it_names() {
     for printer in bundled_printers() {
         let id = printer.identity.id.as_str();
-        // The generic machine is our own stand-in rather than a
-        // catalogued model, and its id is reserved in code.
-        if id == "generic-machine" {
-            continue;
-        }
         assert_eq!(
             id,
             slug_of(

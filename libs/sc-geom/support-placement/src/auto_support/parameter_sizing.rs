@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/parameterSizing.ts`. See this crate's NOTICE.
+
 //! The sizes supports are drawn with: the table of size bands a run reads
 //! (the three base sizes and every zone size of its rules), the size a
 //! candidate takes, and the model-wide terms the run report shows.

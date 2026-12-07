@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Leaf/leafBuilder.ts`. See this crate's NOTICE.
+
 //! A leaf: a bare contact cone that hangs off a knot of another support, with
 //! no shaft of its own. The cone runs from the model contact to the knot.
 

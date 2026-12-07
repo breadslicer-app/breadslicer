@@ -385,9 +385,22 @@ impl Bodies {
     /// vertices no face uses are left out. Each keeps the mesh's name and
     /// header, and the facet normals the source file declared for its faces.
     pub fn meshes(&self, mesh: &IndexedMesh) -> Vec<IndexedMesh> {
-        let count = self.bodies.len();
+        let each: Vec<usize> = (0..self.bodies.len()).collect();
+        self.grouped_meshes(mesh, &each, self.bodies.len())
+    }
+
+    /// One mesh per group of bodies, as [`Bodies::meshes`] cuts them:
+    /// `group_of_body[b]` is the group body `b` goes to, below `count`. A
+    /// group no body goes to comes out empty.
+    pub fn grouped_meshes(
+        &self,
+        mesh: &IndexedMesh,
+        group_of_body: &[usize],
+        count: usize,
+    ) -> Vec<IndexedMesh> {
         let labels = self.shells.labels();
-        let body_of_face = |f: usize| self.body_of_shell[labels[f] as usize];
+        let body_of_face =
+            |f: usize| group_of_body[self.body_of_shell[labels[f] as usize] as usize] as u32;
         let mut body_of_vertex = vec![u32::MAX; mesh.vertices.len()];
         for (f, face) in mesh.faces.iter().enumerate() {
             let body = body_of_face(f);
@@ -416,18 +429,15 @@ impl Bodies {
                 list.push(mesh.vertices[v]);
             }
         }
-        let mut faces: Vec<Vec<IndexedTriangle>> = self
-            .bodies
-            .iter()
-            .map(|b| Vec::with_capacity(b.faces))
-            .collect();
+        let mut face_count = vec![0usize; count];
+        for (b, body) in self.bodies.iter().enumerate() {
+            face_count[group_of_body[b]] += body.faces;
+        }
+        let mut faces: Vec<Vec<IndexedTriangle>> =
+            face_count.iter().map(|&c| Vec::with_capacity(c)).collect();
         let declared = mesh.declared_facet_normals();
-        let mut normals: Option<Vec<Vec<[u32; 3]>>> = declared.map(|_| {
-            self.bodies
-                .iter()
-                .map(|b| Vec::with_capacity(b.faces))
-                .collect()
-        });
+        let mut normals: Option<Vec<Vec<[u32; 3]>>> =
+            declared.map(|_| face_count.iter().map(|&c| Vec::with_capacity(c)).collect());
         for (f, face) in mesh.faces.iter().enumerate() {
             let body = body_of_face(f) as usize;
             // An index past the vertices stays past them: the body is as

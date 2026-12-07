@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/types.ts`. See this crate's NOTICE.
+
 //! The candidate contacts the auto-support passes hand one another.
 
 use std::collections::HashSet;

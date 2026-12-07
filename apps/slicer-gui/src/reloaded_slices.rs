@@ -209,6 +209,7 @@ mod reloaded_slices_tests {
             hidden: Vec::new(),
             locked: Vec::new(),
             metadata: Vec::new(),
+            others: Default::default(),
         }
     }
 

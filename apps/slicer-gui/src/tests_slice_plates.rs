@@ -36,6 +36,8 @@ struct Window {
     timeline: Rc<crate::layer_timeline::LayerTimeline>,
     /// The cube on the first plate and the one on the second.
     cubes: [NodeId; 2],
+    /// The preferences the window reads (anti-aliasing, #809).
+    bus: Rc<PreferencesBus>,
 }
 
 /// A cube `size` mm on a side standing on the plate at `x`, `y`.
@@ -99,7 +101,7 @@ fn two_plates() -> Window {
         crate::layer_timeline::LayerTimeline::install(&window, ctrl.clone(), review.clone());
     let slice = SliceRun::install(
         &window,
-        bus,
+        bus.clone(),
         document.clone(),
         dialogs,
         review,
@@ -115,6 +117,7 @@ fn two_plates() -> Window {
         cost,
         timeline,
         cubes: [first, other],
+        bus,
     }
 }
 
@@ -303,6 +306,39 @@ fn back_on_a_plate_its_slice_comes_back() {
     });
 }
 
+/// Slice pressed on a current slice says so, and names the anti-aliasing in
+/// force (#809): a level changed since the slice keeps it current, and the
+/// export draws with the new one.
+#[test]
+fn an_up_to_date_slice_names_the_anti_aliasing_in_force() {
+    on_fresh_slint_thread(|| {
+        let w = two_plates();
+        w.document.set_active_plate(0);
+        w.bus.update(|snap| {
+            snap.aa_level = AaLevel::Off;
+            crate::preferences_bus::PreferencesChange::AaLevel
+        });
+        w.press_slice();
+        w.window.invoke_slice_requested();
+        assert!(!w.window.get_slicing_in_progress(), "up to date");
+        assert!(w.window.get_slice_up_to_date());
+        assert_eq!(
+            w.window.get_slice_up_to_date_text(),
+            "Slice is up to date. Anti-aliasing is off."
+        );
+        w.bus.update(|snap| {
+            snap.aa_level = AaLevel::X4;
+            crate::preferences_bus::PreferencesChange::AaLevel
+        });
+        w.window.invoke_slice_requested();
+        assert!(!w.window.get_slicing_in_progress(), "still up to date");
+        assert_eq!(
+            w.window.get_slice_up_to_date_text(),
+            "Slice is up to date. Anti-aliasing x4 is applied when you export."
+        );
+    });
+}
+
 /// A plate whose model sticks out of it is not sliced (tester,
 /// 2026-11-18): the card names it and offers Arrange all; back on the
 /// plate, it slices.
@@ -339,6 +375,84 @@ fn a_model_past_the_plate_is_not_sliced() {
         nudge(58.0);
         w.press_slice();
         assert_eq!(told(), 1, "back on the plate, it slices");
+    });
+}
+
+/// A plate whose model stands on a dead zone of the screen is not sliced
+/// (#783): the card names it and offers Arrange all; with the zone off its
+/// feet, it slices.
+#[test]
+fn a_model_on_a_dead_zone_is_not_sliced() {
+    use crate::dead_zones::DeadZone;
+    on_fresh_slint_thread(|| {
+        let w = two_plates();
+        w.document.set_active_plate(0);
+        let heading = "Models on a dead zone";
+        let told = || {
+            w.ctrl
+                .dialogs()
+                .error_headings_for_test()
+                .iter()
+                .filter(|h| h.as_str() == heading)
+                .count()
+        };
+        // The 10 mm cube stands 50 mm left of the first plate's centre: a
+        // cell under its corner.
+        w.ctrl
+            .set_dead_zones(vec![DeadZone::between([-46.0, 3.0], [-41.0, 8.0])], 2);
+        w.window.set_workspace_section(WorkspaceSection::Slice);
+        w.ctrl.set_section(WorkspaceSection::Slice);
+        w.window.invoke_slice_requested();
+        assert!(!w.window.get_slicing_in_progress(), "nothing sliced");
+        assert_eq!(told(), 1);
+        // Its Arrange all takes the window to Prepare, where Arrange works
+        // (Damian: from Slice it only closed the card), and asks for it.
+        let asked = Rc::new(Cell::new(None));
+        w.window.on_arrange_requested({
+            let asked = asked.clone();
+            move |selection| asked.set(Some(selection))
+        });
+        let ctrl = w.ctrl.clone();
+        w.window
+            .on_section_change_requested(move |section| ctrl.set_section(section));
+        w.ctrl
+            .dialogs()
+            .answer(crate::MessageAnswer::Confirm, false);
+        assert_eq!(asked.get(), Some(false), "Arrange all is asked for");
+        assert_eq!(
+            w.window.get_workspace_section(),
+            WorkspaceSection::Transform
+        );
+        assert!(w.ctrl.allows_layout_tools(), "Arrange may run there");
+        let after_answer = told();
+        // A zone beside it, not under it.
+        w.ctrl
+            .set_dead_zones(vec![DeadZone::between([-40.0, 3.0], [-35.0, 8.0])], 2);
+        w.press_slice();
+        assert_eq!(told(), after_answer, "off the zone, it slices");
+    });
+}
+
+/// The dead zones' tool always has a way out (#783, Damian: armed from the
+/// card, nothing put it away): its Done button and closing the tools.
+#[test]
+fn the_dead_zones_tool_is_put_away_by_done_and_by_closing_the_tools() {
+    on_fresh_slint_thread(|| {
+        let w = two_plates();
+        let ctrl = w.ctrl.clone();
+        // As the window wires it.
+        w.window
+            .on_dead_zone_tool_toggled(move |on| ctrl.set_dead_zone_tool(on));
+        w.ctrl.set_dead_zone_tool(true);
+        assert!(w.window.get_dead_zone_tool());
+        // Done.
+        w.window.invoke_dead_zone_tool_toggled(false);
+        assert!(!w.window.get_dead_zone_tool());
+        assert!(w.window.get_status_notice().is_empty());
+        // Closing the tools (a new scene, the models gone).
+        w.ctrl.set_dead_zone_tool(true);
+        w.window.invoke_close_tools();
+        assert!(!w.window.get_dead_zone_tool());
     });
 }
 

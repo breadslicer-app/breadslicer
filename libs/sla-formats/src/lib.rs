@@ -35,6 +35,7 @@ pub mod raster_setup;
 pub(crate) mod row_order;
 pub mod threemf;
 pub mod write;
+pub mod z_aa;
 
 #[cfg(test)]
 mod tests_layer_values;

@@ -79,6 +79,22 @@ use crate::support_persist;
 /// Cadence of the UI-side progress poll while a slice is in flight.
 const PROGRESS_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+/// What the "already up to date" hint says: the slice is current, and the
+/// anti-aliasing an export draws with (#809).
+fn up_to_date_text(aa: AaLevel) -> String {
+    match aa {
+        AaLevel::Off => {
+            ctr!("SlicePanel", "Slice is up to date. Anti-aliasing is off.").to_string()
+        }
+        level => ctr!(
+            "SlicePanel",
+            "Slice is up to date. Anti-aliasing x{} is applied when you export.",
+            level.factor()
+        )
+        .to_string(),
+    }
+}
+
 /// How long the "already up to date" hint stays up after an unchanged Slice
 /// press before it fades back out.
 const UP_TO_DATE_HINT_DURATION: Duration = Duration::from_secs(10);
@@ -574,14 +590,15 @@ impl SliceRun {
         // What sticks out of the plate would not print whole: no slice of it
         // to export, and Arrange all puts it back (#628).
         if matches!(trigger, SliceTrigger::Button | SliceTrigger::EveryPlate)
-            && self.tell_parts_past_plate(current.plate)
+            && (self.tell_parts_past_plate(current.plate)
+                || self.tell_parts_on_dead_zones(current.plate))
         {
             return false;
         }
         // The plate's own slice, kept aside, while still current (#547).
         if self.bring_back_plate_slice() {
             if trigger != SliceTrigger::Forces {
-                self.show_up_to_date_hint();
+                self.show_up_to_date_hint(current.aa_level);
             }
             return false;
         }
@@ -612,7 +629,7 @@ impl SliceRun {
             ReSliceDecision::Unchanged => {
                 // The held slice already matches the inputs; nothing to
                 // recompute. Surface the transient "up to date" hint.
-                self.show_up_to_date_hint();
+                self.show_up_to_date_hint(current.aa_level);
                 false
             }
             ReSliceDecision::Changed if trigger.asked_for() => self.launch(current, trigger),
@@ -678,11 +695,61 @@ impl SliceRun {
                 details: details.as_str().into(),
             },
             || ctr!("SliceDialog", "Arrange all"),
-            move || {
-                if let Some(ui) = ui.upgrade() {
-                    ui.invoke_arrange_requested(false);
-                }
+            move || arrange_all_from_slice(&ui),
+        );
+        true
+    }
+
+    /// Whether something on plate `plate` stands over a dead zone of the
+    /// printer's screen (#783), and when it does, the card that names it
+    /// and offers Arrange all, which keeps away from the zones.
+    fn tell_parts_on_dead_zones(&self, plate: u32) -> bool {
+        let zones = self.ctrl.dead_zones();
+        if zones.is_empty() {
+            return false;
+        }
+        let volume = self.ctrl.build_volume();
+        let plates = self.document.plates();
+        let sessions = self.document.support_sessions();
+        let hidden = self.document.hidden_leaves();
+        let on = self
+            .document
+            .with_scene(|spatial| {
+                let on = crate::dead_zones::standing_on(
+                    spatial,
+                    &volume,
+                    plates,
+                    &|leaf| support_persist::model_of(&sessions, leaf),
+                    plate,
+                    &zones,
+                );
+                let names = object_names_by_leaf(spatial.graph());
+                on.iter()
+                    .filter(|id| !hidden.contains(id))
+                    .map(|id| names.get(id).cloned().unwrap_or_default())
+                    .collect::<Vec<String>>()
+            })
+            .unwrap_or_default();
+        if on.is_empty() {
+            return false;
+        }
+        crate::breadcrumbs::note(&format!("slice: {} on a dead zone, refused", on.len()));
+        let count = on.len();
+        let details = on.join("\n");
+        let ui = self.ui.clone();
+        self.dialogs.show_error_with_action(
+            move || ErrorTexts {
+                heading: ctr!("SliceDialog", "Models on a dead zone"),
+                context: None,
+                message: ctr!(
+                    "SliceDialog",
+                    "{} model(s), their supports or rafts stand on a dead zone of the screen, where nothing cures. Press Arrange all to move them off, then slice.",
+                    count
+                ),
+                details: details.as_str().into(),
             },
+            || ctr!("SliceDialog", "Arrange all"),
+            move || arrange_all_from_slice(&ui),
         );
         true
     }
@@ -975,10 +1042,15 @@ impl SliceRun {
     /// Raises the "already up to date" hint and schedules its dismissal.
     /// Restarting the single-shot timer keeps the hint up for the full delay
     /// when the user presses Slice again while it is still showing.
-    fn show_up_to_date_hint(&self) {
+    ///
+    /// The hint names the anti-aliasing in force (#809): a level changed
+    /// since the slice leaves it current, because only the exported file
+    /// draws with it.
+    fn show_up_to_date_hint(&self, aa: AaLevel) {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        ui.set_slice_up_to_date_text(up_to_date_text(aa).into());
         ui.set_slice_up_to_date(true);
         let ui_weak = self.ui.clone();
         self.tooltip_timer.start(
@@ -1573,6 +1645,16 @@ fn capture(
         layers,
         repaired: Vec::new(),
     })
+}
+
+/// Arrange all from a card of Slice (#628, #783): Arrange works in Prepare
+/// alone, so the window goes there first, as a click on its tab would.
+fn arrange_all_from_slice(ui: &slint::Weak<MainWindow>) {
+    if let Some(ui) = ui.upgrade() {
+        ui.set_workspace_section(crate::WorkspaceSection::Transform);
+        ui.invoke_section_change_requested(crate::WorkspaceSection::Transform);
+        ui.invoke_arrange_requested(false);
+    }
 }
 
 #[cfg(test)]

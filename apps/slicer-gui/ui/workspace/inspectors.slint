@@ -3735,11 +3735,17 @@ export component SliceInspector inherits VerticalLayout {
     // Adaptive layer heights (#60): on or off, the thinnest and the thickest
     // layer in millimetres, and what the format picked does with them.
     in-out property <bool> adaptive-on;
+    // The anti-aliasing of the slice (#799): the one Preferences sets.
+    in-out property <int> aa-index;
+    // Z anti-aliasing on the surfaces that face up (#814).
+    in-out property <bool> z-aa-on;
     in property <float> adaptive-min;
     in property <float> adaptive-max;
     in property <string> adaptive-note;
     in property <bool> slicing;
     in property <bool> up-to-date;
+    // What the up-to-date note says, with the anti-aliasing in force (#809).
+    in property <string> up-to-date-text;
     in property <int> layer-count;
     in property <float> selected-layer;
     in property <image> layer-image;
@@ -3777,6 +3783,8 @@ export component SliceInspector inherits VerticalLayout {
     callback resin-picked(int);
     callback first-layer-height-edited(string);
     callback adaptive-layers-changed(bool, float, float);
+    callback aa-picked(int);
+    callback z-aa-toggled(bool);
     callback slice-requested();
 
     // The LineEdit's text binding breaks the first time the user types, so
@@ -3845,6 +3853,29 @@ export component SliceInspector inherits VerticalLayout {
                 edited(t) => {
                     root.first-layer-height-edited(t);
                 }
+            }
+        }
+        Field {
+            label: @tr("SlicePanel" => "Anti-aliasing");
+            Segmented {
+                options: [
+                    @tr("SlicingPreferences" => "Off"),
+                    @tr("SlicingPreferences" => "2x"),
+                    @tr("SlicingPreferences" => "4x"),
+                    @tr("SlicingPreferences" => "8x"),
+                ];
+                current: root.aa-index;
+                picked(i) => {
+                    root.aa-index = i;
+                    root.aa-picked(i);
+                }
+            }
+        }
+        CheckBox {
+            text: @tr("SlicePanel" => "Smooth the surfaces facing up (Z anti-aliasing)");
+            checked <=> root.z-aa-on;
+            toggled => {
+                root.z-aa-toggled(self.checked);
             }
         }
         CheckBox {
@@ -3928,7 +3959,7 @@ export component SliceInspector inherits VerticalLayout {
             text: root.hidden-note;
         }
         if root.up-to-date: Note {
-            text: @tr("SlicePanel" => "Slice is up to date.");
+            text: root.up-to-date-text != "" ? root.up-to-date-text : @tr("SlicePanel" => "Slice is up to date.");
         }
         if root.every-plate-note != "": Note {
             text: root.every-plate-note;

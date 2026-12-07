@@ -139,6 +139,7 @@ pub(crate) fn project_with_in_sync_slices() -> (Vec<u8>, String) {
         hidden: Vec::new(),
         locked: Vec::new(),
         metadata: Vec::new(),
+        others: Default::default(),
     };
 
     let mut bytes = Vec::new();

@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! Shafts as smooth tubes: each run of connected segments one continuous
 //! tube, bending through each joint on a ring mitred into the plane that
 //! bisects the bend, so no step or seam shows. A joint gets a *bicone*: the

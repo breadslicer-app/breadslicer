@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! The bridge, twig and kickstand builders on known cases: how far a hand
 //! bridge may cant, a twig's lean and size, a kickstand column's shape.
 

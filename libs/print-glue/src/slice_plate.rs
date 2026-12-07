@@ -22,10 +22,14 @@ use sc_scene::node::NodeId;
 use sc_sl1cer::adaptive::AdaptiveLayers;
 use sc_sl1cer::contour::{ContourStack, LayerAlignmentError, merge_stacks};
 use sc_sl1cer::error::SliceSceneError;
-use sc_sl1cer::profile::{LayerSchedule, PackingMode, SliceProfile};
-use sc_sl1cer::{CancelToken, LeafSlices, SliceOutcome, SliceProgress, slice_scene_with_progress};
+use sc_sl1cer::profile::{LayerSchedule, PackingMode, SliceProfile, VariableSchedule};
+use sc_sl1cer::{
+    CancelToken, LeafSlices, SliceOutcome, SliceProgress, slice_scene_leaves,
+    slice_scene_with_progress,
+};
 use sc_sla_formats::RasterSetup;
 use sc_sla_formats::layer_images::{LitMeasure, lit_measures};
+use sc_sla_formats::z_aa::ZLayers;
 
 use crate::prepare::{UnsliceableSelection, adaptive_profile, slice_profile_for_selection};
 use crate::scale_compensation::{
@@ -321,7 +325,8 @@ impl PlateContours {
         let raster = raster
             .clone()
             .with_panel_rotation(PanelRotation::None)
-            .with_aa(AaLevel::Off);
+            .with_aa(AaLevel::Off)
+            .with_z_layers(None);
         let mut lit = self.lit.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = lit.as_ref().filter(|known| known.raster == raster) {
             return read(known);
@@ -440,6 +445,82 @@ where
             support_box_mm,
         })),
     }
+}
+
+/// How many times Z anti-aliasing cuts the models inside each layer (#814).
+pub const Z_SUB_LAYERS: usize = 4;
+
+/// Why the models could not be cut for Z anti-aliasing (#814).
+pub type ZLayersError = Box<dyn std::error::Error + Send + Sync>;
+
+/// The models of `scene` cut [`Z_SUB_LAYERS`] times inside each layer a
+/// [`slice_plate`] of it with the same selection cuts, and its `supports`
+/// leaves cut on those layers, for Z anti-aliasing (#814). Each model and
+/// support is scaled as that slice scales it (`owners`), so they stand where
+/// its layers have them. `None` without models, or once `cancel` trips.
+#[allow(clippy::too_many_arguments)]
+pub fn z_layers(
+    scene: &Scene,
+    printer: &PrinterProfile,
+    material: &EffectiveMaterial,
+    params: &SlicingParams,
+    owners: &SupportOwners,
+    supports: &[NodeId],
+    cancel: &CancelToken,
+) -> Result<Option<ZLayers>, ZLayersError> {
+    let sub = Z_SUB_LAYERS;
+    let scale = resolve_scale_compensation(printer, material);
+    let compensated = compensated_scene(scene, scale, owners).map(|(scene, _)| scene);
+    let scene = compensated.as_ref().unwrap_or(scene);
+    let profile = profile_for(scene, printer, material, params)?;
+    let schedule = profile.layer_schedule();
+    let layers = schedule.total_layers() as usize;
+    // The slab of each layer, cut `sub` times from its bottom up: each cut
+    // at the middle of a sub-slab.
+    let mut tops = Vec::with_capacity(layers * sub);
+    let mut below = 0.0;
+    for top in schedule.iter_slab_tops() {
+        for k in 1..=sub {
+            let at = below + (top - below) * k as f64 / sub as f64;
+            tops.push(PositiveFiniteMm::new(at)?);
+        }
+        below = top;
+    }
+    let nominal = PositiveFiniteMm::new(schedule.nominal_layer_height().value() / sub as f64)?;
+    let fine = SliceProfile::new(
+        *profile.build_volume(),
+        *profile.pixel_resolution(),
+        LayerSchedule::Variable(VariableSchedule::new(tops, nominal)?),
+        profile.mirror(),
+        profile.aa_level(),
+        profile.packing_mode(),
+    );
+    let is_support = |leaf: NodeId| supports.contains(&leaf);
+    let SliceOutcome::Completed(models) =
+        slice_scene_leaves(scene, &fine, cancel, &|leaf| !is_support(leaf))?
+    else {
+        return Ok(None);
+    };
+    if models.is_empty() {
+        return Ok(None);
+    }
+    let unaligned = |err: LayerAlignmentError| format!("the cuts do not line up: {err:?}");
+    let models = merge_stacks(models.into_iter().map(LeafSlices::into_stack).collect())
+        .map_err(unaligned)?;
+    let supports = if supports.is_empty() {
+        None
+    } else {
+        let SliceOutcome::Completed(cut) =
+            slice_scene_leaves(scene, &profile, cancel, &is_support)?
+        else {
+            return Ok(None);
+        };
+        (!cut.is_empty())
+            .then(|| merge_stacks(cut.into_iter().map(LeafSlices::into_stack).collect()))
+            .transpose()
+            .map_err(unaligned)?
+    };
+    Ok(Some(ZLayers::new(sub, layers, models, supports)?))
 }
 
 /// Resolve the layer schedule that slicing `scene` with this selection would

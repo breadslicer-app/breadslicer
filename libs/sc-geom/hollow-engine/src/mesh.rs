@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-mesh-core/src/mesh.rs`. See this crate's NOTICE.
+
 //! Points, boxes and indexed triangle meshes in millimetres, in `f32`, the
 //! precision the hollow works in. Arithmetic goes through operators or the
 //! named methods (`a.sub(b)`, `v.scale(s)`), which do the same.

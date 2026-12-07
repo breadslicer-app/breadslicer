@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/volumeAnalysis/Islands/useIslands.ts`. See this crate's NOTICE.
+
 //! A model's islands from its scans: the layer islands big enough, the low
 //! points of its surface, the two met where they are one place, and the
 //! overhang regions; none that stands on the plate.
