@@ -25,6 +25,7 @@ rayon = "1.12"
 
 [dev-dependencies]
 serde_json = "1.0.150"
+bread-geometry.workspace = true
 
 # Every file in `tests/` is a module of this one test binary, so the crate is
 # linked once for its integration tests instead of once per file.
