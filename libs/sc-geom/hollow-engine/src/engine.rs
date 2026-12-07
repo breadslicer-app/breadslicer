@@ -74,8 +74,6 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rayon::prelude::*;
 
-use crate::bvh::Bvh;
-use crate::bvh::point_inside_mesh_parity;
 use crate::cavity::{CavitySpec, ExactCavity, exact_cavity};
 use crate::control::{Cancelled, Control, Stage};
 use crate::drain::{
@@ -86,7 +84,8 @@ use crate::grid::GridSpec;
 use crate::infill::InfillMode;
 use crate::mesh::{IndexedMesh, Vec3};
 use crate::solid::LassoRegion;
-use crate::topology::{EdgeManifoldDefects, edge_manifold_defects, is_edge_manifold};
+use crate::surface::Surface;
+use crate::topology::{EdgeDefects, edge_defects, is_edge_manifold};
 use crate::volume::Volume;
 use crate::wall::WallDistances;
 
@@ -398,7 +397,7 @@ pub enum HollowError {
     },
     /// The hollow mesh would not be closed (typically an open or
     /// self-intersecting source).
-    NotClosed(EdgeManifoldDefects),
+    NotClosed(EdgeDefects),
     /// Drain `index` could not be cut.
     Drain {
         index: usize,
@@ -467,14 +466,14 @@ impl Clone for Session {
 
 /// A cavity as the session keeps it, with what drains are measured
 /// against, built on the first drain measured (a hover, an apply) and kept
-/// with it: every drain on this cavity reads the same wall and BVH.
+/// with it: every drain on this cavity reads the same wall and surface tree.
 #[derive(Debug)]
 struct BuiltCavity {
     exact: ExactCavity,
     /// The wall and the infill beams as one mesh; only with infill.
     merged: OnceLock<IndexedMesh>,
-    /// The wall's BVH.
-    bvh: OnceLock<Bvh>,
+    /// The wall's surface tree.
+    tree: OnceLock<Surface>,
     /// The infill with the channels of the drains asked last cleared
     /// through it (#339), and those drains: a preview with drains, which
     /// the apply that follows it reuses.
@@ -486,7 +485,7 @@ impl BuiltCavity {
         Self {
             exact,
             merged: OnceLock::new(),
-            bvh: OnceLock::new(),
+            tree: OnceLock::new(),
             drained: Mutex::new(None),
         }
     }
@@ -499,13 +498,13 @@ impl BuiltCavity {
         }
     }
 
-    /// The cavity wall and its BVH, which drains are measured against: a
+    /// The cavity wall and its surface tree, which drains are measured against: a
     /// drain opens where its axis meets the wall. The beams are left out:
     /// they run into the wall, and an axis that meets one there has not
     /// reached the cavity yet (#321).
-    fn drain_target(&self) -> (&IndexedMesh, &Bvh) {
+    fn drain_target(&self) -> (&IndexedMesh, &Surface) {
         let wall = &self.exact.wall;
-        (wall, self.bvh.get_or_init(|| Bvh::build(wall)))
+        (wall, self.tree.get_or_init(|| Surface::new(wall)))
     }
 }
 
@@ -515,19 +514,19 @@ impl BuiltCavity {
 struct SourceShell {
     /// `None` when that is the session's source as it is (the usual case).
     mesh: Option<IndexedMesh>,
-    defects: EdgeManifoldDefects,
+    defects: EdgeDefects,
 }
 
 impl SourceShell {
     fn of(source: &IndexedMesh) -> Self {
         let mut mesh = source.welded(1e-6);
-        let mut defects = edge_manifold_defects(&mesh);
+        let mut defects = edge_defects(&mesh);
         // The weld ladder, for hairline cracks: welding never repairs an
         // edge of more than two faces nor the winding.
-        if defects.boundary > 0 && defects.overloaded == 0 && defects.same_direction == 0 {
+        if defects.open > 0 && defects.crowded == 0 && defects.same_way == 0 {
             for weld_epsilon in [2e-6_f32, 5e-6_f32, 1e-5_f32] {
                 let candidate = source.welded(weld_epsilon);
-                let candidate_defects = edge_manifold_defects(&candidate);
+                let candidate_defects = edge_defects(&candidate);
                 if candidate_defects.is_clean() {
                     (mesh, defects) = (candidate, candidate_defects);
                     break;
@@ -538,7 +537,7 @@ impl SourceShell {
         // corners in a line) on a closed source leaves a hole of 3 edges
         // there. A source closed as it is goes in as it is.
         if !defects.is_clean() {
-            let own = edge_manifold_defects(source);
+            let own = edge_defects(source);
             if own.is_clean() {
                 return Self {
                     mesh: None,
@@ -732,8 +731,8 @@ impl Session {
     /// as [`Session::apply`] measures it before cutting: the same check on
     /// the same cavity, so a report that does not reach the cavity is a
     /// drain apply leaves out, and one that does is a drain it cuts. Cheap
-    /// enough to ask per frame (a few dozen rays through kept BVHs, across
-    /// the hole; the first ask on a cavity builds its BVH).
+    /// enough to ask per frame (a few dozen rays through kept surface trees, across
+    /// the hole; the first ask on a cavity builds its surface tree).
     ///
     /// `None` while this session holds no cavity for `settings` (a preview
     /// or an apply with them builds it): this never builds one.
@@ -764,7 +763,7 @@ impl Session {
         drain_report_on(
             hole,
             settings.wall_thickness_mm,
-            (self.source_mesh(), self.inner.source_bvh()),
+            (self.source_mesh(), self.inner.source_surface()),
             cavity.drain_target(),
         )
     }
@@ -985,7 +984,7 @@ impl Session {
         ctl.stage(Stage::Stabilize)?;
         let added = built.surface().clone();
         if !cavity.closed {
-            return Err(HollowError::NotClosed(edge_manifold_defects(&added)));
+            return Err(HollowError::NotClosed(edge_defects(&added)));
         }
         let shell = self
             .shell
@@ -1086,7 +1085,7 @@ impl Session {
 pub(crate) fn clear_channels(
     infill: &IndexedMesh,
     cutters: &[(usize, ConvexCutter)],
-    wall: (&IndexedMesh, &Bvh),
+    wall: (&IndexedMesh, &Surface),
 ) -> IndexedMesh {
     let members = OverlappingShells::new(infill);
     let only: Vec<&ConvexCutter> = cutters.iter().map(|(_, cutter)| cutter).collect();
@@ -1098,7 +1097,7 @@ pub(crate) fn clear_channels(
     // member reaches into the wall at both ends by construction, so this
     // finds none but for a member the generator left short.
     let gone: Vec<usize> = (0..members.len()).filter(|&s| dropped[s]).collect();
-    let in_wall = |p: Vec3| !point_inside_mesh_parity(wall.0, wall.1, p, 0.01);
+    let in_wall = |p: Vec3| !wall.1.contains(p);
     let mut loose: Vec<(usize, IndexedMesh)> = (0..members.len())
         .filter(|&s| !dropped[s] && gone.iter().any(|&g| members.boxes_meet(s, g)))
         .map(|s| (s, members.shell_mesh(s)))
@@ -1145,8 +1144,8 @@ pub(crate) fn drain_axis(hole: &DrainHole) -> (Vec3, Vec3) {
 fn drain_report_on(
     hole: &DrainHole,
     wall_thickness_mm: f32,
-    source: (&IndexedMesh, &Bvh),
-    cavity: (&IndexedMesh, &Bvh),
+    source: (&IndexedMesh, &Surface),
+    cavity: (&IndexedMesh, &Surface),
 ) -> DrainReport {
     let segments = drain_segments(hole);
     let opening = drain_opening(source, cavity, hole, segments);
@@ -1371,8 +1370,8 @@ impl DrainOpening {
 /// the cavity, behind solid, and does not count: the hole is wider than the
 /// cavity there, and going on would drill along it.
 fn drain_opening(
-    source: (&IndexedMesh, &Bvh),
-    cavity: (&IndexedMesh, &Bvh),
+    source: (&IndexedMesh, &Surface),
+    cavity: (&IndexedMesh, &Surface),
     hole: &DrainHole,
     segments: usize,
 ) -> Option<DrainOpening> {
@@ -1382,9 +1381,7 @@ fn drain_opening(
     // Where a ray from `offset` (across the axis) enters and leaves the
     // cavity, from the start plane.
     let span = |offset: Vec3| -> Option<(f32, f32)> {
-        let hits = cavity
-            .1
-            .ray_hit_distances_closed(cavity.0, start.add(offset), axis);
+        let hits = cavity.1.distances(start.add(offset), axis);
         let mut walls: Vec<f32> = Vec::with_capacity(hits.len());
         for t in hits {
             if walls
@@ -1403,7 +1400,7 @@ fn drain_opening(
     };
     let (to_cavity, cavity_end) = span(Vec3::ZERO)?;
     let mut crossings: Vec<f32> = Vec::new();
-    for t in source.1.ray_hit_distances_closed(source.0, start, axis) {
+    for t in source.1.distances(start, axis) {
         if t >= to_cavity - DRAIN_SAME_SURFACE_MM {
             break;
         }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license = "Apache-2.0"
 authors = ["SynrgStudio"]
-description = "Questions asked of a triangle mesh: rays, the nearest point of its surface, what lies near a point, and whether a point is inside."
+description = "Geometry shared by Breadslicer's engines: rays, nearest points and inside tests on a tree of boxes, exact distance transforms, mesh connectivity and welding."
 categories = ["algorithms", "graphics"]
 keywords = ["3d", "mesh", "bvh", "raycast", "geometry"]
 repository.workspace = true
@@ -14,3 +14,4 @@ workspace = true
 
 [dependencies]
 rayon.workspace = true
+ahash = "0.8.12"

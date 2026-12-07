@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::shapes::{cube, icosphere, merged, tessellated_box};
-use crate::topology::{face_shells, is_edge_manifold};
+use crate::topology::{corner_pieces, is_edge_manifold};
 
 fn prism_area(radius: f64, segments: usize) -> f64 {
     0.5 * segments as f64 * radius * radius * (std::f64::consts::TAU / segments as f64).sin()
@@ -29,7 +29,7 @@ fn a_through_hole_in_a_box_is_closed_and_removes_the_prism() {
         (got - expected).abs() < 1e-2,
         "volume {got}, expected {expected}"
     );
-    assert_eq!(face_shells(&out).1, 1);
+    assert_eq!(corner_pieces(&out).1, 1);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn a_drain_joins_cavity_and_outside_in_one_shell() {
         }
         inner
     }]);
-    assert_eq!(face_shells(&hollow).1, 2);
+    assert_eq!(corner_pieces(&hollow).1, 2);
     let cutter = ConvexCutter::prism(
         Vec3::new(14.2, 15.1, 33.0),
         Vec3::new(0.0, 0.0, -1.0),
@@ -72,7 +72,7 @@ fn a_drain_joins_cavity_and_outside_in_one_shell() {
     let out = subtract_convex(&hollow, &cutter).unwrap();
     assert!(is_edge_manifold(&out));
     assert_eq!(
-        face_shells(&out).1,
+        corner_pieces(&out).1,
         1,
         "the drain connects cavity and outside"
     );
@@ -216,7 +216,7 @@ fn overlapping_shells_are_cut_one_by_one() {
     assert_eq!(shells.len(), 3);
     let out = shells.subtract_convex(&[&cutter]).unwrap();
     assert!(is_edge_manifold(&out));
-    assert_eq!(face_shells(&out).1, 3);
+    assert_eq!(corner_pieces(&out).1, 3);
     let hole = prism_area(1.5, 20) * 14.0;
     let expected = far.signed_volume() + left.signed_volume() + right.signed_volume() - 2.0 * hole;
     assert!(
@@ -269,7 +269,7 @@ fn overlapping_shells_report_the_failing_cutter() {
 /// vertices.
 #[test]
 fn edge_components_split_shells_that_share_only_a_vertex() {
-    use crate::topology::edge_components;
+    use crate::topology::edge_pieces;
     let a = cube(0.0, 1.0, false);
     let b = cube(1.0, 2.0, false);
     // Weld `b`'s corner at (1, 1, 1) onto `a`'s.
@@ -286,8 +286,8 @@ fn edge_components_split_shells_that_share_only_a_vertex() {
             *v = shared;
         }
     }
-    assert_eq!(face_shells(&union).1, 1);
-    let (labels, count) = edge_components(&union);
+    assert_eq!(corner_pieces(&union).1, 1);
+    let (labels, count) = edge_pieces(&union);
     assert_eq!(count, 2);
     assert!(labels[..12].iter().all(|&l| l == 0));
     assert!(labels[12..].iter().all(|&l| l == 1));
@@ -389,7 +389,7 @@ fn the_intersection_is_closed_and_complements_the_cut() {
         let cut = subtract_convex(&hollow, &cutter).unwrap();
         let core = intersect_convex(&hollow, &cutter).unwrap();
         assert!(is_edge_manifold(&core), "taper {taper}");
-        assert_eq!(face_shells(&core).1, 1, "taper {taper}: one plug");
+        assert_eq!(corner_pieces(&core).1, 1, "taper {taper}: one plug");
         assert!(core.signed_volume() > 0.0, "taper {taper}: faces out");
         let total = cut.signed_volume() + core.signed_volume();
         assert!(

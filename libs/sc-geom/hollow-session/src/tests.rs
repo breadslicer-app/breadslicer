@@ -887,7 +887,7 @@ fn drawn_regions_leave_the_cavity_closed() {
         let HollowResult::Preview { cavity, .. } = &drawn.result else {
             panic!("preview");
         };
-        let defects = bread_hollow_engine::topology::edge_manifold_defects(&as_engine(cavity));
+        let defects = bread_hollow_engine::topology::edge_defects(&as_engine(cavity));
         if !defects.is_clean() {
             open += 1;
             println!("OPEN attempt {attempt}: {defects:?} region {region:?}");
@@ -910,7 +910,7 @@ fn a_real_model_hollows_without_regions() {
     }
     println!(
         "source defects: {:?}",
-        bread_hollow_engine::topology::edge_manifold_defects(&as_engine(&mesh))
+        bread_hollow_engine::topology::edge_defects(&as_engine(&mesh))
     );
     let (scene, leaf) = scene_with(mesh, Transform3D::Identity);
     let preview = run(&scene, leaf, HollowRequest::default());
@@ -918,7 +918,7 @@ fn a_real_model_hollows_without_regions() {
         let engine = as_engine(cavity);
         println!(
             "cavity defects: {:?}",
-            bread_hollow_engine::topology::edge_manifold_defects(&engine)
+            bread_hollow_engine::topology::edge_defects(&engine)
         );
         let mut count = std::collections::HashMap::new();
         for t in &engine.triangles {
@@ -964,7 +964,7 @@ fn overlapping_parts_of_real_models() {
     };
     for path in paths.split('|') {
         let mesh = as_engine(&read_binary_stl(path));
-        let (_, parts) = bread_hollow_engine::topology::face_shells(&mesh);
+        let (_, parts) = bread_hollow_engine::topology::corner_pieces(&mesh);
         println!("{path}: {parts} parts…");
         let started = std::time::Instant::now();
         let joined = bread_hollow_engine::overlap::joined_parts(&mesh);
@@ -1172,14 +1172,14 @@ fn drilling_a_real_hollow_against_hollowing_it_again() {
         );
         println!(
             "shells {}",
-            bread_hollow_engine::topology::edge_components(target.mesh()).1
+            bread_hollow_engine::topology::edge_pieces(target.mesh()).1
         );
         let start = bread_hollow_engine::Vec3::new(low[0], low[1], low[2] - 0.3);
         let up = bread_hollow_engine::Vec3::new(0.0, 0.0, 1.0);
         let source = as_engine(&mesh);
         let hits = |m: &bread_hollow_engine::IndexedMesh| {
-            bread_hollow_engine::bvh::Bvh::build(m)
-                .ray_hit_distances_closed(m, start, up)
+            bread_hollow_engine::surface::Surface::new(m)
+                .distances(start, up)
                 .iter()
                 .map(|t| (t * 100.0).round() / 100.0)
                 .collect::<Vec<_>>()

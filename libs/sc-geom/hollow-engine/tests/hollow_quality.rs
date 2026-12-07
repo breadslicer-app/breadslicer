@@ -11,9 +11,9 @@
 
 use std::time::Instant;
 
-use bread_hollow_engine::bvh::Bvh;
 use bread_hollow_engine::mesh::{IndexedMesh, Vec3};
 use bread_hollow_engine::shapes::read_binary_stl;
+use bread_hollow_engine::surface::Surface;
 use bread_hollow_engine::{Control, GridRequest, HollowSettings, Session};
 
 fn posed(mut mesh: IndexedMesh, height: f32) -> IndexedMesh {
@@ -78,12 +78,12 @@ fn hollow_quality() {
         let applied = session.apply(&settings, &[], Control::none());
         let apply_ms = t.elapsed().as_secs_f64() * 1e3;
         let source = session.source_mesh();
-        let bvh = Bvh::build(source);
+        let tree = Surface::new(source);
         let mut thickness: Vec<f32> = preview
             .cavity
             .positions
             .iter()
-            .filter_map(|&p| bvh.nearest_distance(source, p, 1e9))
+            .filter_map(|&p| tree.nearest(p, 1e9))
             .collect();
         thickness.sort_by(f32::total_cmp);
         let at = |q: f64| thickness[((thickness.len() - 1) as f64 * q) as usize];

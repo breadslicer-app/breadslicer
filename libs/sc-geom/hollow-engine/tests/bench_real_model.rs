@@ -18,10 +18,10 @@
 
 use std::time::Instant;
 
-use bread_hollow_engine::bvh::Bvh;
 use bread_hollow_engine::mesh::{IndexedMesh, Vec3};
 use bread_hollow_engine::shapes::read_binary_stl;
-use bread_hollow_engine::topology::{face_shells, is_edge_manifold};
+use bread_hollow_engine::surface::Surface;
+use bread_hollow_engine::topology::{corner_pieces, is_edge_manifold};
 use bread_hollow_engine::{
     Control, DrainHole, GridRequest, HollowApplied, HollowError, HollowFill, HollowSettings,
     InfillMode, Session,
@@ -218,7 +218,7 @@ fn real_model_hollow_timings() {
         .unwrap();
     let source = session.source_mesh();
     let down = Vec3::new(0.0, 0.0, -1.0);
-    let skin = Bvh::build(source).ray_hit_distances(source, floor, down)[0];
+    let skin = Surface::new(source).distances(floor, down)[0];
     let entry = floor.add(down.scale(skin));
     let drain = DrainHole::new(entry.to_array(), [0.0, 0.0, 1.0], 1.5);
     let (drained_ms, drained) = timed_apply(&session, &settings, &[drain]);
@@ -280,7 +280,7 @@ fn real_model_hollow_timings() {
             a.mesh.triangle_count(),
             is_edge_manifold(&a.mesh),
             fingerprint(&a.mesh),
-            face_shells(&a.mesh).1,
+            corner_pieces(&a.mesh).1,
             a.drains[0]
         ),
         Err(e) => eprintln!("apply + drain failed: {e}"),
@@ -362,7 +362,7 @@ fn real_model_drain_report_timings() {
     times.sort_by(f64::total_cmp);
     let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
     eprintln!(
-        "preview {preview_ms:.0} ms | prepare (BVH of the cavity) {prepare_ms:.1} ms | {} reports: median {:.4} ms, p99 {:.4} ms, max {:.4} ms | {opens} open, {} miss",
+        "preview {preview_ms:.0} ms | prepare (surface tree of the cavity) {prepare_ms:.1} ms | {} reports: median {:.4} ms, p99 {:.4} ms, max {:.4} ms | {opens} open, {} miss",
         holes.len(),
         at(0.5),
         at(0.99),
@@ -394,7 +394,7 @@ fn real_model_drain_report_timings() {
                     hole.center,
                     asked.reaches_cavity,
                     asked.depth_mm,
-                    face_shells(&applied.mesh).1
+                    corner_pieces(&applied.mesh).1
                 );
             }
             Err(e) => eprintln!("apply at {:?} failed: {e}", hole.center),

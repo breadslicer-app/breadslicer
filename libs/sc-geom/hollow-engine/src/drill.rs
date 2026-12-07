@@ -17,7 +17,6 @@
 use ahash::AHashMap;
 
 use crate::air::AirMap;
-use crate::bvh::Bvh;
 use crate::control::{Control, Stage};
 use crate::drain::{append, intersect_convex_closed, subtract_convex_closed};
 use crate::engine::{
@@ -26,7 +25,8 @@ use crate::engine::{
     plug_cutter, report_of_opening,
 };
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::topology::{EdgeManifoldDefects, edge_components, edge_manifold_defects};
+use crate::surface::Surface;
+use crate::topology::{EdgeDefects, edge_defects, edge_pieces};
 
 /// Rays cast from the air behind a wall to tell a closed cavity from the
 /// outside.
@@ -42,8 +42,8 @@ const ON_SURFACE_MM: f32 = 0.5;
 #[derive(Debug)]
 pub struct DrillTarget {
     mesh: IndexedMesh,
-    bvh: Bvh,
-    defects: EdgeManifoldDefects,
+    tree: Surface,
+    defects: EdgeDefects,
     /// Whether each face is on a shell facing out (the model's outside, an
     /// infill member), not a cavity's wall.
     outward: Vec<bool>,
@@ -66,16 +66,16 @@ pub struct Drilled {
 
 impl DrillTarget {
     pub fn new(mesh: IndexedMesh) -> Self {
-        let bvh = Bvh::build(&mesh);
-        let defects = edge_manifold_defects(&mesh);
-        let (labels, count) = edge_components(&mesh);
+        let tree = Surface::new(&mesh);
+        let defects = edge_defects(&mesh);
+        let (labels, count) = edge_pieces(&mesh);
         let volumes = shell_volumes(&mesh, &labels, count);
         let outward = labels.iter().map(|&l| volumes[l as usize] >= 0.0).collect();
         let sealed = volumes.iter().filter(|&&v| v < 0.0).count();
-        let air = AirMap::new(&mesh, &bvh);
+        let air = AirMap::new(&mesh, &tree);
         Self {
             mesh,
-            bvh,
+            tree,
             defects,
             outward,
             sealed,
@@ -170,7 +170,7 @@ impl DrillTarget {
     /// per surface.
     fn walls(&self, origin: Vec3, dir: Vec3) -> Vec<f32> {
         let mut walls: Vec<f32> = Vec::new();
-        for t in self.bvh.ray_hit_distances_closed(&self.mesh, origin, dir) {
+        for t in self.tree.distances(origin, dir) {
             if walls
                 .last()
                 .is_none_or(|&last| t - last > DRAIN_SAME_SURFACE_MM)
@@ -200,7 +200,7 @@ impl DrillTarget {
             let r = (1.0 - z * z).max(0.0).sqrt();
             let a = golden * i as f32 + 0.1;
             let dir = Vec3::new(r * a.cos(), r * a.sin(), z);
-            if self.bvh.ray_hit_count(&self.mesh, p, dir) == 0 {
+            if self.tree.crossings(p, dir) == 0 {
                 escapes += 1;
                 if escapes > ENCLOSURE_ESCAPES {
                     return false;
@@ -265,10 +265,10 @@ impl DrillTarget {
                 .iter()
                 .map(|(index, _)| (*index, infill_cutter(&holes[*index], &reports[*index])))
                 .collect();
-            let wall_bvh = Bvh::build(wall);
+            let wall_tree = Surface::new(wall);
             append(
                 &mut mesh,
-                &clear_channels(members, &channels, (wall, &wall_bvh)),
+                &clear_channels(members, &channels, (wall, &wall_tree)),
             );
         }
         ctl.stage(Stage::Validate)?;
@@ -292,7 +292,7 @@ struct Parts {
 
 impl Parts {
     fn of(mesh: &IndexedMesh) -> Self {
-        let (labels, count) = edge_components(mesh);
+        let (labels, count) = edge_pieces(mesh);
         if count < 3 {
             // An outer shell and at most one cavity: no members.
             return Self {
@@ -351,7 +351,7 @@ impl Parts {
 /// How many cavities of `mesh` are closed all round (shells facing in): each
 /// traps resin until a drain opens it (#130).
 pub fn sealed_cavities(mesh: &IndexedMesh) -> usize {
-    let (labels, count) = edge_components(mesh);
+    let (labels, count) = edge_pieces(mesh);
     shell_volumes(mesh, &labels, count)
         .iter()
         .filter(|&&v| v < 0.0)

@@ -13,17 +13,16 @@
 //!   construction; [`drill`]: drains into a model that is already hollow;
 //! - [`engine`]: the interface: grid request with the effective voxel
 //!   reported, preview and apply, solid areas, drains, volumes;
-//! - [`mesh`], [`bvh`], [`topology`]: the mesh, ray and nearest-surface
-//!   queries, and the edge checks the hollow uses.
+//! - [`mesh`], [`surface`], [`topology`]: the mesh, the ray, nearest-surface
+//!   and inside questions (on the shared `bread-geometry` tree), and the edge
+//!   checks the hollow uses.
 //!
 //! See `NOTICE` for licensing.
 
 mod air;
-pub mod bvh;
 mod cavity;
 mod contour;
 pub mod control;
-mod distance;
 pub mod drain;
 pub mod drill;
 pub mod engine;
@@ -33,6 +32,7 @@ pub mod mesh;
 pub mod overlap;
 pub mod shapes;
 pub mod solid;
+pub mod surface;
 pub mod topology;
 pub mod volume;
 mod wall;

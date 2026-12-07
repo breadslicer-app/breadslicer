@@ -31,10 +31,9 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
-use crate::bvh::Bvh;
-use crate::bvh::point_inside_mesh_parity;
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::topology::{EdgeManifoldDefects, edge_manifold_defects};
+use crate::surface::Surface;
+use crate::topology::{EdgeDefects, edge_defects};
 
 type P3 = [f64; 3];
 type P2 = [f64; 2];
@@ -387,11 +386,11 @@ impl ConvexCutter {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CutError {
     /// The mesh to cut is not closed and edge-manifold.
-    SourceNotManifold(EdgeManifoldDefects),
+    SourceNotManifold(EdgeDefects),
     /// Rounding made the cut inconsistent on every attempt.
     Inconsistent(&'static str),
     /// The cut came out with edge defects on every attempt.
-    ResultNotManifold(EdgeManifoldDefects),
+    ResultNotManifold(EdgeDefects),
 }
 
 impl std::fmt::Display for CutError {
@@ -410,7 +409,7 @@ impl std::error::Error for CutError {}
 /// cutter turned by a fraction of a segment and grown by a hair when rounding
 /// breaks an attempt.
 pub fn subtract_convex(mesh: &IndexedMesh, cutter: &ConvexCutter) -> Result<IndexedMesh, CutError> {
-    let defects = edge_manifold_defects(mesh);
+    let defects = edge_defects(mesh);
     if !defects.is_clean() {
         return Err(CutError::SourceNotManifold(defects));
     }
@@ -434,7 +433,7 @@ pub fn intersect_convex(
     mesh: &IndexedMesh,
     cutter: &ConvexCutter,
 ) -> Result<IndexedMesh, CutError> {
-    let defects = edge_manifold_defects(mesh);
+    let defects = edge_defects(mesh);
     if !defects.is_clean() {
         return Err(CutError::SourceNotManifold(defects));
     }
@@ -541,11 +540,9 @@ fn cut_attempts(
         }
         match cut.run(&touching) {
             Ok((out, fresh, is_closed)) => {
-                debug_assert!(
-                    keep == Keep::Inside || is_closed == edge_manifold_defects(&out).is_clean()
-                );
+                debug_assert!(keep == Keep::Inside || is_closed == edge_defects(&out).is_clean());
                 if !is_closed {
-                    last = CutError::ResultNotManifold(edge_manifold_defects(&out));
+                    last = CutError::ResultNotManifold(edge_defects(&out));
                     continue;
                 }
                 let clean = match keep {
@@ -565,7 +562,7 @@ fn cut_attempts(
 
 /// Whether `out`, the cut of the closed edge-manifold `mesh` that replaced
 /// its triangles `replaced` with the triangles `fresh` of `out`, is closed
-/// and edge-manifold too: what `edge_manifold_defects` says of it, read
+/// and edge-manifold too: what `edge_defects` says of it, read
 /// only where the cut changed something. Every other edge still has the
 /// two faces it had; an edge of a replaced or a fresh triangle must now
 /// have one face each way, or none at all (cut away whole). A full check
@@ -664,7 +661,7 @@ impl<'a> OverlappingShells<'a> {
     /// Splits `mesh`, whose components are each closed and edge-manifold,
     /// into its shells.
     pub fn new(mesh: &'a IndexedMesh) -> Self {
-        let (labels, count) = crate::topology::edge_components(mesh);
+        let (labels, count) = crate::topology::edge_pieces(mesh);
         let mut faces = vec![Vec::new(); count];
         let mut bounds = vec![([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]); count];
         for (f, (&label, tri)) in labels.iter().zip(&mesh.triangles).enumerate() {
@@ -1049,7 +1046,7 @@ enum Side {
 
 struct Cut<'a> {
     mesh: &'a IndexedMesh,
-    parity: &'a OnceCell<Bvh>,
+    parity: &'a OnceCell<Surface>,
     cutter: &'a ConvexCutter,
     keep: Keep,
     pos: Vec<P3>,
@@ -1065,7 +1062,7 @@ struct Cut<'a> {
 impl<'a> Cut<'a> {
     fn new(
         mesh: &'a IndexedMesh,
-        parity: &'a OnceCell<Bvh>,
+        parity: &'a OnceCell<Surface>,
         cutter: &'a ConvexCutter,
         keep: Keep,
     ) -> Self {
@@ -1314,7 +1311,7 @@ impl<'a> Cut<'a> {
         positions.extend(self.extra.iter().map(|&p| to32(p)));
         let mut mesh = IndexedMesh::new(positions, out);
         mesh.drop_unused_corners();
-        let closed = closed && (!inside || edge_manifold_defects(&mesh).is_clean());
+        let closed = closed && (!inside || edge_defects(&mesh).is_clean());
         Ok((mesh, fresh, closed))
     }
 
@@ -1435,7 +1432,7 @@ impl<'a> Cut<'a> {
     /// along a cutter edge the side flips at every crossing, and the crossing
     /// triangle's normal says which way. Corners no crossing reaches share
     /// their neighbours' side; only a corner whose whole edge graph is
-    /// uncrossed asks a ray (the one use of a BVH here).
+    /// uncrossed asks a ray (the one use of a surface tree here).
     fn resolve_corners(&mut self) -> Result<(), CutError> {
         // Cutter edges as (corner, corner, face, face), lower corner first.
         let mut edges: Vec<(u32, u32, u16, u16)> = Vec::new();
@@ -1536,9 +1533,9 @@ impl<'a> Cut<'a> {
         spread(&mut side)?;
         for corner in 0..side.len() {
             if side[corner].is_none() {
-                let bvh = self.parity.get_or_init(|| Bvh::build(self.mesh));
+                let tree = self.parity.get_or_init(|| Surface::new(self.mesh));
                 let p = to32(self.cutter.corners[corner]);
-                side[corner] = Some(point_inside_mesh_parity(self.mesh, bvh, p, 1e-3));
+                side[corner] = Some(tree.contains(p));
                 spread(&mut side)?;
             }
         }

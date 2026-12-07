@@ -15,13 +15,13 @@ use rayon::prelude::*;
 
 use crate::contour::contour;
 use crate::control::{Cancelled, Control, Stage};
-use crate::distance::squared_distance_transform;
 use crate::grid::GridSpec;
 use crate::infill::{InfillMode, infill_beams};
 use crate::mesh::IndexedMesh;
 use crate::solid::{LassoRegion, PreparedLasso};
 use crate::topology::is_edge_manifold;
 use crate::volume::Volume;
+use bread_geometry::squared_distances;
 
 /// How far, in voxels, the wall field keeps its values from 0: the wall
 /// moves by at most this much, 0.03 mm at a 0.65 mm voxel.
@@ -238,7 +238,7 @@ fn narrow_cavity_cells(
             }
         })
         .collect();
-    squared_distance_transform(grid, &mut field);
+    squared_distances([grid.nx, grid.ny, grid.nz], &mut field);
     let reach = (r_vox + 1.0) * (r_vox + 1.0);
     (0..solid.len())
         .into_par_iter()

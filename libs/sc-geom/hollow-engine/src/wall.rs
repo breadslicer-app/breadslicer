@@ -44,7 +44,7 @@ impl WallDistances {
         let grid = volume.grid();
         let solid = volume.solid_mask();
         let near = volume.near();
-        let (mesh, bvh) = (volume.source_mesh(), volume.source_bvh());
+        let tree = volume.source_surface();
         let voxel = grid.voxel_mm;
         let old_band = previous.map(|p| p.band);
         let mut dist = match previous {
@@ -69,8 +69,8 @@ impl WallDistances {
                     }
                     let cap = band.min(near[i] + SEED_SLACK);
                     let p = grid.center_world(x, y, z);
-                    *d = bvh
-                        .nearest_distance(mesh, p, cap * voxel * 1.0001)
+                    *d = tree
+                        .nearest(p, cap * voxel * 1.0001)
                         .map_or(cap, |mm| (mm / voxel).min(cap));
                 }
                 Ok(())

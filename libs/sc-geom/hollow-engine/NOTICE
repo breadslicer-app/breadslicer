@@ -1,16 +1,19 @@
 Breadslicer hollowing engine
 ============================
 
-Derived from the voxel hollowing engine of DragonFruit:
+Began as a port of the voxel hollowing engine of DragonFruit:
 
   DragonFruit, Open Resin Alliance and contributors (MIT)
   https://github.com/Open-Resin-Alliance/DragonFruit
   rust/dragonfruit-mesh-repair (hollowing.rs and the mesh code it uses)
 
-This crate began as a port of that engine and was reworked for Breadslicer
-by SynrgStudio. It still derives from it, among other files in
-src/distance.rs and src/bvh.rs; files that derive from DragonFruit name it
-at the top. COPYING keeps DragonFruit's MIT notice, and the crate stays MIT.
+and was reworked for Breadslicer by SynrgStudio. Its geometry (the mesh
+types, the ray and nearest-surface tree, the distance transform, welding and
+edge checks) has since been written anew in bread-geometry, and the voxel
+volume, wall distances, cavity, contour, infill, air map and drilling are
+Breadslicer's own. Files that still derive from DragonFruit (among them
+src/engine.rs, src/drain.rs, src/control.rs and src/shapes.rs) name it at
+the top. COPYING keeps DragonFruit's MIT notice, and the crate stays MIT.
 
 Breadslicer is AGPL-3.0; MIT code is compatible with it.
 No code from Lychee or any other closed slicer is included.
