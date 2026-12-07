@@ -1,0 +1,5 @@
+{
+  "description": "The program data file with an entry about node 3, which the scene does not have.",
+  "reason": "malformed",
+  "chunk": "PROG"
+}

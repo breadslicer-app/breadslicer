@@ -322,11 +322,21 @@ impl ArrangeRun {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
+        // A repair, running or about to start on what was imported, replaces
+        // the meshes drawn here and wants every core: Caliper slows down many
+        // times over when they are all taken (#803). What it stops is drawn
+        // again after it.
+        if ui.get_repairing_in_progress() || ui.get_repair_on_import_pending() {
+            if self.ahead.running.load(Ordering::Relaxed) {
+                self.stop_ahead();
+                self.ahead.drawn.set(None);
+            }
+            return;
+        }
         if self.ahead.running.load(Ordering::Relaxed)
             || !self.document.is_loaded()
             || ui.get_loading()
             || ui.get_slicing_in_progress()
-            || ui.get_repairing_in_progress()
             || ui.get_arranging()
             || self.ctrl.is_mid_gesture()
         {
@@ -1842,6 +1852,131 @@ mod again_tests {
             assert_eq!(document.undo_len(), steps + 1, "one step");
             assert!(document.undo().unwrap());
             assert_eq!(document.undo_len(), steps, "back to before the first");
+        });
+    }
+}
+
+#[cfg(test)]
+mod typed_numbers_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+    use slint::ComponentHandle;
+
+    use crate::MainWindow;
+
+    fn shown(window: &MainWindow, label: &str, role: AccessibleRole) -> ElementHandle {
+        ElementHandle::find_by_accessible_label(window, label)
+            .find(|e| e.size().height > 0.0 && e.accessible_role() == Some(role))
+            .unwrap_or_else(|| panic!("{label} is shown"))
+    }
+
+    /// A number typed in the arrange card and not entered with Enter is the
+    /// one its buttons use: Max copies 10, then Fill bed, fills 10 at most.
+    #[test]
+    fn a_number_typed_and_not_entered_counts_when_a_button_is_pressed() {
+        crate::test_support::slint_thread::on_fresh_slint_thread(|| {
+            let window = MainWindow::new().expect("a main window");
+            window.show().expect("the headless platform shows it");
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(1600.0, 1600.0));
+            window.set_has_scene(true);
+            window.set_selection_valid(true);
+            let row = slint::StandardListViewItem::from("Boar");
+            window.set_object_list(slint::ModelRc::new(slint::VecModel::from(vec![row])));
+            let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+            {
+                let seen = seen.clone();
+                window.on_arrange_option_changed(move |code, value| {
+                    seen.borrow_mut().push(format!("option {code} {value}"));
+                });
+            }
+            {
+                let seen = seen.clone();
+                window.on_arrange_fill_requested(move || seen.borrow_mut().push("fill".into()));
+            }
+            {
+                let seen = seen.clone();
+                window.on_arrange_requested(move |selection| {
+                    seen.borrow_mut().push(format!("arrange {selection}"));
+                });
+            }
+            shown(&window, "Max copies", AccessibleRole::TextInput).set_accessible_value("10");
+            shown(&window, "Fill bed", AccessibleRole::Button).invoke_accessible_default_action();
+            assert_eq!(*seen.borrow(), ["option 4 10", "fill"]);
+            // Entered already: pressed again, nothing is committed twice.
+            seen.borrow_mut().clear();
+            window.set_arrange_max_copies(10.0);
+            shown(&window, "Fill bed", AccessibleRole::Button).invoke_accessible_default_action();
+            assert_eq!(*seen.borrow(), ["fill"]);
+            // The gap too, before Arrange all.
+            seen.borrow_mut().clear();
+            shown(&window, "Gap", AccessibleRole::TextInput).set_accessible_value("2.5");
+            shown(&window, "Arrange all", AccessibleRole::Button)
+                .invoke_accessible_default_action();
+            assert_eq!(*seen.borrow(), ["option 0 2.5", "arrange false"]);
+        });
+    }
+
+    /// #774: the whole box of a number field takes the click, not just
+    /// where its digits sit: a click near the right edge of the empty Max
+    /// copies field puts the caret there, and what is typed then counts.
+    #[test]
+    fn a_click_anywhere_in_a_number_field_puts_the_caret_in_it() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        crate::test_support::slint_thread::on_fresh_slint_thread(|| {
+            let window = MainWindow::new().expect("a main window");
+            window.show().expect("the headless platform shows it");
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(1600.0, 1600.0));
+            window.set_has_scene(true);
+            window.set_selection_valid(true);
+            let row = slint::StandardListViewItem::from("Boar");
+            window.set_object_list(slint::ModelRc::new(slint::VecModel::from(vec![row])));
+            let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+            {
+                let seen = seen.clone();
+                window.on_arrange_option_changed(move |code, value| {
+                    seen.borrow_mut().push(format!("option {code} {value}"));
+                });
+            }
+            {
+                let seen = seen.clone();
+                window.on_arrange_fill_requested(move || seen.borrow_mut().push("fill".into()));
+            }
+            crate::test_support::slint_thread::render_frames();
+            // The box ends where the Gap field's box ends: the fields share
+            // one width and line up on the right.
+            let max = shown(&window, "Max copies", AccessibleRole::TextInput);
+            let gap = shown(&window, "Gap", AccessibleRole::TextInput);
+            let (at, size) = (max.absolute_position(), max.size());
+            let gap_end = gap.absolute_position().x + gap.size().width;
+            let x = gap_end.max(at.x + size.width) + 4.0;
+            let position = slint::LogicalPosition::new(x, at.y + size.height / 2.0);
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed {
+                    position,
+                    button: PointerEventButton::Left,
+                },
+                WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Left,
+                },
+            ] {
+                window.window().dispatch_event(event);
+            }
+            for event in [
+                WindowEvent::KeyPressed { text: "7".into() },
+                WindowEvent::KeyReleased { text: "7".into() },
+            ] {
+                window.window().dispatch_event(event);
+            }
+            shown(&window, "Fill bed", AccessibleRole::Button).invoke_accessible_default_action();
+            assert_eq!(*seen.borrow(), ["option 4 7", "fill"], "clicked at x {x}");
         });
     }
 }

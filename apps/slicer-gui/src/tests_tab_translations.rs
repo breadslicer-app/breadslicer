@@ -840,6 +840,11 @@ fn the_scene_settings_chip_reads_whole_in_spanish() {
 const DIALOG_SLINT: &[(&str, &str)] = &[
     ("message-layer.slint", MESSAGE_LAYER),
     ("setup-layer.slint", include_str!("../ui/setup-layer.slint")),
+    ("dead-pixels-layer.slint", include_str!("../ui/dead-pixels-layer.slint")),
+    (
+        "calibration-layer.slint",
+        include_str!("../ui/calibration-layer.slint"),
+    ),
     (
         "about-window.slint",
         include_str!("../ui/about-window.slint"),
@@ -901,6 +906,7 @@ const DIALOG_SOURCES: &[(&str, &str)] = &[
     ("error_dialog.rs", include_str!("error_dialog.rs")),
     ("about_window.rs", include_str!("about_window.rs")),
     ("setup_window.rs", include_str!("setup_window.rs")),
+    ("calibration_wizard.rs", include_str!("calibration_wizard.rs")),
     ("setup_forms.rs", include_str!("setup_forms.rs")),
     ("send_to_printer.rs", include_str!("send_to_printer.rs")),
     ("show_in_folder.rs", include_str!("show_in_folder.rs")),
@@ -921,6 +927,8 @@ const DIALOG_SOURCES: &[(&str, &str)] = &[
     ("app_state.rs", include_str!("app_state.rs")),
     ("reload_from_disk.rs", include_str!("reload_from_disk.rs")),
     ("dead_zones.rs", include_str!("dead_zones.rs")),
+    ("dead_pixels.rs", include_str!("dead_pixels.rs")),
+    ("plate_sheet/mod.rs", include_str!("plate_sheet/mod.rs")),
     ("update_check.rs", include_str!("update_check.rs")),
     ("repair_on_import.rs", include_str!("repair_on_import.rs")),
     ("arrange_run.rs", include_str!("arrange_run.rs")),

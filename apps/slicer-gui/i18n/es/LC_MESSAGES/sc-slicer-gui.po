@@ -877,11 +877,6 @@ msgstr "Transformar"
 
 #: ui/main-window.slint
 msgctxt "Workspace"
-msgid "Prepare"
-msgstr "Preparar"
-
-#: ui/main-window.slint
-msgctxt "Workspace"
 msgid "Slice"
 msgstr "Laminar"
 
@@ -1525,8 +1520,8 @@ msgstr "El dispositivo gráfico rechazó la imagen de salida: {}"
 #: crates/render/src/mesh_render/error.rs
 #, rust-format
 msgctxt "ErrorDialog"
-msgid "The graphics device refused the slice cap texture: {}"
-msgstr "El dispositivo gráfico rechazó la textura de la tapa de corte: {}"
+msgid "The graphics device refused the slice cap: {}"
+msgstr "El dispositivo gráfico rechazó la tapa del corte: {}"
 
 #: crates/render/src/mesh_render/error.rs
 #, rust-format
@@ -7398,11 +7393,6 @@ msgctxt "Inspector"
 msgid "from {} mm³"
 msgstr "desde {} mm³"
 
-#: ui/workspace/support-shape.slint
-msgctxt "Inspector"
-msgid "Reset to default"
-msgstr "Volver al valor original"
-
 #: src/support_run.rs
 msgctxt "Inspector"
 msgid "Made from {}"
@@ -9305,6 +9295,11 @@ msgstr "Capas adaptativas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "SlicePanel"
+msgid "Smooth the surfaces facing up (Z anti-aliasing)"
+msgstr "Suavizar las caras que miran hacia arriba (antialiasing en Z)"
+
+#: ui/workspace/inspectors.slint
+msgctxt "SlicePanel"
 msgid "Thinnest layer"
 msgstr "Capa más fina"
 
@@ -11014,17 +11009,41 @@ msgid_plural "Reinforce {n} weak supports"
 msgstr[0] "Reforzar {n} soporte débil"
 msgstr[1] "Reforzar {n} soportes débiles"
 
+msgctxt "SlicePanel"
+msgid "Anti-aliasing"
+msgstr "Antialiasing"
+
 msgctxt "SupportDialog"
 msgid "Wait for the supports being made, then reinforce them."
 msgstr "Esperá a que terminen los soportes y reforzalos después."
 
 msgctxt "SupportDialog"
-msgid "Nothing to reinforce: the weak spots are braces or bars between parts."
-msgstr "Nada para reforzar: lo débil son refuerzos o barras entre partes."
+msgid "Nothing to reinforce: the weak spots are braces, take more of the pull when wider, or would touch the model."
+msgstr "Nada para reforzar: lo débil son refuerzos, soportes que más gruesos cargan más, o que tocarían el modelo."
 
 msgctxt "SupportDialog"
-msgid "Reinforcing {} supports: their tips or shafts made wider."
-msgstr "Reforzando {} soportes: más gruesa la punta o el tronco."
+msgid "Reinforcing: widening the weak supports and checking them again…"
+msgstr "Reforzando: engrosando los soportes débiles y volviendo a medirlos…"
+
+msgctxt "SupportDialog"
+msgid "The supports changed while they were reinforced; nothing was changed."
+msgstr "Los soportes cambiaron mientras se reforzaban; no se cambió nada."
+
+msgctxt "SupportDialog"
+msgid "Reinforced {} supports: their tips or shafts made wider."
+msgstr "{} soportes reforzados: más gruesa la punta o el tronco."
+
+msgctxt "SupportDialog"
+msgid "Reinforced {} supports."
+msgstr "{} soportes reforzados."
+
+msgctxt "SupportDialog"
+msgid "{} still pull past what they hold: braces, supports that take more of the pull when wider, or no room to widen."
+msgstr "{} siguen cargando más de lo que aguantan: refuerzos, soportes que más gruesos cargan más, o sin lugar para engrosarlos."
+
+msgctxt "StressCard"
+msgid "Reinforcing…"
+msgstr "Reforzando…"
 
 msgctxt "Inspector"
 msgid "LEAN BACK"
@@ -11262,8 +11281,8 @@ msgid "Pick your printer first: the dead zones are its own."
 msgstr "Elegí primero tu impresora: las zonas muertas son de ella."
 
 msgctxt "DeadZones"
-msgid "Drag on the plate where the screen's pixels are dead; click a zone to take it away."
-msgstr "Arrastrá sobre la cama donde la pantalla tiene píxeles muertos; un clic sobre una zona la quita."
+msgid "Mark the screen's dead pixels cell by cell: click a cell, or drag over several. A drag that starts on a marked cell clears. Esc or Done ends."
+msgstr "Marcá los píxeles muertos de la pantalla celda por celda: un clic marca una celda, arrastrar marca varias. Si el arrastre empieza en una celda marcada, borra. Esc o Listo termina."
 
 msgctxt "Inspector"
 msgid "SCREEN"
@@ -11274,12 +11293,12 @@ msgid "Mark dead zones"
 msgstr "Marcar zonas muertas"
 
 msgctxt "Inspector"
-msgid "{} dead zones on this printer's screen: Arrange keeps away from them, and Slice warns about what lands on one."
-msgstr "{} zonas muertas en la pantalla de esta impresora: Acomodar las esquiva y Laminar avisa si algo cae en una."
+msgid "{} dead zones on this printer's screen: Arrange keeps away from them, and Slice does not slice what stands on one."
+msgstr "{} zonas muertas en la pantalla de esta impresora: Acomodar las esquiva y Laminar no lamina lo que esté encima de una."
 
 msgctxt "Inspector"
-msgid "Where the screen's pixels are dead, nothing is placed: drag on the plate to mark them, click one to take it away."
-msgstr "Donde la pantalla tiene píxeles muertos no se pone nada: arrastrá sobre la cama para marcarlos, un clic sobre una zona la quita."
+msgid "Where the screen's pixels are dead, nothing is placed: mark them on the plate in 5 mm cells."
+msgstr "Donde la pantalla tiene píxeles muertos no se pone nada: marcalos sobre la cama en celdas de 5 mm."
 
 #: ui/preferences/preferences-layer.slint
 msgctxt "PreferencesLayer"
@@ -11347,3 +11366,821 @@ msgstr "Al abrir la app le pide a GitHub la lista de versiones de Breadslicer y,
 msgctxt "CutRun"
 msgid "Supports are being made for the pieces cut off."
 msgstr "Se están haciendo los soportes de las piezas cortadas."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Plate Checklist…"
+msgstr "Hoja de camas…"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "Plate checklist"
+msgstr "Hoja de camas"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "PARTS"
+msgstr "PIEZAS"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "FRONT"
+msgstr "FRENTE"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "Nothing on this plate"
+msgstr "Nada en esta cama"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "Tick each part as it comes off the plate"
+msgstr "Tildá cada pieza al sacarla de la cama"
+
+#: src/plate_sheet/mod.rs
+#, rust-format
+msgctxt "PlateSheet"
+msgid "Page {} of {}"
+msgstr "Página {} de {}"
+
+#: src/plate_sheet/mod.rs
+#, rust-format
+msgctxt "PlateSheet"
+msgid "+{} more"
+msgstr "+{} más"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "Untitled"
+msgstr "Sin título"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "plates"
+msgstr "camas"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "Drawing the plate checklist…"
+msgstr "Dibujando la hoja de camas…"
+
+#: src/plate_sheet/mod.rs
+#, rust-format
+msgctxt "PlateSheet"
+msgid "Plate checklist saved: {}"
+msgstr "Hoja de camas guardada: {}"
+
+#: src/plate_sheet/mod.rs
+msgctxt "PlateSheet"
+msgid "The plate checklist was not saved"
+msgstr "La hoja de camas no se guardó"
+
+#: src/plate_sheet/mod.rs
+msgctxt "FileDialog"
+msgid "PDF documents"
+msgstr "Documentos PDF"
+
+#: src/plate_sheet/mod.rs
+#, rust-format
+msgctxt "PlateSheet"
+msgid "{n} layer"
+msgid_plural "{n} layers"
+msgstr[0] "{n} capa"
+msgstr[1] "{n} capas"
+
+#, rust-format
+msgctxt "DeadZones"
+msgid "Cell {}"
+msgstr "Celda {}"
+
+msgctxt "SliceDialog"
+msgid "Models on a dead zone"
+msgstr "Modelos sobre una zona muerta"
+
+#, rust-format
+msgctxt "SliceDialog"
+msgid "{} model(s), their supports or rafts stand on a dead zone of the screen, where nothing cures. Press Arrange all to move them off, then slice."
+msgstr "{} modelo(s), sus soportes o balsas quedan sobre una zona muerta de la pantalla, donde nada cura. Tocá Acomodar todo para sacarlos de ahí y después laminá."
+
+msgctxt "ScreenSheet"
+msgid "Dead pixel sheet"
+msgstr "Hoja de píxeles muertos"
+
+msgctxt "ScreenSheet"
+msgid "Print at actual size (100 %): this ruler measures 50 mm."
+msgstr "Imprimila a tamaño real (100 %): esta regla mide 50 mm."
+
+msgctxt "ScreenSheet"
+msgid "Cut along the dashed line. Lay the sheet on the screen with the vat out, its thick edge on the lit edge of the screen, and run the printer's cleaning or exposure test: the dead pixels show dark."
+msgstr "Recortá por la línea punteada. Poné la hoja sobre la pantalla sin la cuba, con el borde grueso sobre el borde iluminado de la pantalla, y corré la prueba de limpieza o de exposición de la impresora: los píxeles muertos se ven oscuros."
+
+msgctxt "ScreenSheet"
+msgid "Cut the edges with no band exactly on their line and butt them against the next page."
+msgstr "Los bordes sin franja se cortan justo sobre su línea y se apoyan contra la hoja siguiente."
+
+msgctxt "ScreenSheet"
+msgid "dead pixels"
+msgstr "píxeles muertos"
+
+#, rust-format
+msgctxt "DeadPixels"
+msgid "Saved: {}. It opens to print."
+msgstr "Guardada: {}. Se abre para imprimir."
+
+#, rust-format
+msgctxt "DeadPixels"
+msgid "The sheet was not saved: {}"
+msgstr "La hoja no se guardó: {}"
+
+msgctxt "MenuBar"
+msgid "Find Dead Pixels…"
+msgstr "Buscar píxeles muertos…"
+
+msgctxt "Inspector"
+msgid "Find dead pixels…"
+msgstr "Buscar píxeles muertos…"
+
+msgctxt "DeadPixels"
+msgid "Find dead pixels"
+msgstr "Buscar píxeles muertos"
+
+msgctxt "DeadPixels"
+msgid "Close"
+msgstr "Cerrar"
+
+msgctxt "DeadPixels"
+msgid "Step {} of {}"
+msgstr "Paso {} de {}"
+
+msgctxt "DeadPixels"
+msgid "A sheet of paper finds them"
+msgstr "Una hoja de papel los encuentra"
+
+msgctxt "DeadPixels"
+msgid "A screen with a few dead pixels still prints for years, as long as nothing stands on them. Breadslicer prints your screen at its real size with the plate's grid; you lay it on the screen, light the screen, and mark on the plate the cells that stay dark."
+msgstr "Una pantalla con algunos píxeles muertos sigue imprimiendo años, mientras no se ponga nada encima de ellos. Breadslicer imprime tu pantalla en tamaño real con la grilla de la cama; la apoyás sobre la pantalla, la prendés y marcás en la cama las celdas que quedan oscuras."
+
+msgctxt "DeadPixels"
+msgid "From then on Arrange and Fill bed keep away from them, what stands on one is painted like what is off the plate, and Slice does not slice it."
+msgstr "Desde ahí Acomodar y Llenar plataforma las esquivan, lo que quede encima se pinta como lo que sale de la cama y Laminar no lo lamina."
+
+msgctxt "DeadPixels"
+msgid "You need: a paper printer, scissors and a pencil."
+msgstr "Necesitás: una impresora de papel, una tijera y un lápiz."
+
+msgctxt "DeadPixels"
+msgid "Pick your printer first: the sheet is its screen."
+msgstr "Elegí primero tu impresora: la hoja es su pantalla."
+
+msgctxt "DeadPixels"
+msgid "{} zones are marked on this printer already; the sheet shows them."
+msgstr "Esta impresora ya tiene {} zonas marcadas; la hoja las muestra."
+
+msgctxt "DeadPixels"
+msgid "Print the sheet"
+msgstr "Imprimí la hoja"
+
+msgctxt "DeadPixels"
+msgid "Save it and print it at actual size: 100 %, with no fit to page. The screen may take more than one page."
+msgstr "Guardala e imprimila a tamaño real: 100 %, sin ajustar a la página. La pantalla puede ocupar más de una hoja."
+
+msgctxt "DeadPixels"
+msgid "Check it with a ruler: the one at the top of the sheet measures 50 mm. If it does not, print it again at actual size."
+msgstr "Controlala con una regla: la de arriba de la hoja mide 50 mm. Si no, volvé a imprimirla a tamaño real."
+
+msgctxt "DeadPixels"
+msgid "Save the sheet (PDF)…"
+msgstr "Guardar la hoja (PDF)…"
+
+msgctxt "DeadPixels"
+msgid "Cut it out"
+msgstr "Recortala"
+
+msgctxt "DeadPixels"
+msgid "Cut along the dashed line. The thick line inside it is the edge of the screen; the band with the letters and numbers stays, it rests on the frame round the screen."
+msgstr "Recortá por la línea punteada. La línea gruesa de adentro es el borde de la pantalla; la franja con letras y números queda, se apoya sobre el marco de la pantalla."
+
+msgctxt "DeadPixels"
+msgid "On more than one page, cut the edges with no band right on their line and butt them together, the names of the cells lined up."
+msgstr "Si son varias hojas, los bordes sin franja se cortan justo sobre su línea y se juntan, con los nombres de las celdas alineados."
+
+msgctxt "DeadPixels"
+msgid "Lay it on the screen"
+msgstr "Apoyala sobre la pantalla"
+
+msgctxt "DeadPixels"
+msgid "Take the vat out and wipe the screen clean. Lay the sheet on it with FRONT toward the front of the printer."
+msgstr "Sacá la cuba y limpiá la pantalla. Apoyá la hoja con FRENTE hacia el frente de la impresora."
+
+msgctxt "DeadPixels"
+msgid "Do not press on the screen. A strip of tape on the band holds the sheet still."
+msgstr "No apretes la pantalla. Un poco de cinta sobre la franja sostiene la hoja quieta."
+
+msgctxt "DeadPixels"
+msgid "Light the screen"
+msgstr "Prendé la pantalla"
+
+msgctxt "DeadPixels"
+msgid "Run the printer's cleaning or exposure test: the whole screen lights up behind the paper. Slide the sheet until its thick edge meets the edge of the light."
+msgstr "Corré la prueba de limpieza o de exposición de la impresora: toda la pantalla se ilumina detrás del papel. Corré la hoja hasta que el borde grueso coincida con el borde de la luz."
+
+msgctxt "DeadPixels"
+msgid "Where it stays dark, the pixels are dead: circle them lightly with the pencil. Do not look at the light for long, and turn the test off when you are done."
+msgstr "Donde queda oscuro, los píxeles están muertos: marcalos suave con el lápiz, con un círculo. No mires la luz mucho rato y apagá la prueba cuando termines."
+
+msgctxt "DeadPixels"
+msgid "Mark the same cells on the plate"
+msgstr "Marcá las mismas celdas en la cama"
+
+msgctxt "DeadPixels"
+msgid "Click a cell to mark it, or drag over several. The status bar names the cell under the cursor as the sheet does: C7 is the third column from the left, the seventh row from the front."
+msgstr "Un clic marca una celda, arrastrar marca varias. La barra de abajo dice qué celda está bajo el cursor, con el mismo nombre que en la hoja: C7 es la tercera columna desde la izquierda y la séptima fila desde el frente."
+
+msgctxt "DeadPixels"
+msgid "A drag that starts on a marked cell clears the cells it covers. The zones are this printer's own; Mark dead zones, in Scene settings, puts the tool away."
+msgstr "Un arrastre que empieza en una celda marcada borra las que cubre. Las zonas son de esta impresora; Marcar zonas muertas, en Ajustes de escena, guarda la herramienta."
+
+msgctxt "DeadPixels"
+msgid "Mark them on the plate"
+msgstr "Marcarlas en la cama"
+
+msgctxt "DeadPixels"
+msgid "Back"
+msgstr "Atrás"
+
+msgctxt "DeadPixels"
+msgid "Start"
+msgstr "Empezar"
+
+msgctxt "DeadPixels"
+msgid "Next"
+msgstr "Siguiente"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Calibrate resin"
+msgstr "Calibrar resina"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Close"
+msgstr "Cerrar"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Step {} of {}"
+msgstr "Paso {} de {}"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Quick check, with calipers"
+msgstr "Revisión rápida, con calibre"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "A small piece, 77 × 34 mm, printed flat on the plate with no supports and no raft. Its blocks, read in X and in Y, tell apart how much the print grows or shrinks (scale) from how far the walls grow past where they were drawn (the light bleeding into the resin). Holes, pins, slits and a column on the plate say the rest."
+msgstr "Una pieza chica, de 77 × 34 mm, que se imprime plana sobre la cama, sin soportes ni balsa. Sus bloques, medidos en X y en Y, separan cuánto crece o se achica la impresión (la escala) de cuánto crecen las paredes más allá de donde se dibujaron (la luz que se corre en la resina). Agujeros, pernos, ranuras y una columna sobre la cama dicen el resto."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "You need: calipers, nothing else (drill bits help with the holes, if you have some). Print it with the printer and resin you calibrate, wash and cure it as always, and read it cold."
+msgstr "Hace falta: un calibre, nada más (si tenés mechas, ayudan con los agujeros). Imprimila con la impresora y la resina que calibrás, lavala y curala como siempre, y medila fría."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Full calibration: exposure curve"
+msgstr "Calibración completa: curva de exposición"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Needs a micrometer, to read layers a few hundredths thick. Coming later."
+msgstr "Necesita un micrómetro, para medir capas de pocas centésimas. Más adelante."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Place the piece on the plate"
+msgstr "Poner la pieza en la cama"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "I printed it: read it"
+msgstr "Ya la imprimí: medir"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Before reading"
+msgstr "Antes de medir"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Read the piece washed, cured and cold: warm resin is still soft and a little bigger. Close the calipers gently, halfway up each wall, never on the bottom edge. The point of the base shows +X."
+msgstr "Medí la pieza lavada, curada y fría: la resina tibia todavía está blanda y un poco más grande. Cerrá el calibre suave, a media altura de cada pared, nunca en el borde de abajo. La punta de la base marca +X."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Everything is optional: skip what you can't read, two blocks per axis are enough."
+msgstr "Todo es opcional: saltá lo que no puedas medir, con dos bloques por eje alcanza."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Room temperature"
+msgstr "Temperatura ambiente"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Notes"
+msgstr "Notas"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Batch, film, anything to remember"
+msgstr "Lote, film, lo que quieras recordar"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The blocks, along X"
+msgstr "Los bloques, en X"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Close the calipers on each block from left to right, the way the point of the base shows. Write what they read."
+msgstr "Cerrá el calibre sobre cada bloque de izquierda a derecha, hacia donde marca la punta de la base. Anotá lo que dice."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Block of 16 mm"
+msgstr "Bloque de 16 mm"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Block of 8 mm"
+msgstr "Bloque de 8 mm"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Block of 4 mm"
+msgstr "Bloque de 4 mm"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The blocks, along Y"
+msgstr "Los bloques, en Y"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Now from front to back: turn the calipers a quarter turn. A screen's pixels are not always square, so each axis gets its own numbers."
+msgstr "Ahora de adelante hacia atrás: girá el calibre un cuarto de vuelta. Los píxeles de una pantalla no siempre son cuadrados, así que cada eje tiene sus números."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The holes (optional)"
+msgstr "Los agujeros (opcional)"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The thickest bit that goes into each hole by hand, shank first, without forcing."
+msgstr "La mecha más gruesa que entra en cada agujero a mano, por el lado liso, sin forzar."
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Hole of {} mm"
+msgstr "Agujero de {} mm"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The pins"
+msgstr "Los pernos"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Which is the thinnest pin that stood whole, from its foot to its top?"
+msgstr "¿Cuál es el perno más fino que quedó entero, del pie a la punta?"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "None"
+msgstr "Ninguno"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The slits"
+msgstr "Las ranuras"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Hold the piece against a light: a slit is open if you see the light through it all along. Which is the thinnest still open? The ones side by side along X, then the ones stacked along Y."
+msgstr "Mirá la pieza contra una luz: una ranura está abierta si se ve la luz a lo largo de toda ella. ¿Cuál es la más fina que sigue abierta? Primero las que están una al lado de otra en X, después las apiladas en Y."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Along X (mm)"
+msgstr "En X (mm)"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "All closed"
+msgstr "Todas cerradas"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Along Y (mm)"
+msgstr "En Y (mm)"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The elephant's foot"
+msgstr "La pata de elefante"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The column stands on the plate, beside the base. Its first layers get more light and spread. Measure it along X right at the bottom, then near its top."
+msgstr "La columna está sobre la cama, al lado de la base. Sus primeras capas reciben más luz y se ensanchan. Medila en X bien abajo, y después cerca de arriba."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "At the bottom"
+msgstr "Abajo"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Near the top"
+msgstr "Cerca de arriba"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Saved with this printer and resin."
+msgstr "Guardada con esta impresora y resina."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Back"
+msgstr "Atrás"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Next"
+msgstr "Siguiente"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "See the result"
+msgstr "Ver el resultado"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Save"
+msgstr "Guardar"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Not enough readings: two blocks along one axis are needed"
+msgstr "Faltan medidas: hacen falta dos bloques en un eje"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Well calibrated: the piece comes out as drawn"
+msgstr "Bien calibrada: la pieza sale como se dibujó"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Worth adjusting"
+msgstr "Conviene ajustar"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Check a reading before trusting the rest"
+msgstr "Revisá una medida antes de confiar en el resto"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Block of {} mm along X"
+msgstr "Bloque de {} mm en X"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Block of {} mm along Y"
+msgstr "Bloque de {} mm en Y"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The column"
+msgstr "La columna"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Bit in the hole of {} mm"
+msgstr "Mecha en el agujero de {} mm"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Check: {}"
+msgstr "Revisá: {}"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Scale along {}"
+msgstr "Escala en {}"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Each wall along {}"
+msgstr "Cada pared en {}"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The holes close by"
+msgstr "Los agujeros se cierran"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Elephant's foot, per side"
+msgstr "Pata de elefante, por lado"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Thinnest pin that stood"
+msgstr "Perno más fino entero"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "none"
+msgstr "ninguno"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "all closed"
+msgstr "todas cerradas"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Thinnest slit open along {}"
+msgstr "Ranura más fina abierta en {}"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "A reading is more than 1 mm off what was drawn: go back and check it, it is likely a slip."
+msgstr "Una medida se aleja más de 1 mm de lo dibujado: volvé a revisarla, seguro fue un error al anotar."
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Scale: set the resin's scale compensation to {} (Printer & resin, edit the resin)."
+msgstr "Escala: poné la compensación de escala de la resina en {} (Impresora y resina, editar la resina)."
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "The walls grow: there is light to spare. Try the normal exposure at {} s instead of {} s and print the piece again."
+msgstr "Las paredes crecen: sobra luz. Probá la exposición normal en {} s en vez de {} s y volvé a imprimir la pieza."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The walls grow: there is light to spare. Try a normal exposure 10 % shorter and print the piece again."
+msgstr "Las paredes crecen: sobra luz. Probá una exposición normal un 10 % más corta y volvé a imprimir la pieza."
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "The walls shrink: the light falls short. Try the normal exposure at {} s instead of {} s and print the piece again."
+msgstr "Las paredes se achican: falta luz. Probá la exposición normal en {} s en vez de {} s y volvé a imprimir la pieza."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The walls shrink: the light falls short. Try a normal exposure 10 % longer and print the piece again."
+msgstr "Las paredes se achican: falta luz. Probá una exposición normal un 10 % más larga y volvé a imprimir la pieza."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The exposure is right for the walls."
+msgstr "La exposición está bien para las paredes."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "The first layers spread: a shorter bottom exposure, or fewer bottom layers, makes the foot smaller."
+msgstr "Las primeras capas se ensanchan: una exposición de base más corta, o menos capas de base, achica la pata."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Pick a printer and a resin first to keep the reading"
+msgstr "Elegí una impresora y una resina para poder guardar la medición"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "well calibrated"
+msgstr "bien calibrada"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "worth adjusting"
+msgstr "conviene ajustar"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "incomplete"
+msgstr "incompleta"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Last reading with this printer and resin: {}, {}."
+msgstr "Última medición con esta impresora y resina: {}, {}."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "XY calibration piece"
+msgstr "Pieza de calibración XY"
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Calibrate Resin…"
+msgstr "Calibrar resina…"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Hold the piece up to a light and look through the holes from below. Which is the thinnest one you see the light through?"
+msgstr "Levantá la pieza contra una luz y mirá los agujeros desde abajo. ¿Cuál es el más fino por el que ves la luz?"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Then read the two biggest from the inside: put the small upper jaws of the calipers in the hole and open them until they touch its walls, without forcing."
+msgstr "Después medí los dos más grandes por dentro: meté las puntitas de arriba del calibre en el agujero y abrilas hasta que toquen las paredes, sin forzar."
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "With drill bits, if you have them"
+msgstr "Con mechas, si tenés"
+
+#: src/calibration_wizard.rs
+#, rust-format
+msgctxt "Calibration"
+msgid "Hole of {} mm, from the inside"
+msgstr "Agujero de {} mm, por dentro"
+
+#: src/calibration_wizard.rs
+msgctxt "Calibration"
+msgid "Thinnest hole the light comes through"
+msgstr "Agujero más fino por el que pasa la luz"
+
+msgctxt "Inspector"
+msgid "MARKING DEAD PIXELS"
+msgstr "MARCANDO PÍXELES MUERTOS"
+
+msgctxt "Inspector"
+msgid "Click or drag cells · from a marked cell, a drag clears · Esc ends"
+msgstr "Clic o arrastre marca celdas · desde una marcada, borra · Esc termina"
+
+msgctxt "Inspector"
+msgid "Done: leave marking"
+msgstr "Listo: salir del modo"
+
+msgctxt "MenuBar"
+msgid "Edit Dead Zones"
+msgstr "Editar zonas muertas"
+
+msgctxt "DeadPixels"
+msgid "I have the sheet: go to marking"
+msgstr "Ya tengo la hoja: ir a marcar"
+
+#: src/slice_run.rs
+msgctxt "SlicePanel"
+msgid "Slice is up to date. Anti-aliasing is off."
+msgstr "El laminado está al día. Antialiasing apagado."
+
+#: src/slice_run.rs
+msgctxt "SlicePanel"
+msgid "Slice is up to date. Anti-aliasing x{} is applied when you export."
+msgstr "El laminado está al día. El antialiasing x{} se aplica al exportar."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with a Lasso"
+msgstr "Separar con un lazo"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with a lasso: the bodies inside go to their own object"
+msgstr "Separar con un lazo: las partes de adentro pasan a ser un objeto aparte"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Drag a loop around the parts of the selected model that should become their own object: a part the loop cuts stays where it is. Esc puts the lasso away."
+msgstr "Arrastrá un lazo alrededor de las partes del modelo elegido que tienen que ser un objeto aparte: una parte que el lazo corta se queda donde está. Esc guarda el lazo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Select the model whose parts the lasso should split."
+msgstr "Elegí el modelo cuyas partes tiene que separar el lazo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "This object was hollowed as a whole, so it is not split: undo the hollow, split the object, and hollow the parts you keep."
+msgstr "Este objeto se ahuecó entero, así que no se separa: deshacé el ahuecado, separá el objeto y ahuecá las partes que quedan."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: the loop crosses 1 part and holds none whole."
+msgid_plural "Nothing was split: the loop crosses {n} parts and holds none whole."
+msgstr[0] "No se separó nada: el lazo corta 1 parte y no tiene ninguna entera adentro."
+msgstr[1] "No se separó nada: el lazo corta {n} partes y no tiene ninguna entera adentro."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: the loop holds none of the parts of the selected model, or all of them."
+msgstr "No se separó nada: el lazo no tiene ninguna parte del modelo elegido, o las tiene todas."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split what the loop holds into its own object. 1 part the loop crosses stayed."
+msgid_plural "Split what the loop holds into its own object. {n} parts the loop crosses stayed."
+msgstr[0] "Lo que está dentro del lazo pasó a ser un objeto aparte. 1 parte que el lazo corta se quedó."
+msgstr[1] "Lo que está dentro del lazo pasó a ser un objeto aparte. {n} partes que el lazo corta se quedaron."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split what the loop holds into its own object."
+msgstr "Lo que está dentro del lazo pasó a ser un objeto aparte."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with Lines"
+msgstr "Separar con líneas"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with lines: seen from above, each line drawn across the plate splits the parts"
+msgstr "Separar con líneas: vista desde arriba, cada línea que dibujás sobre la cama separa las partes"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Draw lines across the plate between the parts: a line that stops short goes on to the edge. Split, or Enter, splits them into the zones the lines make, one object per zone. Esc drops the lines, then puts the tool away."
+msgstr "Dibujá líneas sobre la cama entre las partes: una línea que no llega al borde sigue sola hasta el borde. Separar, o Enter, las separa en las zonas que arman las líneas, un objeto por zona. Esc borra las líneas y después guarda la herramienta."
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "SPLIT WITH LINES"
+msgstr "SEPARAR CON LÍNEAS"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "SPLIT WITH LINES · {n} LINE"
+msgid_plural "SPLIT WITH LINES · {n} LINES"
+msgstr[0] "SEPARAR CON LÍNEAS · {n} LÍNEA"
+msgstr[1] "SEPARAR CON LÍNEAS · {n} LÍNEAS"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Remove last"
+msgstr "Quitar la última"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split"
+msgstr "Separar"
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Draw the lines between the parts: they split together when you press Split."
+msgstr "Dibujá las líneas entre las partes: se separa todo junto cuando apretás Separar."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "1 object will be left."
+msgid_plural "{n} objects will be left."
+msgstr[0] "Va a quedar 1 objeto."
+msgstr[1] "Van a quedar {n} objetos."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "These lines split nothing yet: every part stands on the same side."
+msgstr "Estas líneas todavía no separan nada: todas las partes quedan del mismo lado."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "There is no model on this plate for the lines to split."
+msgstr "No hay ningún modelo en esta cama para que las líneas separen."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "These lines are too short to split anything."
+msgstr "Estas líneas son demasiado cortas para separar algo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: every part stands on the same side of the lines."
+msgstr "No se separó nada: todas las partes quedan del mismo lado de las líneas."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split into 1 object. Parts a line crosses went to the side their middle is on."
+msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
+msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
+msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."

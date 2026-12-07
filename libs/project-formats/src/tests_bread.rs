@@ -66,6 +66,7 @@ fn payload() -> ProjectPayload {
         hidden: Vec::new(),
         locked: Vec::new(),
         metadata: Vec::new(),
+        others: Default::default(),
     }
 }
 
@@ -241,8 +242,10 @@ fn settings_of_a_newer_version_open_the_scene_as_a_project_without_them() {
         &[],
         None,
         &[],
+        &Default::default(),
     )
-    .unwrap();
+    .unwrap()
+    .0;
     let bytes = bread_format::write_file(&file, Vec::new()).unwrap();
     let loaded = read_bread_project(Cursor::new(bytes)).unwrap();
     assert_eq!(
@@ -397,9 +400,41 @@ fn the_conformance_files_open_or_are_refused() {
     assert!(valid.len() >= 18, "the valid files are there");
     for path in valid {
         let bytes = std::fs::read(&path).unwrap();
-        if let Err(e) = read_bread_project(Cursor::new(bytes)) {
-            panic!("{} does not open: {e}", path.display());
+        let project = match read_bread_project(Cursor::new(bytes.clone())) {
+            Ok(project) => project,
+            Err(e) => panic!("{} does not open: {e}", path.display()),
+        };
+        // Saved again without a change, it keeps what Breadslicer does not
+        // own (#801): the writer checks it against the file it came from.
+        let mut saved = Vec::new();
+        if let Err(e) = write_bread_project_with_progress(
+            &project.scene,
+            project.payload.as_ref().unwrap(),
+            EmbedProfiles::No,
+            &project.supports,
+            &project.hollows,
+            None,
+            &mut saved,
+            |_| {},
+        ) {
+            panic!("{} does not save again: {e}", path.display());
         }
+        let (before, after) = (
+            bread_format::read_file(bytes.as_slice()).unwrap(),
+            bread_format::read_file(saved.as_slice()).unwrap(),
+        );
+        assert_eq!(
+            after.program_data.len(),
+            before.program_data.len(),
+            "{}",
+            path.display()
+        );
+        assert_eq!(
+            after.volumes.len(),
+            before.volumes.len(),
+            "{}",
+            path.display()
+        );
     }
     let invalid = conformance("invalid");
     assert!(invalid.len() >= 19, "the invalid files are there");
@@ -491,7 +526,7 @@ fn the_roles_of_leaves_come_back_with_the_file() {
         .unwrap();
     scene.add_root(leaf).unwrap();
 
-    let file = to_file(&scene, None, &[], &[], None, &[]).unwrap();
+    let (file, _) = to_file(&scene, None, &[], &[], None, &[], &Default::default()).unwrap();
     assert_eq!(file.roles.len(), 3, "the model leaves hold no role");
     let bytes = write(&scene, &ProjectPayload::default(), &[]);
     let opened = read_bread_project(Cursor::new(bytes)).unwrap();

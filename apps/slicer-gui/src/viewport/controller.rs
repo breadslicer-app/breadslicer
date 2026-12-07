@@ -150,16 +150,11 @@ type SliceClick = Rc<dyn Fn(f32, f32)>;
 /// What reloads models from their files (#721).
 type ReloadHook = Rc<dyn Fn(Vec<sc_scene::NodeId>)>;
 /// Where a dead zone being drawn started and is now, on its plate (#726).
-type ZoneDrawing = (u32, [f64; 2], [f64; 2]);
+/// A drag of the dead zones' tool (#783): its plate, where it started and
+/// where it is, and whether it clears.
+type ZoneDrawing = (u32, [f64; 2], [f64; 2], bool);
 /// What an edit of the dead zones goes to (#726).
 type DeadZoneHook = Rc<dyn Fn(crate::dead_zones::DeadZoneEdit)>;
-/// The overlay the dead zones were joined to, their marks, and the two
-/// joined (#726).
-type JoinedMarks = (
-    Option<crate::mesh_render::Overlay>,
-    crate::mesh_render::Overlay,
-    crate::mesh_render::Overlay,
-);
 pub(crate) struct ViewportController {
     ui: slint::Weak<MainWindow>,
     session: SessionState,
@@ -296,9 +291,10 @@ pub(crate) struct ViewportController {
     dead_zones: RefCell<(Vec<crate::dead_zones::DeadZone>, u32)>,
     dead_zone_tool: Cell<bool>,
     dead_zone_drawing: Cell<Option<ZoneDrawing>>,
+    /// The plate and the point under the cursor with the tool armed (#783).
+    dead_zone_hover: Cell<Option<(u32, [f64; 2])>>,
     on_dead_zone_edit: RefCell<Option<DeadZoneHook>>,
     dead_zone_marks: RefCell<Option<crate::mesh_render::Overlay>>,
-    dead_zone_joined: RefCell<Option<JoinedMarks>>,
     /// The drag tool armed, for tests that run without a window.
     #[cfg(test)]
     drag_tool_for_test: Cell<Option<SupportDragKind>>,
@@ -321,6 +317,20 @@ pub(crate) struct ViewportController {
     /// viewport pixels, and who takes the region it closes.
     lasso: RefCell<Option<Vec<[f32; 2]>>>,
     lasso_handler: RefCell<Option<LassoHandler>>,
+    /// Who takes the region of a lasso drawn in Prepare (#815).
+    split_lasso_handler: RefCell<Option<LassoHandler>>,
+    /// Who is told the lines drawn across the plate in Prepare, in world
+    /// X/Y, each time they change (#817): it says what they would split.
+    split_lines_handler: RefCell<Option<LinesHandler>>,
+    /// The lines drawn across the plate and not applied yet (#817): they
+    /// split together when the person says so.
+    lines_pending: RefCell<Vec<Vec<[f32; 2]>>>,
+    /// The lines' picture last handed to the window, so a frame that does
+    /// not move them does not hand it again.
+    lines_shown: RefCell<String>,
+    /// The camera as it was before the lines tool turned it to look down
+    /// on the plate (#817); it comes back when the tool is put away.
+    lines_camera: RefCell<Option<crate::camera::OrbitCamera>>,
     /// The Cut tool (#56): who is offered the pointer in the Transform tab
     /// first while it is open, and a press it took: where, and whether it
     /// has moved yet.
@@ -360,6 +370,8 @@ type FocusCache = RefCell<
 
 /// Who takes the region a lasso stroke closes.
 type LassoHandler = Rc<dyn Fn(LassoRegion)>;
+/// Who takes a line drawn across the plate, its points in world X/Y.
+type LinesHandler = Rc<dyn Fn(&[Vec<[f32; 2]>])>;
 
 /// How far a press the Cut tool took moves before it is a drag, pixels.
 const CUT_DRAG_PX: f32 = 3.0;
@@ -482,9 +494,9 @@ impl ViewportController {
             dead_zones: RefCell::new((Vec::new(), 1)),
             dead_zone_tool: Cell::new(false),
             dead_zone_drawing: Cell::new(None),
+            dead_zone_hover: Cell::new(None),
             on_dead_zone_edit: RefCell::new(None),
             dead_zone_marks: RefCell::new(None),
-            dead_zone_joined: RefCell::new(None),
             #[cfg(test)]
             drag_tool_for_test: Cell::new(None),
             surface_brush: RefCell::new(None),
@@ -496,6 +508,11 @@ impl ViewportController {
             brush_waiting: Cell::new(None),
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
+            split_lasso_handler: RefCell::new(None),
+            split_lines_handler: RefCell::new(None),
+            lines_pending: RefCell::new(Vec::new()),
+            lines_shown: RefCell::new(String::new()),
+            lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -578,9 +595,9 @@ impl ViewportController {
             dead_zones: RefCell::new((Vec::new(), 1)),
             dead_zone_tool: Cell::new(false),
             dead_zone_drawing: Cell::new(None),
+            dead_zone_hover: Cell::new(None),
             on_dead_zone_edit: RefCell::new(None),
             dead_zone_marks: RefCell::new(None),
-            dead_zone_joined: RefCell::new(None),
             #[cfg(test)]
             drag_tool_for_test: Cell::new(None),
             surface_brush: RefCell::new(None),
@@ -592,6 +609,11 @@ impl ViewportController {
             brush_waiting: Cell::new(None),
             lasso: RefCell::new(None),
             lasso_handler: RefCell::new(None),
+            split_lasso_handler: RefCell::new(None),
+            split_lines_handler: RefCell::new(None),
+            lines_pending: RefCell::new(Vec::new()),
+            lines_shown: RefCell::new(String::new()),
+            lines_camera: RefCell::new(None),
             cut_handles: RefCell::new(None),
             part_handles: RefCell::new(None),
             pointer_mods: Cell::new((false, false)),
@@ -1283,6 +1305,10 @@ impl ViewportController {
         self.input.modal_revision.set(None);
         self.mirror_modal_to_ui();
         self.camera.reset();
+        // A camera the lines tool kept, and the lines not applied, belong
+        // to the scene that went (#817).
+        self.lines_camera.borrow_mut().take();
+        self.drop_lines();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_has_scene(true);
             self.refresh_object_list_on(&ui);
@@ -1316,6 +1342,10 @@ impl ViewportController {
     /// and held-arrow bitset.
     fn on_scene_cleared(&self) {
         self.camera.reset();
+        // A camera the lines tool kept, and the lines not applied, belong
+        // to the scene that went (#817).
+        self.lines_camera.borrow_mut().take();
+        self.drop_lines();
         self.render.set_frame(FrameState::default());
         self.input.reset();
         self.mirror_modal_to_ui();
@@ -2166,6 +2196,21 @@ impl ViewportController {
         Some(raster)
     }
 
+    /// The cap that closes the 3D cut on layer `layer` of the held slice
+    /// (#776): its polygons as triangles, with the highlighted finding's
+    /// pixels on that layer over them (#409).
+    pub(crate) fn cap_shape(
+        &self,
+        layer: u32,
+        build_volume: &BuildVolume,
+    ) -> Option<crate::slice_cap::CapShape> {
+        let document = self.session.document();
+        document.with_slice_layer(layer, |l| {
+            let rects = self.review_highlight_rects(l.z_mm());
+            crate::slice_cap::build_cap_shape(l, &rects, build_volume)
+        })
+    }
+
     /// The highlighted finding's pixels (#409) on the layer cut at `z_mm`, as
     /// `[x0, y0, x1, y1]` rectangles in printer-frame mm, centred on the
     /// plate.
@@ -2208,6 +2253,9 @@ impl ViewportController {
     /// drag in progress, else the selection, else the camera's target. The
     /// marker shows the pivot for a moment.
     pub(crate) fn on_orbit_step(&self, horizontal: i32, vertical: i32) {
+        if self.lines_camera.borrow().is_some() {
+            return;
+        }
         let Some(vp) = self.render.viewport() else {
             return;
         };
@@ -2255,6 +2303,10 @@ impl ViewportController {
     }
 
     pub(crate) fn on_rotate(&self, delta: ScreenDelta) {
+        // The lines tool looks straight down on the plate (#817).
+        if self.lines_camera.borrow().is_some() {
+            return;
+        }
         if let OrbitDrag::Armed(cursor) = self.camera.orbit_drag() {
             self.hold_orbit_pivot(cursor);
         }
@@ -3163,6 +3215,11 @@ impl ViewportController {
         self.redraw_dead_zones();
     }
 
+    /// The dead zones of the printer in use (#726), as this window shows them.
+    pub(crate) fn dead_zones(&self) -> Vec<crate::dead_zones::DeadZone> {
+        self.dead_zones.borrow().0.clone()
+    }
+
     /// Sets what a drawing of a dead zone goes to (#726).
     pub(crate) fn set_on_dead_zone_edit(&self, edit: Rc<dyn Fn(crate::dead_zones::DeadZoneEdit)>) {
         *self.on_dead_zone_edit.borrow_mut() = Some(edit);
@@ -3172,13 +3229,14 @@ impl ViewportController {
     pub(crate) fn set_dead_zone_tool(&self, on: bool) {
         self.dead_zone_tool.set(on);
         self.dead_zone_drawing.set(None);
+        self.dead_zone_hover.set(None);
         self.redraw_dead_zones();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_dead_zone_tool(on);
             ui.set_status_notice(if on {
                 ctr!(
                     "DeadZones",
-                    "Drag on the plate where the screen's pixels are dead; click a zone to take it away."
+                    "Mark the screen's dead pixels cell by cell: click a cell, or drag over several. A drag that starts on a marked cell clears. Esc or Done ends."
                 )
             } else {
                 Default::default()
@@ -3188,14 +3246,64 @@ impl ViewportController {
 
     fn redraw_dead_zones(&self) {
         let (zones, plates) = self.dead_zones.borrow().clone();
+        let volume = self.session.build_volume();
+        let grid = crate::dead_zones::CellGrid::of(&volume);
         let drawing = self
             .dead_zone_drawing
             .get()
-            .map(|(plate, a, b)| (plate, crate::dead_zones::DeadZone::between(a, b)));
-        let volume = self.session.build_volume();
+            .map(|(plate, a, b, clears)| (plate, grid.span(a, b), clears));
+        let hover = self
+            .dead_zone_hover
+            .get()
+            .and_then(|(plate, p)| Some((plate, grid.cell_at(p)?)))
+            .map(|(plate, (col, row))| (plate, grid.cell(col, row)));
+        let tool = crate::dead_zones::ZoneTool { drawing, hover };
         *self.dead_zone_marks.borrow_mut() =
-            crate::dead_zones::overlay(&volume, plates, &zones, drawing);
+            crate::dead_zones::overlay(&volume, plates, &zones, tool);
         self.mark_dirty();
+    }
+
+    /// The dead zones in use, as the scene shader paints them (#783).
+    fn dead_zone_rects(&self) -> Vec<[f32; 4]> {
+        self.dead_zones
+            .borrow()
+            .0
+            .iter()
+            .map(|z| {
+                [
+                    z.min[0] as f32,
+                    z.min[1] as f32,
+                    z.max[0] as f32,
+                    z.max[1] as f32,
+                ]
+            })
+            .collect()
+    }
+
+    /// Says in the status bar which cell is under the cursor (#783).
+    fn tell_dead_zone_cell(&self, p: Option<[f64; 2]>) {
+        let grid = crate::dead_zones::CellGrid::of(&self.session.build_volume());
+        let text = match p.and_then(|p| grid.cell_at(p)) {
+            Some((col, row)) => {
+                let cell = grid.cell(col, row);
+                let x0 = cell.min[0] + grid.width / 2.0;
+                let y0 = cell.min[1] + grid.depth / 2.0;
+                let name = crate::dead_zones::cell_name(col, row);
+                format!(
+                    "{} · X {}–{} mm, Y {}–{} mm",
+                    ctr!("DeadZones", "Cell {}", name),
+                    x0.round(),
+                    (x0 + crate::dead_zones::CELL_MM).min(grid.width).round(),
+                    y0.round(),
+                    (y0 + crate::dead_zones::CELL_MM).min(grid.depth).round()
+                )
+                .into()
+            }
+            None => Default::default(),
+        };
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_status_notice(text);
+        }
     }
 
     /// Where `cursor` meets the plate's floor: the plate, and the point
@@ -3223,19 +3331,28 @@ impl ViewportController {
             return false;
         }
         if let Some((plate, p)) = self.floor_under(cursor) {
-            self.dead_zone_drawing.set(Some((plate, p, p)));
+            let clears = self.dead_zones.borrow().0.iter().any(|z| z.holds(p));
+            self.dead_zone_drawing.set(Some((plate, p, p, clears)));
+            self.redraw_dead_zones();
         }
         true
     }
 
     fn dead_zone_move(&self, cursor: ScreenPoint) -> bool {
-        let Some((plate, a, _)) = self.dead_zone_drawing.get() else {
+        if !self.dead_zone_tool.get() {
+            return false;
+        }
+        let under = self.floor_under(cursor);
+        self.dead_zone_hover.set(under);
+        self.tell_dead_zone_cell(under.map(|(_, p)| p));
+        let Some((plate, a, _, clears)) = self.dead_zone_drawing.get() else {
+            self.redraw_dead_zones();
             return false;
         };
-        if let Some((_, b)) = self.floor_under(cursor) {
-            self.dead_zone_drawing.set(Some((plate, a, b)));
-            self.redraw_dead_zones();
+        if let Some((_, b)) = under {
+            self.dead_zone_drawing.set(Some((plate, a, b, clears)));
         }
+        self.redraw_dead_zones();
         true
     }
 
@@ -3243,49 +3360,22 @@ impl ViewportController {
         if !self.dead_zone_tool.get() {
             return false;
         }
-        let Some((_, a, b)) = self.dead_zone_drawing.take() else {
+        let Some((_, a, b, clears)) = self.dead_zone_drawing.take() else {
             return true;
         };
-        let zone = crate::dead_zones::DeadZone::between(a, b);
-        let edit = if zone.max[0] - zone.min[0] < 0.3 && zone.max[1] - zone.min[1] < 0.3 {
-            // A click: the zone under it goes.
-            let zones = self.dead_zones.borrow().0.clone();
-            zones
-                .iter()
-                .position(|z| z.holds(a))
-                .map(crate::dead_zones::DeadZoneEdit::Remove)
+        let grid = crate::dead_zones::CellGrid::of(&self.session.build_volume());
+        let cells = grid.span(a, b);
+        let edit = if clears {
+            crate::dead_zones::DeadZoneEdit::Clear(cells)
         } else {
-            Some(crate::dead_zones::DeadZoneEdit::Add(zone))
+            crate::dead_zones::DeadZoneEdit::Add(cells)
         };
         self.redraw_dead_zones();
         let on_edit = self.on_dead_zone_edit.borrow().clone();
-        if let (Some(edit), Some(on_edit)) = (edit, on_edit) {
+        if let Some(on_edit) = on_edit {
             on_edit(edit);
         }
         true
-    }
-
-    /// `overlay` with the dead zones' marks (#726).
-    fn with_dead_zones(
-        &self,
-        overlay: Option<crate::mesh_render::Overlay>,
-    ) -> Option<crate::mesh_render::Overlay> {
-        let Some(marks) = self.dead_zone_marks.borrow().clone() else {
-            return overlay;
-        };
-        let Some(base) = overlay else {
-            return Some(marks);
-        };
-        let mut joined = self.dead_zone_joined.borrow_mut();
-        if let Some((b, m, both)) = joined.as_ref()
-            && b.as_ref().is_some_and(|b| Arc::ptr_eq(b, &base))
-            && Arc::ptr_eq(m, &marks)
-        {
-            return Some(both.clone());
-        }
-        let both: crate::mesh_render::Overlay = base.iter().chain(marks.iter()).cloned().collect();
-        *joined = Some((Some(base), marks, both.clone()));
-        Some(both)
     }
 
     /// Sets what reloads models from their files (#721).
@@ -5218,13 +5308,153 @@ impl ViewportController {
         *self.lasso_handler.borrow_mut() = Some(handler);
     }
 
-    /// Whether the Hollow tab's lasso is armed: it takes the left button.
+    /// Who takes the region of a lasso drawn in Prepare: the bodies inside
+    /// it go to their own object (#815).
+    pub(crate) fn set_split_lasso_handler(&self, handler: Rc<dyn Fn(LassoRegion)>) {
+        *self.split_lasso_handler.borrow_mut() = Some(handler);
+    }
+
+    /// Whether a lasso is armed, the Hollow tab's or Prepare's (#815): it
+    /// takes the left button.
     fn lasso_armed(&self) -> bool {
-        self.session.section() == WorkspaceSection::Hollow
+        let Some(ui) = self.ui.upgrade() else {
+            return false;
+        };
+        match self.session.section() {
+            WorkspaceSection::Hollow => ui.get_hollow_lasso_tool(),
+            WorkspaceSection::Transform => ui.get_split_lasso_tool() || ui.get_split_lines_tool(),
+            _ => false,
+        }
+    }
+
+    /// Who is told the lines drawn across the plate in Prepare each time
+    /// they change (#817).
+    pub(crate) fn set_split_lines_handler(&self, handler: LinesHandler) {
+        *self.split_lines_handler.borrow_mut() = Some(handler);
+    }
+
+    /// The lines drawn and not applied yet, taken away: they are applied
+    /// now (#817).
+    pub(crate) fn take_lines(&self) -> Vec<Vec<[f32; 2]>> {
+        let lines = std::mem::take(&mut *self.lines_pending.borrow_mut());
+        self.lines_changed();
+        lines
+    }
+
+    /// Drops the last line drawn and not applied yet (#817).
+    pub(crate) fn drop_last_line(&self) {
+        if self.lines_pending.borrow_mut().pop().is_some() {
+            self.lines_changed();
+        }
+    }
+
+    /// Drops every line drawn and not applied yet (#817).
+    pub(crate) fn drop_lines(&self) {
+        if !self.lines_pending.borrow().is_empty() {
+            self.lines_pending.borrow_mut().clear();
+            self.lines_changed();
+        }
+    }
+
+    /// The lines not applied changed: they are drawn again and their taker
+    /// told.
+    fn lines_changed(&self) {
+        self.show_lasso();
+        let handler = self.split_lines_handler.borrow().clone();
+        if let Some(handler) = handler {
+            let lines = self.lines_pending.borrow().clone();
+            handler(&lines);
+        }
+    }
+
+    /// Whether the lines tool is armed in Prepare (#817).
+    fn lines_armed(&self) -> bool {
+        self.session.section() == WorkspaceSection::Transform
             && self
                 .ui
                 .upgrade()
-                .is_some_and(|ui| ui.get_hollow_lasso_tool())
+                .is_some_and(|ui| ui.get_split_lines_tool())
+    }
+
+    /// The lines tool looks straight down on the active plate in an
+    /// orthographic view while it is armed, and puts the camera back as it
+    /// was when it is put away (#817).
+    fn follow_lines_camera(&self) {
+        let armed = self.lines_armed();
+        let held = self.lines_camera.borrow().is_some();
+        if armed == held {
+            return;
+        }
+        let mut slot = self.camera.camera_cell().borrow_mut();
+        if !armed {
+            // Lines not applied go with the tool.
+            self.drop_lines();
+            let before = self.lines_camera.borrow_mut().take();
+            if let (Some(before), Some(camera)) = (before, slot.as_mut()) {
+                *camera = before;
+            }
+        } else if let Some(camera) = slot.as_mut() {
+            // The card tells what to do before the first line.
+            let handler = self.split_lines_handler.borrow().clone();
+            if let Some(handler) = handler {
+                handler(&[]);
+            }
+            *self.lines_camera.borrow_mut() = Some(camera.clone());
+            camera.orthographic = true;
+            camera.set_axis_view(AxisView::Top);
+            if let Some(vp) = self.render.viewport() {
+                let volume = self.session.build_volume();
+                let at = crate::plates::offset(&volume, self.session.document().plates().active());
+                let mut lo = volume.envelope_min_mm() + at;
+                let mut hi = volume.envelope_max_mm() + at;
+                lo.z = 0.0;
+                hi.z = 0.0;
+                camera.frame_bounds(
+                    lo,
+                    hi,
+                    crate::mesh_render::default_fov_y(),
+                    vp.width() / vp.height().max(1.0),
+                );
+            }
+        }
+        let orthographic = slot.as_ref().is_some_and(|c| c.orthographic);
+        drop(slot);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_orthographic_view(orthographic);
+        }
+        self.mark_dirty();
+    }
+
+    /// The world X/Y where each pixel of `points` looks down onto the plate,
+    /// as the camera sees it now.
+    fn plate_points(&self, points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        let Some(viewport) = self.render.viewport() else {
+            return Vec::new();
+        };
+        let slot = self.camera.camera_cell().borrow();
+        let Some(camera) = slot.as_ref() else {
+            return Vec::new();
+        };
+        let fov = crate::mesh_render::default_fov_y();
+        points
+            .iter()
+            .filter_map(|p| {
+                let ray = picking::ray_from_pixel(
+                    camera,
+                    fov,
+                    viewport.width(),
+                    viewport.height(),
+                    p[0],
+                    p[1],
+                );
+                if ray.direction.z.abs() < 1e-6 {
+                    return None;
+                }
+                let t = -ray.origin.z / ray.direction.z;
+                let at = ray.origin + ray.direction * t;
+                Some([at.x, at.y])
+            })
+            .collect()
     }
 
     /// A left press with the lasso armed starts a stroke there.
@@ -5255,16 +5485,30 @@ impl ViewportController {
     }
 
     /// The release that closes a stroke: the region behind it, as the
-    /// camera sees it now, goes to the Hollow tab. A stroke too small to
-    /// enclose anything is dropped.
+    /// camera sees it now, goes to the tab that armed the lasso. A stroke
+    /// too small to enclose anything is dropped.
     fn lasso_up(&self, cursor: ScreenPoint) -> bool {
         let Some(mut points) = self.lasso.borrow_mut().take() else {
             return false;
         };
         points.push([cursor.x, cursor.y]);
         self.show_lasso();
+        if self.lines_armed() {
+            // The line waits with the others until they are applied
+            // together.
+            let stroke = self.plate_points(&points);
+            if stroke.len() > 1 {
+                self.lines_pending.borrow_mut().push(stroke);
+                self.lines_changed();
+            }
+            return true;
+        }
         let region = self.lasso_region(&points);
-        let handler = self.lasso_handler.borrow().clone();
+        let handler = if self.session.section() == WorkspaceSection::Transform {
+            self.split_lasso_handler.borrow().clone()
+        } else {
+            self.lasso_handler.borrow().clone()
+        };
         if let (Some(region), Some(handler)) = (region, handler) {
             handler(region);
         }
@@ -5286,11 +5530,67 @@ impl ViewportController {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
-        let commands = match self.lasso.borrow().as_ref() {
-            Some(points) if points.len() > 1 => lasso_commands(points),
+        let lines = self.lines_armed();
+        let mut commands = match self.lasso.borrow().as_ref() {
+            Some(points) if points.len() > 1 => lasso_commands(points, !lines),
             _ => String::new(),
         };
-        ui.set_hollow_lasso_commands(commands.into());
+        if lines {
+            commands.push_str(&self.pending_lines_commands());
+            if *self.lines_shown.borrow() != commands {
+                ui.set_split_lines_commands(commands.as_str().into());
+                *self.lines_shown.borrow_mut() = commands;
+            }
+            ui.set_hollow_lasso_commands(Default::default());
+        } else {
+            ui.set_hollow_lasso_commands(commands.into());
+            ui.set_split_lines_commands(Default::default());
+            self.lines_shown.borrow_mut().clear();
+        }
+    }
+
+    /// The lines drawn and not applied yet, each carried on to the edges of
+    /// the active plate as it splits, in viewport pixels as the camera
+    /// sees them now (#817).
+    fn pending_lines_commands(&self) -> String {
+        let pending = self.lines_pending.borrow();
+        if pending.is_empty() {
+            return String::new();
+        }
+        let Some(viewport) = self.render.viewport() else {
+            return String::new();
+        };
+        let slot = self.camera.camera_cell().borrow();
+        let Some(camera) = slot.as_ref() else {
+            return String::new();
+        };
+        let projector = super::box_select::Projector::new(
+            camera,
+            crate::mesh_render::default_fov_y(),
+            viewport.width(),
+            viewport.height(),
+        );
+        let volume = self.session.build_volume();
+        let at = crate::plates::offset(&volume, self.session.document().plates().active());
+        let (lo, hi) = (volume.envelope_min_mm() + at, volume.envelope_max_mm() + at);
+        let (lo, hi) = ([lo.x, lo.y], [hi.x, hi.y]);
+        let reach = (hi[0] - lo[0]).hypot(hi[1] - lo[1]) * 2.0;
+        let mut out = String::new();
+        for stroke in pending.iter() {
+            let Some(carried) = crate::split_lines::carried_on(stroke, reach) else {
+                continue;
+            };
+            for piece in crate::split_lines::clipped_to(&carried, lo, hi) {
+                let pixels: Vec<[f32; 2]> = piece
+                    .iter()
+                    .filter_map(|p| projector.project(glam::Vec3::new(p[0], p[1], 0.0)))
+                    .collect();
+                if pixels.len() > 1 {
+                    out.push_str(&lasso_commands(&pixels, false));
+                }
+            }
+        }
+        out
     }
 
     /// The world region behind the closed curve `points` (viewport pixels),
@@ -5330,6 +5630,7 @@ impl ViewportController {
     pub(crate) fn on_tab_tools_changed(&self) {
         self.cancel_support_drag();
         self.set_preview_overlay(None);
+        self.follow_lines_camera();
         // The lasso hides the supports, and they come back with it (#512).
         self.render.request_redraw();
         if let Some(ui) = self.ui.upgrade() {
@@ -6918,6 +7219,10 @@ impl ViewportController {
         if !self.render.frame().redraw_owed() || self.render.hold_frame() {
             return;
         }
+        // The lines not applied follow a zoom or a pan (#817).
+        if !self.lines_pending.borrow().is_empty() {
+            self.show_lasso();
+        }
 
         let mut renderer_slot = self.render.renderer_cell().borrow_mut();
         let Some(renderer) = renderer_slot.as_mut() else {
@@ -6929,8 +7234,10 @@ impl ViewportController {
             .over(self.overlay.borrow().as_ref(), marks_shown);
         let overlay = self.with_measure(overlay);
         let overlay = self.with_lay_hover(overlay);
-        let overlay = self.with_dead_zones(overlay);
         renderer.set_overlay(overlay.as_ref());
+        // The dead zones lie on the floor (#783): what stands in front hides
+        // them, and what stands on one is painted amber by the shader.
+        renderer.set_floor_marks(self.dead_zone_marks.borrow().as_ref());
         let hints = (self.session.section() == WorkspaceSection::Supports)
             .then(|| self.hint_marks.borrow().clone())
             .flatten();
@@ -6954,6 +7261,7 @@ impl ViewportController {
         renderer.set_support_view_fade(self.support_view_fade());
         renderer.set_hidden_nodes(&self.leaves_hidden_in_view());
         renderer.set_plates(self.session.document().plates());
+        renderer.set_dead_zones(&self.dead_zone_rects());
         renderer.set_dim_all(self.dims_off_plate());
         renderer.set_plate_tools(
             self.plate_tools_shown()
@@ -7073,7 +7381,7 @@ impl ViewportController {
                 .slice_params()
                 .map_or(0, |params| params.plate),
         );
-        let mut build_cap = || self.cap_raster(selected_layer, &build_volume);
+        let mut build_cap = || self.cap_shape(selected_layer, &build_volume);
         match renderer.update_cap(cap_key, &mut build_cap) {
             Ok(()) | Err(RenderError::DeviceLost) => {}
             Err(err) => self.session.loader().note_render_failure(&err),
@@ -7352,8 +7660,9 @@ const LASSO_MAX_POINTS: usize = 512;
 /// The least area, in square pixels, a lasso must enclose to count.
 const LASSO_MIN_AREA_PX: f32 = 64.0;
 
-/// The path commands that draw the lasso stroke `points`, closed.
-fn lasso_commands(points: &[[f32; 2]]) -> String {
+/// The path commands that draw the stroke `points`, `closed` for a lasso,
+/// open for a line (#817).
+fn lasso_commands(points: &[[f32; 2]], closed: bool) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(points.len() * 16);
     for (i, p) in points.iter().enumerate() {
@@ -7365,7 +7674,9 @@ fn lasso_commands(points: &[[f32; 2]]) -> String {
             p[1]
         );
     }
-    out.push('Z');
+    if closed {
+        out.push('Z');
+    }
     out
 }
 

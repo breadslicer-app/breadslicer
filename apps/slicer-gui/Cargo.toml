@@ -1,6 +1,6 @@
 [package]
 name = "sc-slicer-gui"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.3"
 edition.workspace = true
 license = "AGPL-3.0-or-later"
 autotests = false
@@ -21,6 +21,7 @@ mimalloc.workspace = true
 rayon = { workspace = true }
 sc-app-paths = { workspace = true }
 bread-arrange = { workspace = true }
+bread-calibration = { workspace = true }
 bread-cut = { workspace = true }
 bread-orient = { workspace = true }
 sc-geom = { workspace = true }
@@ -52,6 +53,7 @@ chrono = { workspace = true }
 futures-channel = "0.3"
 glam = "0.32.1"
 ico = "0.5"
+krilla = { version = "0.8.2", default-features = false, features = ["simple-text"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 harfrust = "0.8"
 newtypes = "0.6.0"

@@ -306,6 +306,10 @@ pub(crate) struct SupportRun {
     /// The hand click being made off the UI thread, those that came while it
     /// was, and the timer that looks for it.
     pending_click: RefCell<Option<PendingClick>>,
+    /// A press of Reinforce being planned (#247), and the timer that looks
+    /// for its plan.
+    reinforcing: RefCell<Option<Reinforcing>>,
+    reinforce_poll: slint::Timer,
     /// A drag of a Supports tab tool in flight (#3), and the timer that
     /// sends a box's owed rays between the moves.
     drag: RefCell<Option<DragState>>,
@@ -707,11 +711,233 @@ enum EditOp {
     /// with its numbers and on its route where it may take it.
     Imported(Vec<ImportedPlan>),
     /// Gives each of these supports its widths (#247), its route as it is.
-    Reinforce(Vec<(String, PartSizes)>),
+    Reinforce(Vec<(String, Reinforcement)>),
 }
 
-/// How much more a weak spot is made to hold than the frame asked (#247).
-const REINFORCE_MARGIN: f64 = 1.2;
+/// How a weak support is made stronger (#247).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Reinforcement {
+    /// A trunk, a branch or a leaf: these widths for its parts.
+    Parts(PartSizes),
+    /// A bar between two parts of the model (a twig, a stick): this many
+    /// times as wide, both tips and its shaft.
+    Bar(f64),
+}
+
+impl Reinforcement {
+    /// Makes it on `session`; a refusal leaves the session as it was.
+    fn make(&self, session: &mut SupportSession, id: &str) -> Result<(), EditError> {
+        match *self {
+            Reinforcement::Parts(sizes) => session.resize_parts(id, sizes),
+            Reinforcement::Bar(factor) => session.widen_bar(id, factor),
+        }
+    }
+
+    /// This one, then `later` on top of it.
+    fn then(self, later: Self) -> Self {
+        match (self, later) {
+            (Reinforcement::Parts(a), Reinforcement::Parts(b)) => Reinforcement::Parts(PartSizes {
+                tip_mm: b.tip_mm.or(a.tip_mm),
+                trunk_mm: b.trunk_mm.or(a.trunk_mm),
+                foot_mm: b.foot_mm.or(a.foot_mm),
+            }),
+            (Reinforcement::Bar(a), Reinforcement::Bar(b)) => Reinforcement::Bar(a * b),
+            (_, later) => later,
+        }
+    }
+}
+
+/// How support `id` of `session`, at `utilization` with its `part` worst
+/// off, is reinforced (#247); `None` for one with nothing to widen (a
+/// brace).
+pub(crate) fn reinforcement(
+    session: &SupportSession,
+    id: &str,
+    utilization: f64,
+    part: bread_structure::Part,
+) -> Option<Reinforcement> {
+    if session.is_bar(id) {
+        session.bar_tip_mm(id)?;
+        let grow = (utilization / REINFORCE_TO)
+            .cbrt()
+            .clamp(1.05, REINFORCE_MOST);
+        return Some(Reinforcement::Bar(grow));
+    }
+    reinforced_sizes(session, id, utilization, part).map(Reinforcement::Parts)
+}
+
+/// A support widened in a press of Reinforce is widened again only while
+/// it pulls less than this share of what it pulled before (#247).
+const REINFORCE_UNLOADS: f64 = 0.9;
+
+/// The most a press of Reinforce widens a part, all its rounds together
+/// (#247): each round widens it at most [`REINFORCE_MOST`].
+const REINFORCE_PRESS_MOST: f64 = 2.5;
+
+/// `r` for support `id` of `now`, kept within [`REINFORCE_PRESS_MOST`] of
+/// its widths in `original` (#247); `None` once nothing is left to widen.
+fn capped(
+    r: Reinforcement,
+    original: &SupportSession,
+    now: &SupportSession,
+    id: &str,
+) -> Option<Reinforcement> {
+    match r {
+        Reinforcement::Parts(sizes) => {
+            let (was, is) = (original.parts_of(id)?, now.parts_of(id)?);
+            let tip = sizes
+                .tip_mm
+                .map(|mm| mm.min(was.tip_mm * REINFORCE_PRESS_MOST))
+                .filter(|mm| *mm > is.tip_mm * 1.001);
+            let trunk = sizes
+                .trunk_mm
+                .zip(was.trunk_mm)
+                .map(|(mm, was)| mm.min(was * REINFORCE_PRESS_MOST))
+                .filter(|mm| is.trunk_mm.is_some_and(|is| *mm > is * 1.001));
+            (tip.is_some() || trunk.is_some()).then_some(Reinforcement::Parts(PartSizes {
+                tip_mm: tip,
+                trunk_mm: trunk,
+                foot_mm: sizes.foot_mm,
+            }))
+        }
+        Reinforcement::Bar(factor) => {
+            let grown = now.bar_tip_mm(id)? / original.bar_tip_mm(id)?;
+            let factor = factor.min(REINFORCE_PRESS_MOST / grown);
+            (factor > 1.001).then_some(Reinforcement::Bar(factor))
+        }
+    }
+}
+
+/// How many times a press of Reinforce widens and checks again (#247): a
+/// part made wider takes more of the load, so one widening rarely ends it.
+const REINFORCE_ROUNDS: usize = 6;
+
+/// What a press of Reinforce makes (#247): per set, each support and how.
+#[derive(Debug, Default)]
+pub(crate) struct ReinforcePlan {
+    pub(crate) sets: Vec<(NodeId, Vec<(String, Reinforcement)>)>,
+    /// How many times the frame was checked again.
+    pub(crate) rounds: usize,
+    /// The supports still past what they hold after the last check,
+    /// braces included.
+    pub(crate) left: usize,
+    /// The supports a widening loaded more instead of less: left as they
+    /// were, and not offered again.
+    pub(crate) no_help: Vec<(NodeId, String)>,
+}
+
+/// Each support of `plan` made again on `original`, as a press of
+/// Reinforce has them so far.
+fn replayed(
+    original: &Arc<SupportSession>,
+    plan: &[(String, Reinforcement)],
+) -> Arc<SupportSession> {
+    let mut session = original.clone();
+    for (id, r) in plan {
+        let _ = r.make(Arc::make_mut(&mut session), id);
+    }
+    session
+}
+
+/// Widens the weak supports of `job`, checks the frame again, and so on
+/// until none is left that can be widened, or [`REINFORCE_ROUNDS`] (#247).
+/// A support a widening loads more instead of less (a stiffer shaft takes
+/// more of the sideways pull) goes back as it was. `None` once `cancel`
+/// trips.
+pub(crate) fn plan_reinforcement(
+    job: crate::support_frame::ReinforceJob,
+    cancel: &AtomicBool,
+) -> Option<ReinforcePlan> {
+    let crate::support_frame::ReinforceJob {
+        loads,
+        frame,
+        mut sets,
+        mut weak,
+        skip,
+    } = job;
+    let mut plans: Vec<Vec<(String, Reinforcement)>> = vec![Vec::new(); sets.len()];
+    // The sessions as they came: no support grows past [`REINFORCE_PRESS_MOST`]
+    // of what it was, however many rounds.
+    let originals: Vec<Arc<SupportSession>> = sets.iter().map(|d| d.session.clone()).collect();
+    let mut out = ReinforcePlan::default();
+    let left_out = |leaf: NodeId, id: &str, out: &ReinforcePlan| {
+        skip.contains(&(leaf, id.to_owned()))
+            || out.no_help.iter().any(|(l, i)| *l == leaf && i == id)
+    };
+    for _ in 0..REINFORCE_ROUNDS {
+        // What each support widened this round pulled before.
+        let mut widened: Vec<(usize, String, f64)> = Vec::new();
+        for (k, (drawn, list)) in sets.iter_mut().zip(&weak).enumerate() {
+            for (id, u, part) in list {
+                if left_out(drawn.leaf, id, &out) {
+                    continue;
+                }
+                let Some(r) = reinforcement(&drawn.session, id, *u, *part)
+                    .and_then(|r| capped(r, &originals[k], &drawn.session, id))
+                else {
+                    continue;
+                };
+                if r.make(Arc::make_mut(&mut drawn.session), id).is_err() {
+                    continue;
+                }
+                widened.push((k, id.clone(), *u));
+                let plan = &mut plans[k];
+                match plan.iter_mut().find(|(planned, _)| planned == id) {
+                    Some((_, was)) => *was = was.then(r),
+                    None => plan.push((id.clone(), r)),
+                }
+            }
+        }
+        if widened.is_empty() {
+            break;
+        }
+        let mut found = crate::support_frame::frame_shares(&loads, &frame, &sets, cancel)?;
+        out.rounds += 1;
+        let mut undone = false;
+        for (k, id, was) in &widened {
+            let now = found.worst[*k]
+                .iter()
+                .find(|(i, _)| i == id)
+                .map_or(0.0, |(_, u)| *u);
+            if now > was * REINFORCE_UNLOADS {
+                plans[*k].retain(|(planned, _)| planned != id);
+                out.no_help.push((sets[*k].leaf, id.clone()));
+                undone = true;
+            }
+        }
+        if undone {
+            for (k, drawn) in sets.iter_mut().enumerate() {
+                drawn.session = replayed(&originals[k], &plans[k]);
+            }
+            found = crate::support_frame::frame_shares(&loads, &frame, &sets, cancel)?;
+        }
+        weak = found.weak();
+        if weak.iter().all(Vec::is_empty) {
+            break;
+        }
+    }
+    out.left = weak.iter().map(Vec::len).sum();
+    out.sets = sets
+        .iter()
+        .zip(plans)
+        .filter(|(_, plan)| !plan.is_empty())
+        .map(|(drawn, plan)| (drawn.leaf, plan))
+        .collect();
+    Some(out)
+}
+
+/// A press of Reinforce being planned off the UI thread (#247): the sets
+/// it was planned on, where the plan lands, and where the supports a
+/// widening does not help are told.
+struct Reinforcing {
+    keys: Vec<(NodeId, usize)>,
+    no_help: Rc<RefCell<std::collections::HashSet<(NodeId, String)>>>,
+    slot: Arc<std::sync::Mutex<Option<Option<ReinforcePlan>>>>,
+}
+
+/// The share of what it holds a weak spot is widened to take (#247,
+/// #812): half, painted yellow, clear of the red it was.
+const REINFORCE_TO: f64 = 0.5;
 
 /// The most a reinforcement widens a part at once (#247): a support far
 /// past what it holds takes another press.
@@ -724,7 +950,7 @@ const TIP_OF_SHAFT: f64 = 0.9;
 /// The widths that make support `id` of `session` hold `utilization` times
 /// what it does now, at its `part` worst off (#247): the stress at a part
 /// falls with its width cubed in bending and squared when pulled, so its
-/// width grows by the cube root, with a margin, at most
+/// width grows by the cube root, to take [`REINFORCE_TO`], at most
 /// [`REINFORCE_MOST`]. A tip that would reach its shaft widens the shaft
 /// too. `None` for a support with no part to widen (a brace, a twig).
 pub(crate) fn reinforced_sizes(
@@ -734,7 +960,7 @@ pub(crate) fn reinforced_sizes(
     part: bread_structure::Part,
 ) -> Option<PartSizes> {
     let parts = session.parts_of(id)?;
-    let grow = (utilization * REINFORCE_MARGIN)
+    let grow = (utilization / REINFORCE_TO)
         .cbrt()
         .clamp(1.05, REINFORCE_MOST);
     match part {
@@ -1202,8 +1428,8 @@ fn compute_job(
                 }
             }
             (EditOp::Reinforce(plan), false) => {
-                for (id, sizes) in plan {
-                    if one(edited.resize_parts(id, *sizes)) {
+                for (id, how) in plan {
+                    if one(how.make(&mut edited, id)) {
                         took = true;
                     }
                 }
@@ -1545,6 +1771,25 @@ fn along_supports(paths: Vec<(String, Vec<[f64; 3]>)>) -> Vec<(String, Vec<[f32;
 /// How far from a support's tip a press on the support grabs it, in mm.
 const GRAB_REACH_MM: f64 = 3.0;
 
+/// The support a press of Move tip at `p` (world mm) grabs, and how far it
+/// is (#756): the one whose own shaft passes there, as Select picks it; off
+/// every shaft, the one with the nearest tip within [`GRAB_REACH_MM`]. The
+/// nearest tip alone took a neighbour on dense minis about half the time.
+fn tip_grabbed_at(session: &SupportSession, p: [f64; 3]) -> Option<(f64, String)> {
+    let tips = session.tips();
+    let has_tip = |id: &str| tips.iter().any(|(t, _)| t == id);
+    if let Some((d, id)) = session.shaft_nearest(p, SHAFT_PICK_MM)
+        && has_tip(&id)
+    {
+        return Some((d, id));
+    }
+    let dist = |a: [f64; 3]| (0..3).map(|k| (a[k] - p[k]).powi(2)).sum::<f64>().sqrt();
+    tips.into_iter()
+        .map(|(id, at)| (dist(at), id))
+        .filter(|(d, _)| *d <= GRAB_REACH_MM)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// Distance from `p` to the segment `a`-`b`, on screen.
 /// How near an elbow of a picked support a drag of the Select tool takes
 /// that elbow rather than the trunk, mm (#377).
@@ -1757,9 +2002,8 @@ impl HoverWorker {
                                 None => Err(EditError::NothingThere),
                             },
                             // Move tip's hover: what a press there grabs.
-                            (4, _) => ask
-                                .base
-                                .tip_near(p, GRAB_REACH_MM)
+                            (4, _) => tip_grabbed_at(&ask.base, p)
+                                .map(|(_, tip)| tip)
                                 .ok_or(EditError::NothingThere)
                                 .and_then(|tip| ask.base.preview_remove_tips(&[tip]))
                                 .map(|v| (v, None)),
@@ -2396,6 +2640,8 @@ impl SupportRun {
             last_ghost: RefCell::new(Vec::new()),
             hover_at: Cell::new(None),
             pending_click: RefCell::new(None),
+            reinforcing: RefCell::new(None),
+            reinforce_poll: slint::Timer::default(),
             drag: RefCell::new(None),
             brace_from: RefCell::new(None),
             line_from: Cell::new(None),
@@ -3202,14 +3448,25 @@ impl SupportRun {
                 return;
             }
         }
+        // A repair, running or about to start on what was imported, replaces
+        // the meshes these would scan, and wants every core: Caliper slows
+        // down many times over when they are all taken (#803).
+        let repairing = ui.get_repairing_in_progress() || ui.get_repair_on_import_pending();
+        if repairing
+            && !prescan.run_waiting
+            && let Some((job, _, _)) = prescan.running.take()
+        {
+            job.cancel();
+        }
         let busy = self.handle.borrow().is_some()
             || ui.get_loading()
             || ui.get_support_gen_in_progress()
-            || ui.get_slicing_in_progress();
-        if ui.get_slicing_in_progress()
+            || ui.get_slicing_in_progress()
+            || repairing;
+        if (ui.get_slicing_in_progress() || repairing)
             && let Some((job, _, _, _)) = self.ahead.borrow_mut().running.take()
         {
-            // A slice is waited on; supports ahead of time are not.
+            // A slice or a repair is waited on; supports ahead of time are not.
             job.cancel();
         }
         if busy || prescan.running.is_some() || last_change.elapsed() < PRESCAN_SETTLE {
@@ -5204,6 +5461,17 @@ impl SupportRun {
             .join();
         *self.started_on.borrow_mut() = Some(self.document.scene_revision());
         self.finish(outcome);
+    }
+
+    /// One look of the prescan's watcher with the scene long still:
+    /// whether the prescan or the supports generated ahead are running
+    /// after it.
+    #[cfg(test)]
+    pub(crate) fn prescan_look_for_test(self: &Rc<Self>) -> bool {
+        self.last_change
+            .set(Instant::now() - PRESCAN_SETTLE.max(SPECULATE_SETTLE) - Duration::from_millis(10));
+        self.watch_prescan();
+        self.prescan.borrow().running.is_some() || self.ahead.borrow().running.is_some()
     }
 
     /// The Generate button with `options` in the tab, waited for: the lift of
@@ -7306,66 +7574,161 @@ impl SupportRun {
     /// a click is, or after the edit being made; `previewed` is the session
     /// its preview left, the edit in it.
     /// Reinforces the supports the frame found weak (#247): each one's tip
-    /// or shaft, whichever is worst off, made wider in place, as one step to
-    /// undo. Tells how many it took on, and how many it could not.
+    /// or shaft, whichever is worst off, or a bar's whole width, made wider
+    /// in place; checked again and widened again until none is left that
+    /// can be, off the UI thread; then made as one step to undo.
     pub(crate) fn reinforce(
         self: &Rc<Self>,
         ui: &MainWindow,
-        weak: crate::stress_view::WeakSupports,
+        job: crate::support_frame::ReinforceJob,
+        no_help: Rc<RefCell<std::collections::HashSet<(NodeId, String)>>>,
     ) {
-        if self.pending_click.borrow().is_some() || self.handle.borrow().is_some() {
-            ui.set_supports_last_run(ctr!(
+        if self.pending_click.borrow().is_some()
+            || self.handle.borrow().is_some()
+            || self.reinforcing.borrow().is_some()
+        {
+            self.show_status(ctr!(
                 "SupportDialog",
                 "Wait for the supports being made, then reinforce them."
             ));
             return;
         }
+        let keys: Vec<(NodeId, usize)> = job.sets.iter().map(session_key).collect();
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let spawned = {
+            let slot = slot.clone();
+            std::thread::Builder::new()
+                .name("support-reinforce".to_owned())
+                .stack_size(16 << 20)
+                .spawn(move || {
+                    let plan = plan_reinforcement(job, &AtomicBool::new(false));
+                    if let Ok(mut slot) = slot.lock() {
+                        *slot = Some(plan);
+                    }
+                })
+        };
+        if spawned.is_err() {
+            return;
+        }
+        *self.reinforcing.borrow_mut() = Some(Reinforcing {
+            keys,
+            no_help,
+            slot,
+        });
+        ui.set_stress_reinforcing(true);
+        self.show_status(ctr!(
+            "SupportDialog",
+            "Reinforcing: widening the weak supports and checking them again…"
+        ));
+        let weak = Rc::downgrade(self);
+        self.reinforce_poll.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(50),
+            move || {
+                if let Some(run) = weak.upgrade() {
+                    run.reinforce_tick();
+                }
+            },
+        );
+    }
+
+    /// Waits for a press of Reinforce to be planned and its edit started.
+    #[cfg(test)]
+    pub(crate) fn settle_reinforce_for_test(self: &Rc<Self>) {
+        while self.reinforcing.borrow().is_some() {
+            std::thread::sleep(Duration::from_millis(10));
+            self.reinforce_tick();
+        }
+    }
+
+    /// Takes a press of Reinforce's plan once it is ready, and makes it.
+    fn reinforce_tick(self: &Rc<Self>) {
+        let plan = {
+            let reinforcing = self.reinforcing.borrow();
+            let Some(reinforcing) = reinforcing.as_ref() else {
+                self.reinforce_poll.stop();
+                return;
+            };
+            let Some(plan) = reinforcing
+                .slot
+                .lock()
+                .ok()
+                .and_then(|mut slot| slot.take())
+            else {
+                return;
+            };
+            plan
+        };
+        self.reinforce_poll.stop();
+        let Some(Reinforcing { keys, no_help, .. }) = self.reinforcing.borrow_mut().take() else {
+            return;
+        };
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        ui.set_stress_reinforcing(false);
+        let Some(plan) = plan else {
+            return;
+        };
+        no_help.borrow_mut().extend(plan.no_help.iter().cloned());
         let in_force = self.sets_in_force();
-        let (mut sets, mut jobs, mut planned, mut skipped) = (Vec::new(), Vec::new(), 0, 0);
-        for (leaf, list) in weak {
+        if keys
+            .iter()
+            .any(|key| !in_force.iter().any(|drawn| session_key(drawn) == *key))
+        {
+            self.show_status(ctr!(
+                "SupportDialog",
+                "The supports changed while they were reinforced; nothing was changed."
+            ));
+            return;
+        }
+        let (mut sets, mut jobs, mut planned) = (Vec::new(), Vec::new(), 0);
+        for (leaf, list) in plan.sets {
             let Some(drawn) = in_force.iter().find(|drawn| drawn.leaf == leaf) else {
-                skipped += list.len();
                 continue;
             };
-            let plan: Vec<(String, PartSizes)> = list
-                .iter()
-                .filter_map(|(id, u, part)| {
-                    let sizes = reinforced_sizes(&drawn.session, id, *u, *part);
-                    if sizes.is_none() {
-                        skipped += 1;
-                    }
-                    sizes.map(|sizes| (id.clone(), sizes))
-                })
-                .collect();
-            if plan.is_empty() {
-                continue;
-            }
-            planned += plan.len();
+            planned += list.len();
             jobs.push(EditJob {
                 start: EditStart::Base(drawn.session.clone()),
-                op: EditOp::Reinforce(plan),
+                op: EditOp::Reinforce(list),
                 leaf,
                 plans: PointPlans::default(),
             });
             sets.push(drawn.clone());
         }
         crate::breadcrumbs::note(&format!(
-            "supports: reinforce {planned}, {skipped} with nothing to widen"
+            "supports: reinforce {planned} in {} rounds, {} left",
+            plan.rounds, plan.left
         ));
         if jobs.is_empty() {
-            ui.set_supports_last_run(ctr!(
+            self.show_status(ctr!(
                 "SupportDialog",
-                "Nothing to reinforce: the weak spots are braces or bars between parts."
+                "Nothing to reinforce: the weak spots are braces, take more of the pull when wider, or would touch the model."
             ));
+            // The card counts again without the ones a widening does not help.
+            ui.set_slice_timeline_weak_supports(0);
             return;
         }
-        ui.set_supports_last_run(ctr!(
-            "SupportDialog",
-            "Reinforcing {} supports: their tips or shafts made wider.",
-            planned
-        ));
+        self.show_status(if plan.left == 0 {
+            ctr!(
+                "SupportDialog",
+                "Reinforced {} supports: their tips or shafts made wider.",
+                planned
+            )
+        } else {
+            format!(
+                "{} {}",
+                ctr!("SupportDialog", "Reinforced {} supports.", planned),
+                ctr!(
+                    "SupportDialog",
+                    "{} still pull past what they hold: braces, supports that take more of the pull when wider, or no room to widen.",
+                    plan.left
+                )
+            )
+            .into()
+        });
         let _ = self.launch_edit(
-            ui,
+            &ui,
             sets,
             Vec::new(),
             jobs,
@@ -9268,20 +9631,14 @@ impl SupportRun {
         self.me.borrow().upgrade()
     }
 
-    /// The set in force whose support has its tip within grab of `point`
-    /// (world mm, on the supports), the nearest: what Move tip grabs.
+    /// The set in force whose support Move tip grabs at `point` (world mm,
+    /// on the supports), the nearest ([`tip_grabbed_at`]).
     fn set_of_tip(&self, point: [f32; 3]) -> Option<DrawnSet> {
         let p = point.map(f64::from);
         self.sets_in_force()
             .into_iter()
             .filter_map(|drawn| {
-                let tip = drawn.session.tip_near(p, GRAB_REACH_MM)?;
-                let d = drawn
-                    .session
-                    .tips()
-                    .into_iter()
-                    .find(|(id, _)| *id == tip)
-                    .map(|(_, at)| (0..3).map(|k| (at[k] - p[k]).powi(2)).sum::<f64>().sqrt())?;
+                let (d, _) = tip_grabbed_at(&drawn.session, p)?;
                 Some((d, drawn))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -10059,7 +10416,7 @@ impl SupportDragHandler for SupportRun {
                 let Some(drawn) = self.set_of_tip(at) else {
                     return false;
                 };
-                let Some(tip) = drawn.session.tip_near(at.map(f64::from), GRAB_REACH_MM) else {
+                let Some((_, tip)) = tip_grabbed_at(&drawn.session, at.map(f64::from)) else {
                     return false;
                 };
                 crate::breadcrumbs::note("supports: move tip started");
@@ -12241,7 +12598,7 @@ mod hand_edit_tests {
                 .enumerate()
                 .flat_map(|(set, drawn)| {
                     drawn.session.pieces().into_iter().filter_map(move |piece| {
-                        piece.contacts.first().map(|c| (set, piece.id.clone(), c.tip))
+                        piece.contacts.first().map(|c| (set, piece.id.clone(), c.named_at()))
                     })
                 })
                 .collect();
@@ -12302,7 +12659,7 @@ mod hand_edit_tests {
             let mut tips = Vec::new();
             for piece in drawn.session.pieces() {
                 for contact in &piece.contacts {
-                    let at_mm = frame.point_mm(drawn.leaf, contact.tip);
+                    let at_mm = frame.point_mm(drawn.leaf, contact.named_at());
                     top = top.max(at_mm[2]);
                     tips.push(loads.tips.len());
                     loads.tips.push(bread_review::TipLoad {
@@ -12336,7 +12693,7 @@ mod hand_edit_tests {
     /// cube's pull, every support a peel reaches is painted, a stop stops.
     #[test]
     fn a_critical_layer_checks_the_supports_as_a_frame() {
-        use std::sync::atomic::AtomicBool;
+        use AtomicBool;
         on_fresh_slint_thread(|| {
             let window = MainWindow::new().expect("the headless platform creates a main window");
             let (_document, run, _leaves) =
@@ -12374,7 +12731,7 @@ mod hand_edit_tests {
     /// to undo; checked again, it is less loaded.
     #[test]
     fn reinforcing_widens_the_weak_supports_in_one_step() {
-        use std::sync::atomic::AtomicBool;
+        use AtomicBool;
         on_fresh_slint_thread(|| {
             let window = MainWindow::new().expect("the headless platform creates a main window");
             let (document, run, _leaves) = supported(&window, &[[20.0, 20.0, 8.0]]);
@@ -12405,7 +12762,19 @@ mod hand_edit_tests {
             }
             let peak = found.peak.expect("pulled").0;
 
-            run.reinforce(&window, vec![(sets[0].leaf, weak[0].clone())]);
+            let loads = one_layer_pull(&sets, &frame, 40.0);
+            run.reinforce(
+                &window,
+                crate::support_frame::ReinforceJob {
+                    loads: Arc::new(loads),
+                    frame: frame.clone(),
+                    sets: sets.clone(),
+                    weak: weak.clone(),
+                    skip: Default::default(),
+                },
+                Rc::default(),
+            );
+            run.settle_reinforce_for_test();
             settle_click(&run);
             let (after_sets, after) = check(&run);
             let mut wider = 0;
@@ -15354,6 +15723,71 @@ mod hand_edit_tests {
         });
     }
 
+    /// #756: a press of Move tip on a support's own body, below its tip,
+    /// grabs that support, through the drag too. (On dense minis the nearest
+    /// tip took a neighbour about half the time: `grabs_on_real_models` in
+    /// bread-support-session measures it.)
+    #[test]
+    fn move_tip_grabs_the_support_under_the_press() {
+        on_fresh_slint_thread(|| {
+            let window = MainWindow::new().expect("the headless platform creates a main window");
+            let (_document, run) = supported_slab(&window);
+            let generated = in_force_session(&run).expect("editable");
+            let tips: std::collections::HashSet<String> =
+                generated.tips().into_iter().map(|(id, _)| id).collect();
+            let dist = |a: [f64; 3], b: [f64; 3]| {
+                (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt()
+            };
+            let below = |path: &[[f64; 3]], d: f64| {
+                let mut left = d;
+                for w in path.windows(2) {
+                    let l = dist(w[0], w[1]);
+                    if l >= left && l > 0.0 {
+                        return Some(std::array::from_fn(|k| {
+                            w[0][k] + (w[1][k] - w[0][k]) * left / l
+                        }));
+                    }
+                    left -= l;
+                }
+                None
+            };
+            let mut presses = 0;
+            for (id, path) in generated.support_paths() {
+                if !tips.contains(&id) {
+                    continue;
+                }
+                for d in [0.5, 1.0, 1.5, 2.0] {
+                    let Some(p) = below(&path, d) else { continue };
+                    presses += 1;
+                    assert_eq!(
+                        tip_grabbed_at(&generated, p).map(|(_, t)| t),
+                        Some(id.clone())
+                    );
+                }
+            }
+            assert!(presses > 50, "{presses}");
+
+            // Through the drag itself: the support the press is on moves.
+            let (id, p) = generated
+                .support_paths()
+                .into_iter()
+                .filter(|(id, _)| tips.contains(id))
+                .find_map(|(id, path)| Some((id, below(&path, 1.5)?)))
+                .expect("a support to press on");
+            let grab = DragPoint {
+                cursor: [0.0, 0.0],
+                model: None,
+                support: Some(p.map(|c| c as f32)),
+            };
+            assert!(run.drag_start(SupportDragKind::MoveTip, &grab, &FROM_ABOVE));
+            match run.drag.borrow().as_ref() {
+                Some(DragState::Move { tip, .. }) => assert_eq!(*tip, id),
+                _ => panic!("a move"),
+            }
+            run.drag_end(false);
+        });
+    }
+
     /// #377: with the Select tool, a picked support's trunk dragged across
     /// the plate moves there as one undo, previewed first; a press off the
     /// picked supports takes no drag.
@@ -17615,26 +18049,20 @@ mod hand_edit_tests {
     }
 
     // The card of supports out of date (#408), with the helpers above.
-    #[path = "../../tests_stale_supports.rs"]
     mod stale_supports;
 
     // Braces laid by hand (#3), through the viewport.
-    #[path = "../../tests_hand_braces.rs"]
     mod hand_braces;
 
     // The support test plate (#464), written on request.
-    #[path = "../../tests_support_test_plate.rs"]
     mod support_test_plate;
 
     // A new raft redraws the sets already made (#519).
-    #[path = "../../tests_raft_follows.rs"]
     mod raft_follows;
 
     // Where supports are recommended while placed by hand (#524).
-    #[path = "../../tests_support_hints.rs"]
     mod support_hints;
 
     // What editing needs is held in the Supports tab alone (#269).
-    #[path = "../../tests_support_caches.rs"]
     mod support_caches;
 }

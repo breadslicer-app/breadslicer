@@ -11,6 +11,7 @@ members = [
     "libs/3mf",
     "libs/app-paths",
     "libs/arrange",
+    "libs/calibration",
     "libs/cut",
     "libs/mesh-core",
     "libs/mesh-fixtures",
@@ -92,6 +93,7 @@ sc-mesh-fixtures = { path = "libs/mesh-fixtures", version = "0.2.0" }
 sc-mesh-formats = { path = "libs/mesh-formats", version = "0.2.0" }
 sc-mesh-spatial = { path = "libs/mesh-spatial", version = "0.2.0" }
 sc-message-catalog = { path = "libs/message-catalog", version = "0.1.0" }
+bread-calibration = { path = "libs/calibration", version = "0.1.0" }
 bread-cut = { path = "libs/cut", version = "0.1.0" }
 bread-orient = { path = "libs/orient", version = "0.1.0" }
 bread-peel = { path = "libs/peel", version = "0.1.0" }
@@ -100,7 +102,7 @@ sc-print-glue = { path = "libs/print-glue", version = "0.2.0" }
 sc-print-primitives = { path = "libs/print-primitives", version = "0.2.0" }
 sc-print-profiles = { path = "libs/print-profiles", version = "0.3.0" }
 # The .bread file format, kept in its own repository and published on crates.io.
-bread-format = { git = "https://github.com/breadslicer-app/bread-format", tag = "v0.5.0" }
+bread-format = "0.6"
 sc-project-formats = { path = "libs/project-formats", version = "0.2.0" }
 bread-review = { path = "libs/review", version = "0.1.0" }
 sc-scene = { path = "libs/scene", version = "0.2.0" }
@@ -118,9 +120,9 @@ bread-islands = { path = "libs/sc-geom/islands", version = "0.1.0" }
 
 # The GUI's own crates, split from `apps/slicer-gui` so that an edit rebuilds
 # less of it (#361).
-bread-gui-base = { path = "apps/slicer-gui/crates/base", version = "0.5.0-beta.2" }
-bread-gui-render = { path = "apps/slicer-gui/crates/render", version = "0.5.0-beta.2" }
-bread-gui-ui = { path = "apps/slicer-gui/crates/ui", version = "0.5.0-beta.2" }
+bread-gui-base = { path = "apps/slicer-gui/crates/base", version = "0.5.0-beta.3" }
+bread-gui-render = { path = "apps/slicer-gui/crates/render", version = "0.5.0-beta.3" }
+bread-gui-ui = { path = "apps/slicer-gui/crates/ui", version = "0.5.0-beta.3" }
 
 # Slint's default feature set minus FemtoVG renderer. One spec for every GUI
 # crate, so the generated interface and the code that drives it agree.

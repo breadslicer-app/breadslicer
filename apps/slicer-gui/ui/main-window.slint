@@ -28,9 +28,13 @@ import { RecentFileRow, StartLayer, StartOpen } from "start-dialog.slint";
 // thread the first time any text is laid out (e.g. opening a menu).
 import "../assets/fonts/NotoSans-Variable.ttf";
 
+import { DeadPixels, DeadPixelsLayer } from "dead-pixels-layer.slint";
 import { SetupLayer, Picker, FormField, FormSection, PickPrinter, PickNav, PickResin, PickLayout } from "setup-layer.slint";
 export { Picker, FormField, FormSection, PickPrinter, PickNav, PickResin, PickLayout }
+import { CalibrationLayer, Calib, CalibLine } from "calibration-layer.slint";
+export { Calib, CalibLine }
 export { FrameState } from "kit/framed-window.slint";
+export { DeadPixels }
 import { TimelineMark } from "workspace/layer-timeline.slint";
 import { StressCard } from "workspace/stress-card.slint";
 export { TimelineMark }
@@ -410,6 +414,8 @@ export component MainWindow inherits Window {
     in-out property <bool> dead-zone-tool;
     in property <int> dead-zone-count;
     callback dead-zone-tool-toggled(bool);
+    // Opens Find dead pixels (#783).
+    callback dead-pixels-requested();
     callback support-lines-under-plate-toggled(bool);
     // The Supports tab's IMPORTED SUPPORTS card (#259): the bodies of the
     // selected model's imported supports, 0 for none.
@@ -478,6 +484,11 @@ export component MainWindow inherits Window {
             root.lay-face-on = false;
         }
         root.hollow-lasso-tool = false;
+        root.split-lasso-tool = false;
+        root.split-lines-tool = false;
+        if root.dead-zone-tool {
+            root.dead-zone-tool-toggled(false);
+        }
         root.hollow-drain-tool = false;
         if root.orient-open {
             root.orient-close-requested();
@@ -554,6 +565,18 @@ export component MainWindow inherits Window {
         }
         root.tab-tools-changed();
     }
+    changed split-lasso-tool => {
+        if root.split-lasso-tool {
+            root.split-lines-tool = false;
+        }
+        root.tab-tools-changed();
+    }
+    changed split-lines-tool => {
+        if root.split-lines-tool {
+            root.split-lasso-tool = false;
+        }
+        root.tab-tools-changed();
+    }
     changed workspace-section => {
         // The change takes away the button under the pointer, and with it
         // the end of its hover.
@@ -564,6 +587,10 @@ export component MainWindow inherits Window {
         }
         if root.cut-open && root.workspace-section != WorkspaceSection.Transform {
             root.cut-close-requested();
+        }
+        if root.workspace-section != WorkspaceSection.Transform {
+            root.split-lasso-tool = false;
+            root.split-lines-tool = false;
         }
     }
     // The Hollow tab (BS-8): the selected model's hollow job, its options
@@ -595,6 +622,21 @@ export component MainWindow inherits Window {
     // behind it solid. The regions the selected model keeps, and the stroke
     // in flight as path commands in viewport pixels.
     in-out property <bool> hollow-lasso-tool: false;
+    // The lasso in Prepare (#815): the selected models' bodies inside a
+    // stroke go to an object of their own.
+    in-out property <bool> split-lasso-tool: false;
+    // The lines tool in Prepare (#817): seen from above, each line drawn
+    // across the plate splits the bodies into the zones it makes. The
+    // stroke in flight as open path commands in viewport pixels.
+    in-out property <bool> split-lines-tool: false;
+    in property <string> split-lines-commands: "";
+    // The lines drawn and not applied yet (#817), what they would leave,
+    // and the buttons that apply them all, drop the last or drop them all.
+    in property <int> split-lines-count: 0;
+    in property <string> split-lines-note;
+    callback split-lines-apply();
+    callback split-lines-drop-last();
+    callback split-lines-drop-all();
     in property <int> hollow-solid-count: 0;
     in property <string> hollow-lasso-commands: "";
     // What the drain under the cursor would do (#302): 0 no drain there,
@@ -669,6 +711,7 @@ export component MainWindow inherits Window {
     callback stress-frame-toggled(bool);
     // How many supports the frame found weak (#247), and the button.
     in property <int> slice-timeline-weak-supports;
+    in property <bool> stress-reinforcing;
     callback stress-reinforce();
     in-out property <bool> stress-open: true;
     callback stress-paint-toggled(bool);
@@ -773,6 +816,8 @@ export component MainWindow inherits Window {
     in-out property <string> slice-first-layer-height-text;
     // Adaptive layer heights (#60), as the Slice tab shows them.
     in-out property <bool> slice-adaptive-on;
+    in-out property <int> slice-aa-index;
+    in-out property <bool> slice-z-aa;
     in property <float> slice-adaptive-min;
     in property <float> slice-adaptive-max;
     in property <string> slice-adaptive-note;
@@ -885,6 +930,7 @@ export component MainWindow inherits Window {
     // match the held slice, then lowered again after a short delay; shows
     // the transient "already up to date" hint in the Slice panel.
     in property <bool> slice-up-to-date: false;
+    in property <string> slice-up-to-date-text;
     // The Slice tab's PRINT SETUP open or folded (#578), as left.
     in-out property <bool> slice-setup-open: true;
     // What Slice every plate did, line by line, until the next slice (#547).
@@ -975,6 +1021,10 @@ export component MainWindow inherits Window {
     callback export-as-requested();
     // The models picked and their supports, alone (#40).
     callback export-selection-requested();
+    // File > Plate Checklist (#740).
+    callback plate-sheet-requested();
+    // Tools → Calibrate resin (#78).
+    callback calibration-requested();
     callback scene-load-finished();
     callback import-notes-requested();
     callback show-about-requested();
@@ -1013,6 +1063,8 @@ export component MainWindow inherits Window {
     callback slice-print-format-picked(int);
     callback slice-first-layer-height-edited(string);
     callback slice-adaptive-layers-changed(bool, float, float);
+    callback slice-aa-picked(int);
+    callback slice-z-aa-toggled(bool);
     // The Slice panel's export action: write the held slice as the
     // selected printer file.
     callback slice-export-requested();
@@ -1408,6 +1460,16 @@ export component MainWindow inherits Window {
                     root.export-selection-requested();
                 }
             }
+
+            MenuSeparator { }
+
+            MenuItem {
+                title: @tr("MenuBar" => "Plate Checklist…");
+                enabled: root.has-scene && !root.loading && !root.saving-in-progress;
+                activated => {
+                    root.plate-sheet-requested();
+                }
+            }
         }
 
         Menu {
@@ -1456,6 +1518,28 @@ export component MainWindow inherits Window {
             }
 
             MenuItem {
+                title: @tr("MenuBar" => "Split with a Lasso");
+                enabled: root.has-scene && !root.loading && root.selection-valid
+                && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
+                activated => {
+                    root.orient-close-requested();
+                    root.cut-close-requested();
+                    root.split-lasso-tool = !root.split-lasso-tool;
+                }
+            }
+
+            MenuItem {
+                title: @tr("MenuBar" => "Split with Lines");
+                enabled: root.has-scene && !root.loading
+                && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
+                activated => {
+                    root.orient-close-requested();
+                    root.cut-close-requested();
+                    root.split-lines-tool = !root.split-lines-tool;
+                }
+            }
+
+            MenuItem {
                 title: @tr("MenuBar" => "Keep Only This Body");
                 enabled: root.has-scene && !root.loading && root.can-keep-only-body
                 && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
@@ -1483,6 +1567,30 @@ export component MainWindow inherits Window {
                 enabled: root.has-scene && !root.loading && !root.support-gen-in-progress;
                 activated => {
                     root.generate-supports-requested();
+                }
+            }
+
+            MenuItem {
+                title: @tr("MenuBar" => "Find Dead Pixels…");
+                activated => {
+                    root.dead-pixels-requested();
+                }
+            }
+
+            MenuItem {
+                title: @tr("MenuBar" => "Edit Dead Zones");
+                activated => {
+                    root.dead-zone-tool-toggled(true);
+                }
+            }
+
+            MenuSeparator { }
+
+            MenuItem {
+                title: @tr("MenuBar" => "Calibrate Resin…");
+                enabled: !root.loading;
+                activated => {
+                    root.calibration-requested();
                 }
             }
         }
@@ -2029,6 +2137,8 @@ export component MainWindow inherits Window {
                             enabled: root.has-scene && root.selection-valid;
                             clicked => {
                                 root.cut-close-requested();
+                                root.split-lasso-tool = false;
+                                root.split-lines-tool = false;
                                 root.orient-toggle-requested();
                             }
                         }
@@ -2040,7 +2150,32 @@ export component MainWindow inherits Window {
                             enabled: root.has-scene && root.selection-valid;
                             clicked => {
                                 root.orient-close-requested();
+                                root.split-lasso-tool = false;
+                                root.split-lines-tool = false;
                                 root.cut-toggle-requested();
+                            }
+                        }
+                        if root.workspace-section == WorkspaceSection.Transform: ToolButton {
+                            icon: Icons.lasso;
+                            label: @tr("Inspector" => "Split with a lasso: the bodies inside go to their own object");
+                            active: root.split-lasso-tool;
+                            enabled: root.has-scene && root.selection-valid && !root.loading
+                                && !root.repairing-in-progress;
+                            clicked => {
+                                root.orient-close-requested();
+                                root.cut-close-requested();
+                                root.split-lasso-tool = !root.split-lasso-tool;
+                            }
+                        }
+                        if root.workspace-section == WorkspaceSection.Transform: ToolButton {
+                            icon: Icons.split-lines;
+                            label: @tr("Inspector" => "Split with lines: seen from above, each line drawn across the plate splits the parts");
+                            active: root.split-lines-tool;
+                            enabled: root.has-scene && !root.loading && !root.repairing-in-progress;
+                            clicked => {
+                                root.orient-close-requested();
+                                root.cut-close-requested();
+                                root.split-lines-tool = !root.split-lines-tool;
                             }
                         }
                         if root.workspace-section == WorkspaceSection.Transform: Rectangle {
@@ -2207,6 +2342,11 @@ export component MainWindow inherits Window {
                             if root.support-drag-cancel() {
                                 return true;
                             }
+                            // Esc puts the dead zones' tool away (#783).
+                            if root.dead-zone-tool {
+                                root.dead-zone-tool-toggled(false);
+                                return true;
+                            }
                             if root.measure-on {
                                 root.measure-escape();
                                 return true;
@@ -2224,6 +2364,21 @@ export component MainWindow inherits Window {
                                 root.hollow-lasso-tool = false;
                                 return true;
                             }
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lasso-tool {
+                                root.split-lasso-tool = false;
+                                return true;
+                            }
+                            // Esc drops the lines not applied first, then puts
+                            // the tool away (#817).
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool
+                                && root.split-lines-count > 0 {
+                                root.split-lines-drop-all();
+                                return true;
+                            }
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool {
+                                root.split-lines-tool = false;
+                                return true;
+                            }
                             if root.orient-open && root.orient-brush-escape() {
                                 return true;
                             }
@@ -2238,6 +2393,12 @@ export component MainWindow inherits Window {
                             return false;
                         }
                         tab-tool-key(key) => {
+                            // Enter splits along every line drawn (#817).
+                            if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool
+                                && root.split-lines-count > 0 && key == Key.Return {
+                                root.split-lines-apply();
+                                return true;
+                            }
                             // Measure (#652), in every tab.
                             if root.has-scene && (key == "q" || key == "Q") {
                                 root.measure-toggled(!root.measure-on);
@@ -2494,6 +2655,18 @@ export component MainWindow inherits Window {
                         fill: transparent;
                     }
 
+                    // The line in flight across the plate (#817).
+                    if root.split-lines-commands != "": Path {
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: parent.width / 1px;
+                        viewbox-height: parent.height / 1px;
+                        commands: root.split-lines-commands;
+                        stroke: Theme.accent;
+                        stroke-width: 2px;
+                        fill: transparent;
+                    }
+
                     // The lasso stroke in flight (#179).
                     if root.hollow-lasso-commands != "": Path {
                         width: parent.width;
@@ -2643,6 +2816,7 @@ export component MainWindow inherits Window {
                             root.stress-frame-toggled(on);
                         }
                         weak-supports: root.slice-timeline-weak-supports;
+                        reinforcing: root.stress-reinforcing;
                         reinforce => {
                             root.stress-reinforce();
                         }
@@ -2827,6 +3001,109 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                     }
+                    // While the lines tool is out (#817): the lines drawn,
+                    // what they would leave, and the buttons, at the bottom
+                    // right, under the layer slider.
+                    if root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool: Rectangle {
+                        x: parent.width - self.width - 12px;
+                        y: parent.height - self.height - 8px;
+                        width: min(parent.width - 24px, lines-row.preferred-width + 24px);
+                        height: lines-row.preferred-height + 12px;
+                        border-radius: 2px;
+                        background: #171a1d;
+                        border-color: Theme.border-strong;
+                        border-width: 1px;
+
+                        lines-row := HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 6px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: root.split-lines-count == 0
+                                        ? @tr("Inspector" => "SPLIT WITH LINES")
+                                        : @tr("Inspector" => "SPLIT WITH LINES · {n} LINE" | "SPLIT WITH LINES · {n} LINES" % root.split-lines-count);
+                                    color: Theme.text;
+                                    font-size: 11px;
+                                    font-family: "Consolas";
+                                }
+                                Text {
+                                    text: root.split-lines-note;
+                                    color: #8b959d;
+                                    font-size: 10px;
+                                }
+                            }
+
+                            Button {
+                                text: @tr("Inspector" => "Remove last");
+                                enabled: root.split-lines-count > 0;
+                                clicked => {
+                                    root.split-lines-drop-last();
+                                }
+                            }
+
+                            Button {
+                                primary: true;
+                                text: @tr("Inspector" => "Split");
+                                enabled: root.split-lines-count > 0;
+                                clicked => {
+                                    root.split-lines-apply();
+                                }
+                            }
+                        }
+                    }
+
+                    // While the dead zones' tool is out (#783): what it does,
+                    // and the button that puts it away, at the bottom right,
+                    // under the layer slider.
+                    if root.dead-zone-tool: Rectangle {
+                        x: parent.width - self.width - 12px;
+                        y: parent.height - self.height - 8px;
+                        width: min(parent.width - 24px, dead-zone-row.preferred-width + 24px);
+                        height: dead-zone-row.preferred-height + 12px;
+                        border-radius: 2px;
+                        background: #171a1d;
+                        border-color: Theme.border-strong;
+                        border-width: 1px;
+
+                        dead-zone-row := HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 6px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 12px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: @tr("Inspector" => "MARKING DEAD PIXELS");
+                                    color: Theme.text;
+                                    font-size: 11px;
+                                    font-family: "Consolas";
+                                }
+                                Text {
+                                    text: @tr("Inspector" => "Click or drag cells · from a marked cell, a drag clears · Esc ends");
+                                    color: #8b959d;
+                                    font-size: 10px;
+                                }
+                            }
+
+                            Button {
+                                primary: true;
+                                text: @tr("Inspector" => "Done: leave marking");
+                                clicked => {
+                                    root.dead-zone-tool-toggled(false);
+                                }
+                            }
+                        }
+                    }
+
                     if root.has-scene && root.measure-on: Rectangle {
                         x: (parent.width - self.width) / 2;
                         y: 12px;
@@ -2970,8 +3247,15 @@ export component MainWindow inherits Window {
                                         }
                                         Note {
                                             text: root.dead-zone-count > 0
-                                                ? @tr("Inspector" => "{} dead zones on this printer's screen: Arrange keeps away from them, and Slice warns about what lands on one.", root.dead-zone-count)
-                                                : @tr("Inspector" => "Where the screen's pixels are dead, nothing is placed: drag on the plate to mark them, click one to take it away.");
+                                                ? @tr("Inspector" => "{} dead zones on this printer's screen: Arrange keeps away from them, and Slice does not slice what stands on one.", root.dead-zone-count)
+                                                : @tr("Inspector" => "Where the screen's pixels are dead, nothing is placed: mark them on the plate in 5 mm cells.");
+                                        }
+                                        Button {
+                                            text: @tr("Inspector" => "Find dead pixels…");
+                                            icon: Icons.screen-grid;
+                                            clicked => {
+                                                root.dead-pixels-requested();
+                                            }
                                         }
                                     }
                                 }
@@ -3114,8 +3398,17 @@ export component MainWindow inherits Window {
                                 adaptive-layers-changed(on, min, max) => {
                                     root.slice-adaptive-layers-changed(on, min, max);
                                 }
+                                aa-index <=> root.slice-aa-index;
+                                aa-picked(i) => {
+                                    root.slice-aa-picked(i);
+                                }
+                                z-aa-on <=> root.slice-z-aa;
+                                z-aa-toggled(on) => {
+                                    root.slice-z-aa-toggled(on);
+                                }
                                 slicing: root.slicing-in-progress;
                                 up-to-date: root.slice-up-to-date;
+                                up-to-date-text: root.slice-up-to-date-text;
                                 every-plate-note: root.slice-every-plate-note;
                                 hidden-note: root.slice-hidden-note;
                                 layer-count: root.slice-layer-count;
@@ -3756,6 +4049,8 @@ export component MainWindow inherits Window {
                     }
                     if root.status-notice == "": Text {
                         text: !root.has-scene ? @tr("Workspace" => "Open or drop a model to start.")
+                            : root.workspace-section == WorkspaceSection.Transform && root.split-lines-tool ? @tr("Workspace" => "Draw lines across the plate between the parts: a line that stops short goes on to the edge. Split, or Enter, splits them into the zones the lines make, one object per zone. Esc drops the lines, then puts the tool away.")
+                            : root.workspace-section == WorkspaceSection.Transform && root.split-lasso-tool ? @tr("Workspace" => "Drag a loop around the parts of the selected model that should become their own object: a part the loop cuts stays where it is. Esc puts the lasso away.")
                             : root.workspace-section == WorkspaceSection.Transform ? @tr("Workspace" => "G move · R rotate · S scale, then X / Y / Z to lock an axis. Ctrl snaps, Shift is finer.")
                             : root.drain-misses ? @tr("Workspace" => "A drain here would not reach the cavity: hollowing leaves it out.")
                             : root.workspace-section == WorkspaceSection.Hollow && root.hollow-drain-tool && root.hollow-drain-reach == 3 ? @tr("Workspace" => "Not known yet whether a drain here reaches the cavity: the cavity is not computed.")
@@ -3939,6 +4234,16 @@ export component MainWindow inherits Window {
                         root.export-selection-requested();
                     }
                 }
+
+                MenuSeparator { }
+
+                MenuItem {
+                    title: @tr("MenuBar" => "Plate Checklist…");
+                    enabled: root.has-scene && !root.loading && !root.saving-in-progress;
+                    activated => {
+                        root.plate-sheet-requested();
+                    }
+                }
             }
 
             Menu {
@@ -3986,6 +4291,28 @@ export component MainWindow inherits Window {
                 }
 
                 MenuItem {
+                    title: @tr("MenuBar" => "Split with a Lasso");
+                    enabled: root.has-scene && !root.loading && root.selection-valid
+                    && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
+                    activated => {
+                        root.orient-close-requested();
+                        root.cut-close-requested();
+                        root.split-lasso-tool = !root.split-lasso-tool;
+                    }
+                }
+
+                MenuItem {
+                    title: @tr("MenuBar" => "Split with Lines");
+                    enabled: root.has-scene && !root.loading
+                    && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
+                    activated => {
+                        root.orient-close-requested();
+                        root.cut-close-requested();
+                        root.split-lines-tool = !root.split-lines-tool;
+                    }
+                }
+
+                MenuItem {
                     title: @tr("MenuBar" => "Keep Only This Body");
                     enabled: root.has-scene && !root.loading && root.can-keep-only-body
                     && root.workspace-section == WorkspaceSection.Transform && !root.repairing-in-progress;
@@ -4012,6 +4339,30 @@ export component MainWindow inherits Window {
                     enabled: root.has-scene && !root.loading && !root.support-gen-in-progress;
                     activated => {
                         root.generate-supports-requested();
+                    }
+                }
+
+                MenuItem {
+                    title: @tr("MenuBar" => "Find Dead Pixels…");
+                    activated => {
+                        root.dead-pixels-requested();
+                    }
+                }
+
+                MenuItem {
+                    title: @tr("MenuBar" => "Edit Dead Zones");
+                    activated => {
+                        root.dead-zone-tool-toggled(true);
+                    }
+                }
+
+                MenuSeparator { }
+
+                MenuItem {
+                    title: @tr("MenuBar" => "Calibrate Resin…");
+                    enabled: !root.loading;
+                    activated => {
+                        root.calibration-requested();
                     }
                 }
             }
@@ -4371,6 +4722,18 @@ export component MainWindow inherits Window {
     // Printer & resin and the first run (#151, #608), over the start
     // dialog; a message that opens while it shows sits over it.
     SetupLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // Find dead pixels (#783), a card like Calibrate resin.
+    DeadPixelsLayer {
+        width: 100%;
+        height: 100%;
+    }
+
+    // Tools → Calibrate resin (#78), a card like Printer & resin.
+    CalibrationLayer {
         width: 100%;
         height: 100%;
     }

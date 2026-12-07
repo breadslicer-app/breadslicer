@@ -3052,6 +3052,11 @@ impl SupportSession {
     /// branch for a point on that branch, as each is drawn, not its nearest
     /// tip or joint.
     pub fn shaft_near(&self, point: [f64; 3], reach_mm: f64) -> Option<String> {
+        self.shaft_nearest(point, reach_mm).map(|(_, id)| id)
+    }
+
+    /// [`Self::shaft_near`], with how far its axis passes from `point`.
+    pub fn shaft_nearest(&self, point: [f64; 3], reach_mm: f64) -> Option<(f64, String)> {
         self.support_paths()
             .into_iter()
             .filter_map(|(id, path)| {
@@ -3067,7 +3072,6 @@ impl SupportSession {
             })
             .filter(|(d, _)| *d <= reach_mm)
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, id)| id)
     }
 
     /// The parts of supports `ids` alone, drawn (#377): each one's shaft,
@@ -3089,6 +3093,38 @@ impl SupportSession {
             })
             .collect();
         self.mesh_of(|id| own.contains(id))
+    }
+
+    /// [`Self::own_drawing_of`] without what reaches below the raft's top:
+    /// drawn on its own, a foot is the disk of a support with no raft, while
+    /// on a raft it is smaller and stands in it; a paint over the supports
+    /// leaves the raft as it is. With no raft the feet are what prints, and
+    /// stay.
+    pub fn own_drawing_without_feet(&self, ids: &[String]) -> Result<IndexedMesh, EditError> {
+        let mesh = self.own_drawing_of(ids)?;
+        let on_raft =
+            self.settings.raft_apart || self.settings.raft.bottom_mode != RaftBottomMode::Off;
+        let top = self.raft_top_mm();
+        if !on_raft || top <= 0.0 {
+            return Ok(mesh);
+        }
+        let below = (top + 0.01) as f32;
+        let vertices = mesh.vertices();
+        let faces: Vec<_> = mesh
+            .faces()
+            .iter()
+            .filter(|f| {
+                f.vertices
+                    .iter()
+                    .all(|v| vertices[usize::from(*v)][2] >= below)
+            })
+            .copied()
+            .collect();
+        Ok(IndexedMesh::new(
+            mesh.meta().clone(),
+            vertices.to_vec(),
+            faces,
+        ))
     }
 
     /// Braces shaft `id` to the shafts beside it as a run braces its

@@ -740,6 +740,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bread-calibration"
+version = "0.1.0"
+dependencies = [
+ "earcutr",
+ "serde",
+]
+
+[[package]]
 name = "bread-cut"
 version = "0.1.0"
 dependencies = [
@@ -757,17 +765,19 @@ version = "0.1.0"
 
 [[package]]
 name = "bread-format"
-version = "0.5.0"
-source = "git+https://github.com/breadslicer-app/bread-format?tag=v0.5.0#dd6847e976072288be986b64bf2dd3fb03629c1f"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "088ecc633d6beb22795dccedc0a5b910779804f3d07abec912db953c0e50ce5c"
 dependencies = [
  "crc32fast",
  "meshopt",
+ "sha2",
  "zstd",
 ]
 
 [[package]]
 name = "bread-gui-base"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.3"
 dependencies = [
  "sc-app-paths",
  "slint",
@@ -777,15 +787,17 @@ dependencies = [
 
 [[package]]
 name = "bread-gui-render"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.3"
 dependencies = [
  "anyhow",
  "bread-gui-base",
  "bread-gui-ui",
  "bytemuck",
+ "earcutr",
  "float-cmp 0.10.0",
  "glam",
  "harfrust 0.8.4",
+ "i_overlay",
  "image",
  "pollster",
  "rayon",
@@ -807,7 +819,7 @@ dependencies = [
 
 [[package]]
 name = "bread-gui-ui"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.3"
 dependencies = [
  "slint",
  "slint-build",
@@ -897,6 +909,7 @@ dependencies = [
 name = "bread-sla-formats-uvtools"
 version = "0.1.0"
 dependencies = [
+ "md-5",
  "png 0.18.1",
  "proptest",
  "sc-print-primitives",
@@ -1410,6 +1423,15 @@ dependencies = [
  "bitflags 1.3.2",
  "core-foundation",
  "libc",
+]
+
+[[package]]
+name = "core_maths"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77745e017f5edba1a9c1d854f6f3a52dac8a12dd5af5d2f54aecf61e43d80d30"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
@@ -2155,6 +2177,9 @@ name = "float-cmp"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "float-cmp"
@@ -3042,7 +3067,7 @@ dependencies = [
  "icu_provider",
  "pulldown-cmark",
  "resvg 0.48.1",
- "skrifa",
+ "skrifa 0.44.0",
 ]
 
 [[package]]
@@ -3070,7 +3095,7 @@ dependencies = [
  "resvg 0.48.1",
  "rowan",
  "rspolib",
- "skrifa",
+ "skrifa 0.44.0",
  "smol_str 0.3.6",
  "strum",
  "swash",
@@ -3115,7 +3140,7 @@ dependencies = [
  "resvg 0.48.1",
  "rgb",
  "scopeguard",
- "skrifa",
+ "skrifa 0.44.0",
  "slab",
  "strum",
  "swash",
@@ -3201,7 +3226,7 @@ dependencies = [
  "wgpu-hal",
  "windows",
  "windows-core",
- "write-fonts",
+ "write-fonts 0.50.0",
 ]
 
 [[package]]
@@ -3218,7 +3243,7 @@ dependencies = [
  "i-slint-core",
  "lyon_path",
  "num-traits",
- "skrifa",
+ "skrifa 0.44.0",
  "swash",
  "zeno",
 ]
@@ -3826,6 +3851,29 @@ name = "khronos_api"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
+
+[[package]]
+name = "krilla"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27da593198b20eeba65caeb73c2bbeec3e53ab08fa549898312ce81c4fce5e33"
+dependencies = [
+ "base64 0.22.1",
+ "bumpalo",
+ "flate2",
+ "float-cmp 0.9.0",
+ "indexmap",
+ "pdf-writer",
+ "rustc-hash 2.1.3",
+ "rustybuzz",
+ "siphasher",
+ "skrifa 0.42.1",
+ "smallvec",
+ "subsetter",
+ "tiny-skia-path 0.12.0",
+ "xmp-writer",
+ "yoke",
+]
 
 [[package]]
 name = "kurbo"
@@ -5021,7 +5069,7 @@ dependencies = [
  "linebender_resource_handle",
  "parlance",
  "parley_data",
- "skrifa",
+ "skrifa 0.44.0",
 ]
 
 [[package]]
@@ -5044,6 +5092,18 @@ name = "pastey"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35fb2e5f958ec131621fdd531e9fc186ed768cbe395337403ae56c17a74c68ec"
+
+[[package]]
+name = "pdf-writer"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
+]
 
 [[package]]
 name = "percent-encoding"
@@ -6075,6 +6135,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustybuzz"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3c7c96f8a08ee34eff8857b11b49b07d71d1c3f4e88f8a88d4c9e9f90b1702"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "core_maths",
+ "log",
+ "smallvec",
+ "ttf-parser",
+ "unicode-bidi-mirroring",
+ "unicode-ccc",
+ "unicode-properties",
+ "unicode-script",
+]
+
+[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6353,7 +6431,7 @@ dependencies = [
 
 [[package]]
 name = "sc-slicer-cli"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.3"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -6391,11 +6469,12 @@ dependencies = [
 
 [[package]]
 name = "sc-slicer-gui"
-version = "0.5.0-beta.2"
+version = "0.5.0-beta.3"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
  "bread-arrange",
+ "bread-calibration",
  "bread-cut",
  "bread-format",
  "bread-gui-base",
@@ -6417,6 +6496,7 @@ dependencies = [
  "i-slint-backend-testing",
  "ico",
  "image",
+ "krilla",
  "mimalloc",
  "newtypes",
  "nonempty-collections",
@@ -6740,6 +6820,16 @@ dependencies = [
 
 [[package]]
 name = "skrifa"
+version = "0.42.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c34617370ae968efb7161bb2beb517d9084659aae19e24b89e3db25b46e4564"
+dependencies = [
+ "bytemuck",
+ "read-fonts 0.39.2",
+]
+
+[[package]]
+name = "skrifa"
 version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
@@ -7021,6 +7111,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "subsetter"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38803281d1c23166c5ebcb455439a5d2afe711cc909cf88af72448c297756ad6"
+dependencies = [
+ "kurbo",
+ "rustc-hash 2.1.3",
+ "skrifa 0.42.1",
+ "write-fonts 0.48.1",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7042,7 +7144,7 @@ version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
 dependencies = [
- "skrifa",
+ "skrifa 0.44.0",
  "yazi",
  "zeno",
 ]
@@ -7475,6 +7577,9 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+dependencies = [
+ "core_maths",
+]
 
 [[package]]
 name = "tungstenite"
@@ -7557,6 +7662,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
+name = "unicode-bidi-mirroring"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5dfa6e8c60bb66d49db113e0125ee8711b7647b5579dc7f5f19c42357ed039fe"
+
+[[package]]
+name = "unicode-ccc"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce61d488bcdc9bc8b5d1772c404828b17fc481c0a582b5581e95fb233aef503e"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7567,6 +7684,12 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-script"
@@ -7693,7 +7816,7 @@ dependencies = [
  "roxmltree",
  "simplecss",
  "siphasher",
- "skrifa",
+ "skrifa 0.44.0",
  "strict-num",
  "svgtypes",
  "tiny-skia-path 0.12.0",
@@ -8675,6 +8798,19 @@ dependencies = [
 
 [[package]]
 name = "write-fonts"
+version = "0.48.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb731d4c4d93eacc69a1ad2f270f905788a98e4a3438267bcafbe08d3431c8d8"
+dependencies = [
+ "font-types 0.11.3",
+ "indexmap",
+ "kurbo",
+ "log",
+ "read-fonts 0.39.2",
+]
+
+[[package]]
+name = "write-fonts"
 version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cae90d1d9f6d1d36ef116b0b1e651a6d7c12ba925439d4d06ff9adc94662a3d8"
@@ -8781,6 +8917,12 @@ name = "xmlwriter"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
+
+[[package]]
+name = "xmp-writer"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "y4m"

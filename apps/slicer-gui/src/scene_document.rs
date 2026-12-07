@@ -29,7 +29,7 @@ use sc_print_primitives::{
     AaLevel, AdaptiveLayers, MaterialId, OutputFormatBinding, PositiveFiniteMm, PrinterId,
 };
 use sc_project_formats::{
-    EmbeddedProfile, FileMetadata, PlateSlices, ProjectPayload, ReviewDecision,
+    EmbeddedProfile, FileMetadata, OtherPrograms, PlateSlices, ProjectPayload, ReviewDecision,
 };
 use sc_scene::Scene;
 use sc_scene::node::{LeafAttachment, LeafPayload, NodeKind};
@@ -276,6 +276,7 @@ type PayloadParts = (
     Vec<EmbeddedProfile>,
     Vec<ReviewDecision>,
     Vec<FileMetadata>,
+    OtherPrograms,
 );
 
 /// Splits a project payload into the scene's own choices, the embedded
@@ -297,6 +298,7 @@ fn split_payload(payload: ProjectPayload) -> PayloadParts {
         hidden: _,
         locked: _,
         metadata,
+        others,
     } = payload;
     (
         PrintSelection {
@@ -309,6 +311,7 @@ fn split_payload(payload: ProjectPayload) -> PayloadParts {
         embedded,
         review_decisions,
         metadata,
+        others,
     )
 }
 
@@ -379,6 +382,9 @@ pub(crate) struct SceneDocument {
     /// consulted by the re-slice decision. Cleared when a scene is installed or
     /// cleared: fresh geometry means the old slices no longer describe it.
     slice_result: RefCell<Option<SliceResult>>,
+    /// Whether the held slice exports with the surfaces that face up
+    /// smoothed (#814), as Preferences has it.
+    z_aa: Cell<bool>,
     /// Set when the undo-stack cap evicts an applied edit since the held slice
     /// result was recorded. Mirrors [`Self::evicted_since_save`] for the slice
     /// point, so the empty-stack comparison in [`Self::slice_geometry_changed`]
@@ -404,6 +410,9 @@ pub(crate) struct SceneDocument {
     review_decisions: RefCell<Vec<ReviewDecision>>,
     /// The metadata the project's file had (#607), written back on save.
     file_metadata: RefCell<Vec<FileMetadata>>,
+    /// What other programs kept in the project's file (#801), written back
+    /// on save about the same nodes.
+    file_others: RefCell<OtherPrograms>,
     /// The scene's plates and which is active (#545); a project carries how
     /// many.
     plates: Cell<crate::plates::Plates>,
@@ -588,6 +597,7 @@ impl SceneDocument {
             evicted_head: Cell::new(None),
             unsaved_project_state: Cell::new(false),
             slice_result: RefCell::new(None),
+            z_aa: Cell::new(false),
             evicted_since_slice: Cell::new(false),
             slice_generation: Cell::new(0),
             print_format: Cell::new(None),
@@ -595,6 +605,7 @@ impl SceneDocument {
             project_state_generation: Cell::new(0),
             review_decisions: RefCell::default(),
             file_metadata: RefCell::default(),
+            file_others: RefCell::default(),
             plates: Cell::new(crate::plates::Plates::one()),
             plate_volume: Cell::new(None),
             plate_names: RefCell::new(default_plate_names(1)),
@@ -737,7 +748,7 @@ impl SceneDocument {
             Some(p) => self.load_flag_rows(&p.hidden, &p.locked),
             None => self.clear_flags(),
         }
-        let (selection, embedded, decisions, metadata) = match project_payload {
+        let (selection, embedded, decisions, metadata, others) = match project_payload {
             Some(payload) => {
                 self.origin.set(DocumentOrigin::Project);
                 split_payload(payload)
@@ -751,6 +762,7 @@ impl SceneDocument {
         *self.embedded_profiles.borrow_mut() = embedded;
         *self.review_decisions.borrow_mut() = decisions;
         *self.file_metadata.borrow_mut() = metadata;
+        *self.file_others.borrow_mut() = others;
         self.selection.set(Selection::None);
         // Object indices in the new scene have no relationship to the outgoing
         // one's, so any pending edits would target the wrong objects on replay.
@@ -882,6 +894,7 @@ impl SceneDocument {
             hidden: self.flag_rows().0,
             locked: self.flag_rows().1,
             metadata: self.file_metadata.borrow().clone(),
+            others: self.file_others.borrow().clone(),
         }
     }
 
@@ -1186,11 +1199,12 @@ impl SceneDocument {
         if current != prepared {
             return SaveRecorded::Drifted;
         }
-        let (selection, embedded, decisions, metadata) = split_payload(payload);
+        let (selection, embedded, decisions, metadata, others) = split_payload(payload);
         *self.print_selection.borrow_mut() = selection;
         *self.embedded_profiles.borrow_mut() = embedded;
         *self.review_decisions.borrow_mut() = decisions;
         *self.file_metadata.borrow_mut() = metadata;
+        *self.file_others.borrow_mut() = others;
         self.mark_saved();
         SaveRecorded::Clean
     }
@@ -1323,6 +1337,19 @@ impl SceneDocument {
         if let Some(held) = self.slice_result.borrow_mut().as_mut() {
             held.params.aa_level = level;
         }
+    }
+
+    /// Makes the held slice export with the surfaces that face up smoothed
+    /// (#814), or not. Like the anti-aliasing level (#19), it only changes
+    /// what an export draws, so the slice stays current.
+    pub(crate) fn follow_z_aa(&self, on: bool) {
+        self.z_aa.set(on);
+    }
+
+    /// Whether an export of the held slice smooths the surfaces that face up
+    /// (#814).
+    pub(crate) fn z_aa(&self) -> bool {
+        self.z_aa.get()
     }
 
     /// Returns the held slice, or `None` when the current scene has not been

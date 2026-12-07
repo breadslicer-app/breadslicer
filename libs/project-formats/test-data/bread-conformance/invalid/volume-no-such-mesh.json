@@ -1,0 +1,5 @@
+{
+  "description": "The volumes file with its blocker naming mesh 20, which the file does not have.",
+  "reason": "malformed",
+  "chunk": "VOLM"
+}

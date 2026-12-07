@@ -33,6 +33,29 @@ pub struct ExportJob {
     pub(crate) contours: PlateContours,
     pub(crate) config: ResolvedPrintConfig,
     pub(crate) program: PrintProgram,
+    /// What Z anti-aliasing cuts the models from, when the file smooths the
+    /// surfaces that face up (#814).
+    pub(crate) z_source: Option<ZSource>,
+}
+
+/// What Z anti-aliasing cuts a plate's models from (#814): the scene the
+/// slice cut, as [`crate::z_layers`] reads it. The cuts are made when the
+/// file is written, on the writer's thread.
+#[derive(Clone, Debug)]
+pub struct ZSource {
+    /// The scene the slice cut.
+    pub scene: sc_scene::Scene,
+    /// The printer it was cut for.
+    pub printer: PrinterProfile,
+    /// The resin it was cut under.
+    pub material: EffectiveMaterial,
+    /// The slicing inputs it was cut with.
+    pub params: crate::SlicingParams,
+    /// The support leaves and the models they stand on, as the slice scaled
+    /// them.
+    pub owners: crate::SupportOwners,
+    /// Every support leaf: kept whole.
+    pub supports: Vec<sc_scene::node::NodeId>,
 }
 
 impl ExportJob {
@@ -48,6 +71,25 @@ impl ExportJob {
         &self.program
     }
 
+    /// The same job with the surfaces that face up smoothed by `z_layers`
+    /// (#814), or without Z anti-aliasing for `None`.
+    #[must_use]
+    pub fn with_z_layers(
+        mut self,
+        z_layers: Option<std::sync::Arc<sc_sla_formats::z_aa::ZLayers>>,
+    ) -> Self {
+        self.program.raster = self.program.raster.clone().with_z_layers(z_layers);
+        self
+    }
+
+    /// The same job with the surfaces that face up smoothed (#814), the
+    /// models cut from `source` when the file is written.
+    #[must_use]
+    pub fn with_z_source(mut self, source: ZSource) -> Self {
+        self.z_source = Some(source);
+        self
+    }
+
     /// Write the job to `output` as a printer file of `format`.
     pub fn write(
         &self,
@@ -55,13 +97,33 @@ impl ExportJob {
         format: PrinterFileFormat,
         previews: Option<&PrintPreviews>,
     ) -> Result<(), WriterError> {
-        write_printer_file(
-            self.contours.stack(),
-            output,
-            format,
-            &self.program,
-            previews,
+        let Some(source) = &self.z_source else {
+            return write_printer_file(
+                self.contours.stack(),
+                output,
+                format,
+                &self.program,
+                previews,
+            );
+        };
+        let z_layers = crate::z_layers(
+            &source.scene,
+            &source.printer,
+            &source.material,
+            &source.params,
+            &source.owners,
+            &source.supports,
+            &sc_sl1cer::CancelToken::new(),
         )
+        .map_err(|err| WriterError::PrinterFileUnencodable {
+            reason: format!("the models could not be cut for Z anti-aliasing: {err}"),
+        })?;
+        let mut program = self.program.clone();
+        program.raster = program
+            .raster
+            .clone()
+            .with_z_layers(z_layers.map(std::sync::Arc::new));
+        write_printer_file(self.contours.stack(), output, format, &program, previews)
     }
 }
 
@@ -222,6 +284,7 @@ pub fn prepare_export(
     )
     .map_err(UnexportableSlice::Program)?;
     Ok(ExportJob {
+        z_source: None,
         contours,
         config,
         program,

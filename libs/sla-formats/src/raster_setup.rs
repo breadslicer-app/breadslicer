@@ -16,8 +16,12 @@
 //! then name the panel's size, which [`RasterSetup::panel_resolution`]
 //! and [`RasterSetup::panel_size_mm`] report.
 
+use std::sync::Arc;
+
 use sc_print_primitives::{AaLevel, BuildVolume, Mirror, PanelRotation, PixelResolution};
 use sc_sl1cer::profile::SliceProfile;
+
+use crate::z_aa::{SharedZLayers, ZLayers};
 
 /// The plate geometry and sampling settings a rasteriser needs.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +32,8 @@ pub struct RasterSetup {
     panel_rotation: PanelRotation,
     aa: AaLevel,
     min_alpha_pct: f32,
+    /// The models cut inside each layer, for Z anti-aliasing (#814).
+    z_layers: Option<SharedZLayers>,
 }
 
 impl RasterSetup {
@@ -45,7 +51,22 @@ impl RasterSetup {
             panel_rotation: PanelRotation::None,
             aa: profile.aa_level(),
             min_alpha_pct: 0.0,
+            z_layers: None,
         }
+    }
+
+    /// Smooth the surfaces that face up with `z_layers` (#814), or drop
+    /// Z anti-aliasing with `None`.
+    #[must_use]
+    pub fn with_z_layers(mut self, z_layers: Option<Arc<ZLayers>>) -> Self {
+        self.z_layers = z_layers.map(SharedZLayers);
+        self
+    }
+
+    /// The models cut inside each layer, when the surfaces that face up
+    /// are smoothed (#814).
+    pub fn z_layers(&self) -> Option<&ZLayers> {
+        self.z_layers.as_ref().map(|shared| &*shared.0)
     }
 
     /// Set the anti-aliasing exposure floor in percent.

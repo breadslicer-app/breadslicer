@@ -614,6 +614,30 @@ fn generate_analyzes_the_islands_on_its_own() {
     });
 }
 
+/// The supports' prescan waits for a repair, running or about to start on
+/// what came in, and a running one stops for it: it would scan meshes the
+/// repair replaces and take every core from it (#803).
+#[test]
+fn the_prescan_waits_for_a_repair() {
+    on_fresh_slint_thread(|| {
+        let w = window_with(one(slab(None)));
+        w.ctrl.set_section(WorkspaceSection::Supports);
+
+        w.window.set_repair_on_import_pending(true);
+        assert!(
+            !w.supports.prescan_look_for_test(),
+            "waits for the repair on import"
+        );
+        w.window.set_repair_on_import_pending(false);
+        assert!(w.supports.prescan_look_for_test(), "starts once it is done");
+
+        w.window.set_repairing_in_progress(true);
+        assert!(!w.supports.prescan_look_for_test(), "stops for a repair");
+        w.window.set_repairing_in_progress(false);
+        assert!(w.supports.prescan_look_for_test(), "starts again after it");
+    });
+}
+
 /// The Supports tab measures its forces on its own once the scene stands
 /// still (#245): a quiet slice, with no card, once per scene; none outside
 /// the tab or while the held slice is the scene's. Any other slice asked
@@ -834,6 +858,30 @@ fn a_real_mini_through_generate_and_its_islands() {
             })
             .unwrap_or_default();
         eprintln!("sets in force, reviewed as supports: {sets:?}");
+    });
+}
+
+/// The plate checklist of a project (#740): `BREADSLICER_SHEET_BREAD`
+/// names the project, `BREADSLICER_PLATE_SHEET` the PDF to write.
+#[test]
+#[ignore = "reads a project named by BREADSLICER_SHEET_BREAD"]
+fn a_projects_plate_checklist() {
+    let (Ok(path), Ok(out)) = (
+        std::env::var("BREADSLICER_SHEET_BREAD"),
+        std::env::var("BREADSLICER_PLATE_SHEET"),
+    ) else {
+        return;
+    };
+    on_fresh_slint_thread(move || {
+        let w = window_with_bread(std::path::Path::new(&path));
+        let stem = std::path::Path::new(&path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let started = Instant::now();
+        let pdf = crate::plate_sheet::pdf_of(&w.ctrl, &stem);
+        eprintln!("checklist in {:?}, {} bytes", started.elapsed(), pdf.len());
+        std::fs::write(&out, pdf).unwrap();
     });
 }
 

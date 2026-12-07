@@ -504,6 +504,7 @@ mod scene_save_tests {
             hidden: Vec::new(),
             locked: Vec::new(),
             metadata: Vec::new(),
+            others: Default::default(),
         }
     }
 

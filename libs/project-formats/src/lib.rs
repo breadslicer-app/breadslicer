@@ -24,6 +24,7 @@
 
 pub mod bread;
 mod bread_file;
+mod bread_others;
 pub mod error;
 pub mod filetypes;
 pub mod loader;
@@ -41,6 +42,8 @@ mod tests_bread;
 #[cfg(test)]
 mod tests_bread_file;
 #[cfg(test)]
+mod tests_bread_others;
+#[cfg(test)]
 mod tests_error;
 #[cfg(test)]
 mod tests_filetypes;
@@ -55,6 +58,7 @@ pub use bread::{BREAD_SETTINGS_VERSION, read_bread_project, write_bread_project_
 pub use bread_file::{
     HollowDocument, SURFACE_DOCUMENT_VERSION, SupportDocument, SurfaceNote, read_bread_thumbnail,
 };
+pub use bread_others::OtherPrograms;
 pub use error::{ReadProjectError, WriteProjectError};
 pub use filetypes::{
     InferProjectFileTypeError, ProjectFileType, infer_project_file_type_from_extension,
