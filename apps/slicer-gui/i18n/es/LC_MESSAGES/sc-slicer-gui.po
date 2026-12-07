@@ -877,11 +877,6 @@ msgstr "Transformar"
 
 #: ui/main-window.slint
 msgctxt "Workspace"
-msgid "Prepare"
-msgstr "Preparar"
-
-#: ui/main-window.slint
-msgctxt "Workspace"
 msgid "Slice"
 msgstr "Laminar"
 
@@ -7398,11 +7393,6 @@ msgctxt "Inspector"
 msgid "from {} mm³"
 msgstr "desde {} mm³"
 
-#: ui/workspace/support-shape.slint
-msgctxt "Inspector"
-msgid "Reset to default"
-msgstr "Volver al valor original"
-
 #: src/support_run.rs
 msgctxt "Inspector"
 msgid "Made from {}"
@@ -12194,10 +12184,3 @@ msgid "Split into 1 object. Parts a line crosses went to the side their middle i
 msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
 msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
 msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."
-
-#: src/split_bodies.rs
-msgctxt "SplitBodies"
-msgid "Split into 1 object."
-msgid_plural "Split into {n} objects."
-msgstr[0] "Separado en 1 objeto."
-msgstr[1] "Separado en {n} objetos."
