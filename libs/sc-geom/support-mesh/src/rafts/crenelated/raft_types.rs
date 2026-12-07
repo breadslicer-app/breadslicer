@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/Rafts/Crenelated/RaftTypes.ts`. See this crate's NOTICE.
+
 //! What a raft is made of: its kind, its sizes, and the circles of the
 //! support roots it is drawn around.
 

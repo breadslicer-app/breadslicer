@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/supportDraft.ts`. See this crate's NOTICE.
+
 //! The draft a run places into: every support goes into a copy of the
 //! state, committed as one when the run ends. A run only ever adds.
 

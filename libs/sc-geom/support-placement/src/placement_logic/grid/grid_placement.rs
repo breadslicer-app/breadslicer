@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/Grid/gridPlacement.ts`. See this crate's NOTICE.
+
 //! Where a built trunk lands on the pillars' grid: on its node as a new
 //! pillar, hung from a pillar already standing there or on a node nearby as
 //! a leaf or a branch, or refused.

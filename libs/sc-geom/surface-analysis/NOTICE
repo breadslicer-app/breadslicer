@@ -1,0 +1,15 @@
+Breadslicer surface analysis
+============================
+
+How a posed model's surface faces the plate: overhang regions, large
+steep faces and the peel's drag.
+
+This crate derives from DragonFruit's overhang analysis:
+
+  DragonFruit, Open Resin Alliance and contributors
+  https://github.com/Open-Resin-Alliance/DragonFruit
+  src-tauri/src/overhang.rs (overhang regions, steep faces and
+  compute_stability_report)
+
+DragonFruit is licensed AGPL-3.0-or-later, and so is this crate (see
+COPYING). Each file names its DragonFruit sources at the top.

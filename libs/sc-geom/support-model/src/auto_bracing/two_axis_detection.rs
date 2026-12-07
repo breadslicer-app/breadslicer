@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoBracing/twoAxisDetection.ts`. See this crate's NOTICE.
+
 //! Brace directions in the plan view. A brace's axis is the angle of its
 //! horizontal run folded into a half turn, so a brace from A to B and one
 //! from B to A share it; a shaft held along two axes far enough apart cannot

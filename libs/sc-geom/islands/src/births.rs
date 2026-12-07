@@ -1,3 +1,10 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-islands/src/rasterize.rs`, `rust/dragonfruit-islands/src/rle.rs`,
+// `rust/dragonfruit-islands/src/scan.rs`, `rust/dragonfruit-islands/src/tracker.rs`,
+// `rust/dragonfruit-islands/src/pipeline.rs`, `src-tauri/src/mesh_minima.rs`. See this
+// crate's NOTICE.
+
 //! Where islands are born: pixels of a layer that grow past the layer below
 //! by more than the support buffer, in pieces that do not touch the growth
 //! of the layer below.

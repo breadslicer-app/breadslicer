@@ -1,3 +1,10 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-islands/src/rasterize.rs`, `rust/dragonfruit-islands/src/rle.rs`,
+// `rust/dragonfruit-islands/src/scan.rs`, `rust/dragonfruit-islands/src/tracker.rs`,
+// `rust/dragonfruit-islands/src/pipeline.rs`, `src-tauri/src/mesh_minima.rs`. See this
+// crate's NOTICE.
+
 //! Questions asked of the model's surface along vertical lines: its lowest
 //! points, whether a point is inside, and where a contact lands on it.
 

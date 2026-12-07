@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/settings.ts`. See this crate's NOTICE.
+
 //! The auto-support settings, and the size bands a run draws from.
 
 use serde::{Deserialize, Serialize};

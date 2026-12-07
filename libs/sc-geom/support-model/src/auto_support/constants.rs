@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/constants.ts`. See this crate's NOTICE.
+
 //! Distances and angles the auto-support passes share.
 
 /// A tip lower than this (mm) gets a small anchor instead of a trunk.

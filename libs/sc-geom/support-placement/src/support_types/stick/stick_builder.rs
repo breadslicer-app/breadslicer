@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Stick/stickBuilder.ts`. See this crate's NOTICE.
+
 //! A stick: a straight shaft between two model contacts, with a disk and a
 //! cone at each end. The cones run along the shaft and the disks stay square
 //! to their surfaces.
