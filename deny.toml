@@ -52,7 +52,8 @@ exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "bread-gui-render" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-gui-ui" },
     # Derived from DragonFruit (AGPL-3.0-or-later): the support system, the
-    # island scan, the surface analysis and the hollowing session.
+    # surface analysis and the hollowing session; the island scan is
+    # AGPL-3.0-or-later like the rest of Breadslicer.
     { allow = ["AGPL-3.0-or-later"], crate = "bread-support-geom" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-support-model" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-support-mesh" },
