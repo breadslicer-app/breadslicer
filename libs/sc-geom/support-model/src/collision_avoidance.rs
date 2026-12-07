@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/CollisionAvoidance.ts`. See this crate's NOTICE.
+
 //! Collision checks against the model's distance field: shafts as capsules,
 //! tapered pieces as stacks of capsules, tip cones sampled exactly, and how
 //! far off a surface a piece must start to clear it.

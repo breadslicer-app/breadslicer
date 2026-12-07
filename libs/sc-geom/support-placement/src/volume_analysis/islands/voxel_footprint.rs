@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/volumeAnalysis/Islands/voxelFootprint.ts`. See this crate's NOTICE.
+
 //! An island's cells as flat `f32` arrays: x and y interleaved, and a height
 //! per cell when what found it measured one.
 

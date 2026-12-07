@@ -1,0 +1,14 @@
+Breadslicer island scan
+=======================
+
+Where a posed model starts in the air, for support placement.
+
+This crate derives from DragonFruit's island scan and lowest-point search:
+
+  DragonFruit, Open Resin Alliance and contributors
+  https://github.com/Open-Resin-Alliance/DragonFruit
+  rust/dragonfruit-islands (rasterize.rs, rle.rs, scan.rs, tracker.rs,
+  pipeline.rs) and src-tauri/src/mesh_minima.rs
+
+DragonFruit is licensed AGPL-3.0-or-later, and so is this crate (see
+COPYING). Each file names its DragonFruit sources at the top.

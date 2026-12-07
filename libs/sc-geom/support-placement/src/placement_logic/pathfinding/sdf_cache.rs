@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/Pathfinding/SDFCache.ts`. See this crate's NOTICE.
+
 //! The model's signed distance field, worked out on demand from its BVH and
 //! kept per grid cell, and the collision march that runs on it.
 //!

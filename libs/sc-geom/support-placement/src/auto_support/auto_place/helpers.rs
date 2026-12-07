@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/autoPlace.ts`. See this crate's NOTICE.
+
 //! What placing shares: the run's context (settings by zone size, the
 //! model, ids), the shafts supports hang from, where a tip touches, the
 //! checks a member passes (the model, other shafts, room on its host), the

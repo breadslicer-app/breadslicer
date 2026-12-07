@@ -1,3 +1,10 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `rust/dragonfruit-islands/src/rasterize.rs`, `rust/dragonfruit-islands/src/rle.rs`,
+// `rust/dragonfruit-islands/src/scan.rs`, `rust/dragonfruit-islands/src/tracker.rs`,
+// `rust/dragonfruit-islands/src/pipeline.rs`, `src-tauri/src/mesh_minima.rs`. See this
+// crate's NOTICE.
+
 //! Where a posed model starts in the air, for support placement.
 //!
 //! The model is cut into layers, each a mask of pixels ([`layers`]). An

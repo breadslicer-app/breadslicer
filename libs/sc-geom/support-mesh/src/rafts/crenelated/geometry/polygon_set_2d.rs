@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/Rafts/Crenelated/geometry/polygonSet2d.ts`. See this crate's NOTICE.
+
 //! Polygon sets in world-XY millimetres: union, difference and offset (on
 //! `i_overlay`), containment and the clearance edge grid.
 //!

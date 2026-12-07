@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Brace/braceSpanDiameters.ts`. See this crate's NOTICE.
+
 //! How wide a brace is at each end.
 
 use serde::Serialize;

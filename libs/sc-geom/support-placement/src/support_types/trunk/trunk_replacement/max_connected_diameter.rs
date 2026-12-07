@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Trunk/TrunkReplacement/maxConnectedDiameter.ts`. See this
+// crate's NOTICE.
+
 //! How wide each support is, for sizing the trunk that carries it.
 
 use bread_support_geom::geom::math_utils::js_max;

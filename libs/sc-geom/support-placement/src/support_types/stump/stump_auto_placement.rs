@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Stump/stumpAutoPlacement.ts`. See this crate's NOTICE.
+
 //! What auto-placement builds for a contact in the stump's band. A contact
 //! gets a trunk by default; contacts close above the plate, the band the
 //! stump's descriptor claims by tip height, get a stump instead, checked here

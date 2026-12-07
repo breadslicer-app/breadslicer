@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Stick/stickVerticality.ts`. See this crate's NOTICE.
+
 //! The lean a stick may have and still be kept. A stick bridges two model
 //! contacts upright; on sloped surfaces the disks push its sockets sideways,
 //! and past this cant it is wedged between the surfaces rather than holding

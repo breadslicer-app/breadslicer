@@ -11,11 +11,11 @@ system of:
   https://github.com/Open-Resin-Alliance/DragonFruit
   SynrgStudio private downstream revision f331fc555abb31c4bcb28d1a358edb887f0afe07
 
-DragonFruit is licensed AGPL-3.0-or-later. The port has since been rewritten
-module by module as Breadslicer's own code, giving the same supports, and split
-into these crates. They remain under AGPL-3.0-or-later. SoulCrafted Slicer is
-itself AGPL-3.0.
+DragonFruit is licensed AGPL-3.0-or-later. The port has since been reworked
+module by module and split into these crates; it remains derived from
+DragonFruit, and the crates remain under AGPL-3.0-or-later. Files that derive
+from DragonFruit name their DragonFruit source at the top. SoulCrafted Slicer
+is itself AGPL-3.0.
 
-The geometry (vectors, matrices, rays, triangles, extrusion), the BVH and the
-polygon booleans are Breadslicer's own code, on glam, earcutr and i_overlay
-(MIT/Apache-2.0, ISC).
+The geometry builds on glam and earcutr, and the polygon booleans on
+i_overlay (MIT/Apache-2.0, ISC).

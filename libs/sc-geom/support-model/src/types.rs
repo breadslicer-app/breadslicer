@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): `src/supports/types.ts`. See
+// this crate's NOTICE.
+
 //! The support model: a set's roots, shafts, tips, braces and knots, as the
 //! stages build and edit them and as a project stores them.
 //!

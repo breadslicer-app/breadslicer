@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/Rafts/Crenelated/geometry/modelPlateFootprint.ts`,
+// `src/utils/rotation.ts`. See this crate's NOTICE.
+
 //! Where models stand in a raft's way: the plan of every triangle part of
 //! them has between the plate and the raft's top, unioned exactly and grown
 //! by a small margin, across the models.
