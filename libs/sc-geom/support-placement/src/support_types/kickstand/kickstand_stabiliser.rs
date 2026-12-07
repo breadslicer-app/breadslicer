@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Kickstand/kickstandStabiliser.ts`. See this crate's
+// NOTICE.
+
 //! Kickstands added by auto-bracing to steady tall trunks.
 //!
 //! Trunks joined by braces form a group, and a group is steady once its

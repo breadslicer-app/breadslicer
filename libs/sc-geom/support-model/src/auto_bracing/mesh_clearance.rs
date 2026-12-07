@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoBracing/meshClearance.ts`,
+// `src/supports/autoBracing/meshGeometryStore.ts`. See this crate's NOTICE.
+
 //! Whether a brace keeps clear of the model. Two tests, both needed: a
 //! bundle of nine parallel rays (the axis and eight around it at the brace
 //! radius) catches the model's surface crossing the brace, and a walk along

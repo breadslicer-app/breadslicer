@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/features/slicing/rasterLayerZipExport.ts`. See this crate's NOTICE.
+
 //! The mesh a support set is sliced as: every root, shaft, joint, brace and
 //! tip as its own closed piece, and the rafts under them, as one world-space
 //! triangle soup (nine floats a triangle).

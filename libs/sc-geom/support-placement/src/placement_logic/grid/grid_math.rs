@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/Grid/gridMath.ts`. See this crate's NOTICE.
+
 //! The pillars' grid: snapping a position to its node, and the text key a
 //! node is known by (`"gx,gy"`, its indices on the grid).
 

@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoBracing/autoBrace.ts`. See this crate's NOTICE.
+
 //! A bracing run over a whole plate.
 //!
 //! The shafts are split into groups and paired model-wide; kickstands are

@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): `src/utils/math.ts`. See this
+// crate's NOTICE.
+
 //! Clamping and rounding.
 
 use crate::geom::math_utils::{js_max, js_min, js_round, js_to_fixed_number};

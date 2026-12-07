@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): `src/supports/autoBracing/`.
+// See this crate's NOTICE.
+
 //! Automatic bracing: diagonal braces between neighbouring support shafts,
 //! and kickstands where braces alone cannot hold a shaft both ways.
 

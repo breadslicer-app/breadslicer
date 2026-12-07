@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 authors = [
     "SynrgStudio",
+    "Open Resin Alliance and DragonFruit contributors",
 ]
 description = "Hollowing for Breadslicer: exact wall distance, one cavity for the preview and the result, infill, and exact drain cuts."
 categories = ["algorithms"]

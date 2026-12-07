@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/Pathfinding/ColumnClearanceMap.ts`. See this crate's
+// NOTICE.
+
 //! For each cell of a grid over the model seen from above, the lowest
 //! height a ball of the clearance radius round any of the model's vertices
 //! reaches. It answers "is this column down to the plate blocked?" without

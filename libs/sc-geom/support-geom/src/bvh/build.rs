@@ -1,6 +1,11 @@
 /*
  * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-FileCopyrightText: Open Resin Alliance and DragonFruit contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Derived in part from DragonFruit (Open Resin Alliance and contributors,
+ * AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+ * crate's NOTICE.
  */
 
 //! Building the tree: each node splits its triangles where a binned

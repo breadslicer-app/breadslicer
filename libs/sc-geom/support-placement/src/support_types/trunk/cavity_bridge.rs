@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Trunk/useTrunkPlacement.ts`. See this crate's NOTICE.
+
 //! The bridge that stands in for a trunk whose contact cannot reach the
 //! plate, such as one inside a closed cavity: the surface below the contact
 //! is found with rays, and the two are joined by whichever type the registry

@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/Grid/nearestCandidateNodeKeys.ts`. See this crate's
+// NOTICE.
+
 //! The nodes around a node, nearest rings first.
 
 use super::grid_math::{key_indices, node_key};
