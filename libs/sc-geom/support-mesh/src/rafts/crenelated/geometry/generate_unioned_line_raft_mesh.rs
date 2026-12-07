@@ -1,3 +1,8 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/Rafts/Crenelated/geometry/generateUnionedLineRaftMesh.ts`. See this
+// crate's NOTICE.
+
 //! A line raft: its beams (with a round joint at every root they reach) and
 //! an optional rim, unioned into one outline and raised, sloped by the
 //! chamfer; and which beams a model standing on the plate leaves room for.

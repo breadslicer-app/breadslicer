@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/__tests__/contactDiskNib.test.ts`. See this crate's NOTICE.
+
 //! A contact disk's nib, knots kept on their shafts when joints are added,
 //! and a shaft's taper.
 

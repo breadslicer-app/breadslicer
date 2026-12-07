@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoBracing/autoBrace.ts`. See this crate's NOTICE.
+
 //! Bracing by hand (#3): a shaft the person adds is braced to its
 //! neighbours, and a brace the person draws between two shafts is laid by
 //! the same rules and sizes a bracing run uses.

@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 //! Hollowing for Breadslicer: a model's cavity, its infill and its drains.
 //!
 //! - [`volume`]: the model as voxels (inside by winding number along the

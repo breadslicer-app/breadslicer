@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 use super::*;
 use crate::shapes::{cube, icosphere, merged, tessellated_box};
 use crate::topology::{face_shells, is_edge_manifold};

@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/autoSupport/autoPlace.ts`. See this crate's NOTICE.
+
 //! Hanging a tip from a support nearby: as a leaf when the span is short,
 //! else as a branch with a shaft of its own; and the branch a lone pillar
 //! becomes when it joins a neighbour.

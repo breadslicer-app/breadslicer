@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! The smooth shaft mesher: tubes are closed and outward-wound, bulge into
 //! a bicone at joints and nowhere else, and on recorded support states they
 //! replace the joint spheres without opening the soup

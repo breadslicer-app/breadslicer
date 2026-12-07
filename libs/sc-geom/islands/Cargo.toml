@@ -2,7 +2,8 @@
 name = "bread-islands"
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "AGPL-3.0-or-later"
+authors = ["SynrgStudio", "Open Resin Alliance and DragonFruit contributors"]
 description = "Where a posed model starts in the air, layer by layer, for support placement: island births, their bodies, and the surface's lowest points."
 
 [lints]

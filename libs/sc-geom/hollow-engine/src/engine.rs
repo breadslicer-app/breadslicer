@@ -1,3 +1,6 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
+// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+
 //! The hollowing engine's interface.
 //!
 //! [`Session`] is built once per mesh and voxel size, in the mesh's own frame

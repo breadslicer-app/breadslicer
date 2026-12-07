@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Kickstand/kickstandBuilder.ts`. See this crate's NOTICE.
+
 //! A kickstand: a column from its own plate root up to a knot on the side
 //! of another support. It rises plumb through two joints, then leans in
 //! through a third to meet its host.

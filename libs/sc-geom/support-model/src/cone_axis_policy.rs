@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/ConeAxisPolicy.ts`. See this crate's NOTICE.
+
 //! Which way a tip cone points, from the normal of the surface it touches,
 //! and whether that cone can hold the model at all.
 

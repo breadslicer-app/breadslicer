@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/volumeAnalysis/Islands/intersection.ts`. See this crate's NOTICE.
+
 //! Layer islands and low points that are one place: each layer island takes
 //! the nearest low point not yet taken within 0.5 mm on the plate and a
 //! layer in height, and stands where it is.
