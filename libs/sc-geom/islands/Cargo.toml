@@ -3,8 +3,8 @@ name = "bread-islands"
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
-authors = ["SynrgStudio", "Open Resin Alliance and DragonFruit contributors"]
-description = "Where a posed model starts in the air, layer by layer, for support placement: island births, their bodies, and the surface's lowest points."
+authors = ["SynrgStudio"]
+description = "Where a posed model starts in thin air, layer by layer, for placing its supports: island starts, the bodies hanging on them, and the surface's lowest points."
 
 [lints]
 workspace = true
@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
+

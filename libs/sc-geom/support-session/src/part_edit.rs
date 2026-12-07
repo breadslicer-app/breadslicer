@@ -1525,8 +1525,18 @@ mod part_edit_tests {
             }
         }
         assert!(moved > 0, "a move that is made");
-        let leaf = run.state.collections.leaves.keys().next().cloned().unwrap();
-        assert!(!run.own_drawing_of(&[leaf]).unwrap().faces().is_empty());
+        // A support hung on another draws on its own too, whatever kind the
+        // run made.
+        let c = &run.state.collections;
+        let hung = c
+            .leaves
+            .keys()
+            .chain(c.branches.keys())
+            .chain(c.twigs.keys())
+            .next()
+            .cloned()
+            .expect("a support hung on another");
+        assert!(!run.own_drawing_of(&[hung]).unwrap().faces().is_empty());
     }
 
     /// #377: a support is picked anywhere along its own shaft, its foot's

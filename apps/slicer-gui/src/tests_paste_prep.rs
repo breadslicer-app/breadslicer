@@ -279,10 +279,12 @@ fn prints_the_same(original: &ContourStack, copy: &ContourStack, shift: [f64; 2]
                 x.0,
                 y.0
             );
+            // Two micrometres: the polygon booleans snap to a 1 µm grid, so a
+            // hair of difference can land a whole step over.
             for c in 0..2 {
                 assert!(
-                    (x.2[c] + shift[c] - y.2[c]).abs() < 1e-3
-                        && (x.3[c] + shift[c] - y.3[c]).abs() < 1e-3,
+                    (x.2[c] + shift[c] - y.2[c]).abs() < 2e-3
+                        && (x.3[c] + shift[c] - y.3[c]).abs() < 2e-3,
                     "{what}: layer {k} moved by {shift:?}: {x:?} {y:?}"
                 );
             }
