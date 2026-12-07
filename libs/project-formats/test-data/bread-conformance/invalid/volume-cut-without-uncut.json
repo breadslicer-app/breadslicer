@@ -1,0 +1,5 @@
+{
+  "description": "The volumes file without the model before the cut, though the model has a negative volume.",
+  "reason": "malformed",
+  "chunk": "VOLM"
+}

@@ -3091,6 +3091,38 @@ impl SupportSession {
         self.mesh_of(|id| own.contains(id))
     }
 
+    /// [`Self::own_drawing_of`] without what reaches below the raft's top:
+    /// drawn on its own, a foot is the disk of a support with no raft, while
+    /// on a raft it is smaller and stands in it; a paint over the supports
+    /// leaves the raft as it is. With no raft the feet are what prints, and
+    /// stay.
+    pub fn own_drawing_without_feet(&self, ids: &[String]) -> Result<IndexedMesh, EditError> {
+        let mesh = self.own_drawing_of(ids)?;
+        let on_raft =
+            self.settings.raft_apart || self.settings.raft.bottom_mode != RaftBottomMode::Off;
+        let top = self.raft_top_mm();
+        if !on_raft || top <= 0.0 {
+            return Ok(mesh);
+        }
+        let below = (top + 0.01) as f32;
+        let vertices = mesh.vertices();
+        let faces: Vec<_> = mesh
+            .faces()
+            .iter()
+            .filter(|f| {
+                f.vertices
+                    .iter()
+                    .all(|v| vertices[usize::from(*v)][2] >= below)
+            })
+            .copied()
+            .collect();
+        Ok(IndexedMesh::new(
+            mesh.meta().clone(),
+            vertices.to_vec(),
+            faces,
+        ))
+    }
+
     /// Braces shaft `id` to the shafts beside it as a run braces its
     /// trunks (#377): after it moved, the braces it lost come back where
     /// they still reach.

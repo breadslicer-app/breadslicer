@@ -1,0 +1,268 @@
+{
+  "description": "A model with every kind of volume: a support enforcer, a support blocker, a modifier with its settings, and a negative volume with the model before the cut, which no leaf shows. A hollowed model shares the enforcer's mesh, and a raft stands under both. A reader that skips the volume chunk shows the three leaves and none of the volumes.",
+  "meta": null,
+  "meshes": [
+    {
+      "meta": {
+        "name": "cut",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "uncut",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "enforcer",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "blocker",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "modifier",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "negative",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "plate",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "hollow",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    },
+    {
+      "meta": {
+        "name": "solid",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    }
+  ],
+  "mesh_resources": [],
+  "nodes": [
+    {
+      "kind": "leaf",
+      "meta": {
+        "name": "model",
+        "comment": null
+      },
+      "transform": {
+        "linear": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "translation": [0.0, 0.0, 1.0]
+      },
+      "mesh": 0
+    },
+    {
+      "kind": "leaf",
+      "meta": {
+        "name": "plate",
+        "comment": null
+      },
+      "transform": null,
+      "mesh": 6
+    },
+    {
+      "kind": "leaf",
+      "meta": {
+        "name": "hollowed",
+        "comment": null
+      },
+      "transform": {
+        "linear": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "translation": [3.0, 0.0, 1.0]
+      },
+      "mesh": 7
+    }
+  ],
+  "subtrees": [],
+  "roots": [0, 1, 2],
+  "settings": null,
+  "supports": [],
+  "hollows": [
+    {
+      "model": 2,
+      "original": 8,
+      "generator": "example",
+      "version": 1,
+      "document_size": 16,
+      "document_sha256": "d671158e61a4df44e3d18b9c98e19a46f704d4b067ce7817f2bd4818ebcb96ac"
+    }
+  ],
+  "thumbnail": null,
+  "support_previews": [],
+  "surface": [],
+  "roles": [
+    {
+      "leaf": 1,
+      "role": 2
+    }
+  ],
+  "metadata": [],
+  "program_data": [],
+  "volumes": [
+    {
+      "model": 0,
+      "kind": 1,
+      "mesh": 2,
+      "name": "under the overhang",
+      "transform": {
+        "linear": [
+          [0.25, 0.0, 0.0],
+          [0.0, 0.25, 0.0],
+          [0.0, 0.0, 0.25]
+        ],
+        "translation": [0.0, 0.0, -0.25]
+      },
+      "program": "example-slicer",
+      "version": 0,
+      "document_size": 0,
+      "document_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "model": 0,
+      "kind": 2,
+      "mesh": 3,
+      "name": null,
+      "transform": {
+        "linear": [
+          [0.25, 0.0, 0.0],
+          [0.0, 0.25, 0.0],
+          [0.0, 0.0, 0.25]
+        ],
+        "translation": [0.75, 0.75, 0.0]
+      },
+      "program": "example-slicer",
+      "version": 0,
+      "document_size": 0,
+      "document_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "model": 0,
+      "kind": 3,
+      "mesh": 4,
+      "name": null,
+      "transform": {
+        "linear": [
+          [0.5, 0.0, 0.0],
+          [0.0, 0.5, 0.0],
+          [0.0, 0.0, 0.5]
+        ],
+        "translation": [0.25, 0.25, 0.25]
+      },
+      "program": "example-slicer",
+      "version": 1,
+      "document_size": 11,
+      "document_sha256": "a4819b202a9aeef965a10998bf74a78ff56b60b940dad2d23b54d6d76faec465"
+    },
+    {
+      "model": 0,
+      "kind": 4,
+      "mesh": 5,
+      "name": null,
+      "transform": {
+        "linear": [
+          [0.5, 0.0, 0.0],
+          [0.0, 0.5, 0.0],
+          [0.0, 0.0, 0.5]
+        ],
+        "translation": [0.5, 0.5, 0.5]
+      },
+      "program": "example-slicer",
+      "version": 0,
+      "document_size": 0,
+      "document_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "model": 0,
+      "kind": 5,
+      "mesh": 1,
+      "name": null,
+      "transform": null,
+      "program": "example-slicer",
+      "version": 0,
+      "document_size": 0,
+      "document_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "model": 2,
+      "kind": 1,
+      "mesh": 2,
+      "name": null,
+      "transform": {
+        "linear": [
+          [0.25, 0.0, 0.0],
+          [0.0, 0.25, 0.0],
+          [0.0, 0.0, 0.25]
+        ],
+        "translation": [0.0, 0.0, -0.25]
+      },
+      "program": "example-slicer",
+      "version": 0,
+      "document_size": 0,
+      "document_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

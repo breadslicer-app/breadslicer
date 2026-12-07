@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 use bread_support_bracing::auto_brace::LostBrace;
 
 use bread_support_geom::geom::Vec3;
+use bread_support_model::shafts::{EndpointHosts, ShaftEntity, resolve_segment_endpoints};
 use bread_support_model::tips::get_final_socket_position;
 use bread_support_model::types::{Joint, Roots, Segment, SegmentShape};
 
@@ -600,6 +601,95 @@ impl SupportSession {
             entry.trunk_mm = sizes.trunk_mm.or(entry.trunk_mm);
             entry.foot_mm = sizes.foot_mm.or(entry.foot_mm);
         }
+        Ok(())
+    }
+
+    /// Whether support `id` is a bar between two parts of the model: a
+    /// twig or a stick, a tip at each end.
+    pub fn is_bar(&self, id: &str) -> bool {
+        let c = &self.state.collections;
+        c.twigs.contains_key(id) || c.sticks.contains_key(id)
+    }
+
+    /// The width of bar `id`'s tips (mm): the narrower of its two.
+    pub fn bar_tip_mm(&self, id: &str) -> Option<f64> {
+        let c = &self.state.collections;
+        if let Some(t) = c.twigs.get(id) {
+            return Some(
+                t.contact_disk_a
+                    .contact_diameter_mm
+                    .min(t.contact_disk_b.contact_diameter_mm),
+            );
+        }
+        c.sticks.get(id).map(|s| {
+            s.contact_cone_a
+                .profile
+                .contact_diameter_mm
+                .min(s.contact_cone_b.profile.contact_diameter_mm)
+        })
+    }
+
+    /// Makes bar `id` (a twig or a stick, #247) `factor` times as wide:
+    /// both its tips and the shaft between them, where they are. A shaft
+    /// made wider that would touch the model is refused, and the session
+    /// is as it was.
+    pub fn widen_bar(&mut self, id: &str, factor: f64) -> Result<(), EditError> {
+        if !factor.is_finite() || factor <= 0.0 {
+            return Err(EditError::NothingThere);
+        }
+        let mut next = self.clone();
+        let c = &mut next.state.collections;
+        let segments = if let Some(t) = c.twigs.get_mut(id) {
+            for disk in [&mut t.contact_disk_a, &mut t.contact_disk_b] {
+                disk.contact_diameter_mm *= factor;
+                if let Some(d) = disk.profile.contact_diameter_mm.as_mut() {
+                    *d *= factor;
+                }
+            }
+            &mut t.segments
+        } else if let Some(s) = c.sticks.get_mut(id) {
+            for cone in [&mut s.contact_cone_a, &mut s.contact_cone_b] {
+                cone.profile.contact_diameter_mm *= factor;
+                cone.profile.body_diameter_mm *= factor;
+            }
+            &mut s.segments
+        } else {
+            return Err(EditError::NothingThere);
+        };
+        for segment in segments.iter_mut() {
+            segment.diameter *= factor;
+            for joint in [segment.top_joint.as_mut(), segment.bottom_joint.as_mut()]
+                .into_iter()
+                .flatten()
+            {
+                joint.diameter *= factor;
+            }
+        }
+        if factor > 1.0 {
+            let c = &next.state.collections;
+            let (shaft, segments) = match (c.twigs.get(id), c.sticks.get(id)) {
+                (Some(t), _) => (ShaftEntity::Twig(t), &t.segments),
+                (_, Some(s)) => (ShaftEntity::Stick(s), &s.segments),
+                _ => return Err(EditError::NothingThere),
+            };
+            let ways: Vec<(Vec3, Vec3, f64)> = segments
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let ends = resolve_segment_endpoints(shaft, s, i, EndpointHosts::default())?;
+                    Some((ends.start, ends.end, s.diameter * 0.5 * CLEAR_SHARE))
+                })
+                .collect();
+            if ways
+                .into_iter()
+                .any(|(from, to, radius)| !next.way_clear(from, to, radius))
+            {
+                return Err(EditError::CannotAttach(AddNote::HitsModel));
+            }
+        }
+        next.removal_index = Default::default();
+        next.hand_edited = true;
+        *self = next;
         Ok(())
     }
 

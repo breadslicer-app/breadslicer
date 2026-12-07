@@ -11014,17 +11014,41 @@ msgid_plural "Reinforce {n} weak supports"
 msgstr[0] "Reforzar {n} soporte débil"
 msgstr[1] "Reforzar {n} soportes débiles"
 
+msgctxt "SlicePanel"
+msgid "Anti-aliasing"
+msgstr "Antialiasing"
+
 msgctxt "SupportDialog"
 msgid "Wait for the supports being made, then reinforce them."
 msgstr "Esperá a que terminen los soportes y reforzalos después."
 
 msgctxt "SupportDialog"
-msgid "Nothing to reinforce: the weak spots are braces or bars between parts."
-msgstr "Nada para reforzar: lo débil son refuerzos o barras entre partes."
+msgid "Nothing to reinforce: the weak spots are braces, take more of the pull when wider, or would touch the model."
+msgstr "Nada para reforzar: lo débil son refuerzos, soportes que más gruesos cargan más, o que tocarían el modelo."
 
 msgctxt "SupportDialog"
-msgid "Reinforcing {} supports: their tips or shafts made wider."
-msgstr "Reforzando {} soportes: más gruesa la punta o el tronco."
+msgid "Reinforcing: widening the weak supports and checking them again…"
+msgstr "Reforzando: engrosando los soportes débiles y volviendo a medirlos…"
+
+msgctxt "SupportDialog"
+msgid "The supports changed while they were reinforced; nothing was changed."
+msgstr "Los soportes cambiaron mientras se reforzaban; no se cambió nada."
+
+msgctxt "SupportDialog"
+msgid "Reinforced {} supports: their tips or shafts made wider."
+msgstr "{} soportes reforzados: más gruesa la punta o el tronco."
+
+msgctxt "SupportDialog"
+msgid "Reinforced {} supports."
+msgstr "{} soportes reforzados."
+
+msgctxt "SupportDialog"
+msgid "{} still pull past what they hold: braces, supports that take more of the pull when wider, or no room to widen."
+msgstr "{} siguen cargando más de lo que aguantan: refuerzos, soportes que más gruesos cargan más, o sin lugar para engrosarlos."
+
+msgctxt "StressCard"
+msgid "Reinforcing…"
+msgstr "Reforzando…"
 
 msgctxt "Inspector"
 msgid "LEAN BACK"
@@ -12030,3 +12054,145 @@ msgstr "Editar zonas muertas"
 msgctxt "DeadPixels"
 msgid "I have the sheet: go to marking"
 msgstr "Ya tengo la hoja: ir a marcar"
+
+#: src/slice_run.rs
+msgctxt "SlicePanel"
+msgid "Slice is up to date. Anti-aliasing is off."
+msgstr "El laminado está al día. Antialiasing apagado."
+
+#: src/slice_run.rs
+msgctxt "SlicePanel"
+msgid "Slice is up to date. Anti-aliasing x{} is applied when you export."
+msgstr "El laminado está al día. El antialiasing x{} se aplica al exportar."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with a Lasso"
+msgstr "Separar con un lazo"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with a lasso: the bodies inside go to their own object"
+msgstr "Separar con un lazo: las partes de adentro pasan a ser un objeto aparte"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Drag a loop around the parts of the selected model that should become their own object: a part the loop cuts stays where it is. Esc puts the lasso away."
+msgstr "Arrastrá un lazo alrededor de las partes del modelo elegido que tienen que ser un objeto aparte: una parte que el lazo corta se queda donde está. Esc guarda el lazo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Select the model whose parts the lasso should split."
+msgstr "Elegí el modelo cuyas partes tiene que separar el lazo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "This object was hollowed as a whole, so it is not split: undo the hollow, split the object, and hollow the parts you keep."
+msgstr "Este objeto se ahuecó entero, así que no se separa: deshacé el ahuecado, separá el objeto y ahuecá las partes que quedan."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: the loop crosses 1 part and holds none whole."
+msgid_plural "Nothing was split: the loop crosses {n} parts and holds none whole."
+msgstr[0] "No se separó nada: el lazo corta 1 parte y no tiene ninguna entera adentro."
+msgstr[1] "No se separó nada: el lazo corta {n} partes y no tiene ninguna entera adentro."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: the loop holds none of the parts of the selected model, or all of them."
+msgstr "No se separó nada: el lazo no tiene ninguna parte del modelo elegido, o las tiene todas."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split what the loop holds into its own object. 1 part the loop crosses stayed."
+msgid_plural "Split what the loop holds into its own object. {n} parts the loop crosses stayed."
+msgstr[0] "Lo que está dentro del lazo pasó a ser un objeto aparte. 1 parte que el lazo corta se quedó."
+msgstr[1] "Lo que está dentro del lazo pasó a ser un objeto aparte. {n} partes que el lazo corta se quedaron."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split what the loop holds into its own object."
+msgstr "Lo que está dentro del lazo pasó a ser un objeto aparte."
+
+#: ui/main-window.slint
+msgctxt "MenuBar"
+msgid "Split with Lines"
+msgstr "Separar con líneas"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split with lines: seen from above, each line drawn across the plate splits the parts"
+msgstr "Separar con líneas: vista desde arriba, cada línea que dibujás sobre la cama separa las partes"
+
+#: ui/main-window.slint
+msgctxt "Workspace"
+msgid "Draw lines across the plate between the parts: a line that stops short goes on to the edge. Split, or Enter, splits them into the zones the lines make, one object per zone. Esc drops the lines, then puts the tool away."
+msgstr "Dibujá líneas sobre la cama entre las partes: una línea que no llega al borde sigue sola hasta el borde. Separar, o Enter, las separa en las zonas que arman las líneas, un objeto por zona. Esc borra las líneas y después guarda la herramienta."
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "SPLIT WITH LINES"
+msgstr "SEPARAR CON LÍNEAS"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "SPLIT WITH LINES · {n} LINE"
+msgid_plural "SPLIT WITH LINES · {n} LINES"
+msgstr[0] "SEPARAR CON LÍNEAS · {n} LÍNEA"
+msgstr[1] "SEPARAR CON LÍNEAS · {n} LÍNEAS"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Remove last"
+msgstr "Quitar la última"
+
+#: ui/main-window.slint
+msgctxt "Inspector"
+msgid "Split"
+msgstr "Separar"
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Draw the lines between the parts: they split together when you press Split."
+msgstr "Dibujá las líneas entre las partes: se separa todo junto cuando apretás Separar."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "1 object will be left."
+msgid_plural "{n} objects will be left."
+msgstr[0] "Va a quedar 1 objeto."
+msgstr[1] "Van a quedar {n} objetos."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "These lines split nothing yet: every part stands on the same side."
+msgstr "Estas líneas todavía no separan nada: todas las partes quedan del mismo lado."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "There is no model on this plate for the lines to split."
+msgstr "No hay ningún modelo en esta cama para que las líneas separen."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "These lines are too short to split anything."
+msgstr "Estas líneas son demasiado cortas para separar algo."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Nothing was split: every part stands on the same side of the lines."
+msgstr "No se separó nada: todas las partes quedan del mismo lado de las líneas."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split into 1 object. Parts a line crosses went to the side their middle is on."
+msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
+msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
+msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."
+
+#: src/split_bodies.rs
+msgctxt "SplitBodies"
+msgid "Split into 1 object."
+msgid_plural "Split into {n} objects."
+msgstr[0] "Separado en 1 objeto."
+msgstr[1] "Separado en {n} objetos."

@@ -36,6 +36,8 @@ struct Window {
     timeline: Rc<crate::layer_timeline::LayerTimeline>,
     /// The cube on the first plate and the one on the second.
     cubes: [NodeId; 2],
+    /// The preferences the window reads (anti-aliasing, #809).
+    bus: Rc<PreferencesBus>,
 }
 
 /// A cube `size` mm on a side standing on the plate at `x`, `y`.
@@ -99,7 +101,7 @@ fn two_plates() -> Window {
         crate::layer_timeline::LayerTimeline::install(&window, ctrl.clone(), review.clone());
     let slice = SliceRun::install(
         &window,
-        bus,
+        bus.clone(),
         document.clone(),
         dialogs,
         review,
@@ -115,6 +117,7 @@ fn two_plates() -> Window {
         cost,
         timeline,
         cubes: [first, other],
+        bus,
     }
 }
 
@@ -299,6 +302,39 @@ fn back_on_a_plate_its_slice_comes_back() {
             w.document.slice_params().map(|p| p.plate),
             Some(0),
             "plate 1 changed: its slice is not brought back"
+        );
+    });
+}
+
+/// Slice pressed on a current slice says so, and names the anti-aliasing in
+/// force (#809): a level changed since the slice keeps it current, and the
+/// export draws with the new one.
+#[test]
+fn an_up_to_date_slice_names_the_anti_aliasing_in_force() {
+    on_fresh_slint_thread(|| {
+        let w = two_plates();
+        w.document.set_active_plate(0);
+        w.bus.update(|snap| {
+            snap.aa_level = AaLevel::Off;
+            crate::preferences_bus::PreferencesChange::AaLevel
+        });
+        w.press_slice();
+        w.window.invoke_slice_requested();
+        assert!(!w.window.get_slicing_in_progress(), "up to date");
+        assert!(w.window.get_slice_up_to_date());
+        assert_eq!(
+            w.window.get_slice_up_to_date_text(),
+            "Slice is up to date. Anti-aliasing is off."
+        );
+        w.bus.update(|snap| {
+            snap.aa_level = AaLevel::X4;
+            crate::preferences_bus::PreferencesChange::AaLevel
+        });
+        w.window.invoke_slice_requested();
+        assert!(!w.window.get_slicing_in_progress(), "still up to date");
+        assert_eq!(
+            w.window.get_slice_up_to_date_text(),
+            "Slice is up to date. Anti-aliasing x4 is applied when you export."
         );
     });
 }

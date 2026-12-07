@@ -233,28 +233,37 @@ fn rasterize_layer_aa(
     n: u32,
     min_alpha_pct: f32,
 ) -> LayerRaster {
+    debug_assert!(
+        n.is_power_of_two(),
+        "full columns add up exactly only for 1 / 2^k"
+    );
     let width_px = pixel_map.pixel_resolution().x();
     let height_px = pixel_map.pixel_resolution().y();
     let edges = collect_edges(layer, pixel_map);
 
     let mut rows = EdgeRows::new(&edges);
     let mut acc = RleRunAccumulator::new();
-    let mut row_acc: Vec<f64> = vec![0.0; width_px as usize];
     let mut crossings: Vec<(f64, i32)> = Vec::new();
+    let mut row = RowSpans::default();
 
     let threshold_raw = (f64::from(min_alpha_pct) / 100.0 * 255.0).round() as i32;
     let threshold = threshold_raw.clamp(0, 256) as u32;
     let per_sub_strip = 1.0 / f64::from(n);
+    let quantize = |cov: f64| {
+        let clamped = ((cov * 255.0).round() as i32).clamp(0, 255) as u32;
+        if clamped > 0 && clamped < threshold {
+            0
+        } else {
+            clamped as u8
+        }
+    };
 
-    for row in 0..height_px {
-        // Columns `[touched_lo, touched_hi)` received coverage this row;
-        // every other column is exactly zero and leaves as one run.
-        let mut touched_lo = width_px as usize;
-        let mut touched_hi = 0usize;
-        let active = rows.at(row);
+    for row_index in 0..height_px {
+        row.clear();
+        let active = rows.at(row_index);
 
         for k in 0..n {
-            let y = f64::from(row) + (f64::from(k) + 0.5) / f64::from(n);
+            let y = f64::from(row_index) + (f64::from(k) + 0.5) / f64::from(n);
             crossings.clear();
             for &i in active {
                 let edge = &edges[i as usize];
@@ -272,58 +281,175 @@ fn rasterize_layer_aa(
             for (x_c, dir) in &crossings {
                 let prev_winding = winding;
                 winding += dir;
-                let was_filled = prev_winding != 0;
-                let is_filled = winding != 0;
-                if !was_filled && is_filled {
+                if prev_winding == 0 && winding != 0 {
                     span_start = Some(*x_c);
-                } else if was_filled
-                    && !is_filled
+                } else if prev_winding != 0
+                    && winding == 0
                     && let Some(start) = span_start.take()
-                    && let Some((lo, hi)) =
-                        accumulate_span(&mut row_acc, start, *x_c, width_px, per_sub_strip)
                 {
-                    touched_lo = touched_lo.min(lo);
-                    touched_hi = touched_hi.max(hi);
+                    row.push(start, *x_c, width_px);
                 }
             }
+            row.end_sub_scanline();
         }
 
-        if touched_lo >= touched_hi {
+        if row.spans.is_empty() {
             acc.push(0, width_px);
             continue;
         }
-        acc.push(0, touched_lo as u32);
-        let mut run_value = 0u8;
-        let mut run_length = 0u32;
-        for cov in &mut row_acc[touched_lo..touched_hi] {
-            let raw_value = (*cov * 255.0).round() as i32;
-            let clamped = raw_value.clamp(0, 255) as u32;
-            let final_value = if clamped > 0 && clamped < threshold {
-                0
-            } else {
-                clamped as u8
-            };
-            *cov = 0.0;
-            if final_value == run_value {
-                run_length += 1;
-            } else {
-                acc.push(run_value, run_length);
-                run_value = final_value;
-                run_length = 1;
-            }
-        }
-        acc.push(run_value, run_length);
-        acc.push(0, width_px - touched_hi as u32);
+        row.sweep(width_px, per_sub_strip, &quantize, &mut acc);
     }
 
     LayerRaster::new(layer.z_mm(), width_px, height_px, acc.into_runs())
+}
+
+/// One sub-scanline span after clamping to the raster: it covers pixel
+/// columns `left..=right`, the end columns only in part.
+#[derive(Clone, Copy)]
+struct Span {
+    left: usize,
+    right: usize,
+    x_start: f64,
+    x_end: f64,
+}
+
+impl Span {
+    /// What this span adds to column `col`, computed exactly as the dense
+    /// row did ([`accumulate_span`]).
+    fn share(&self, col: usize, per_sub_strip: f64) -> f64 {
+        if self.left == self.right {
+            per_sub_strip * (self.x_end - self.x_start)
+        } else if col == self.left {
+            per_sub_strip * ((self.left + 1) as f64 - self.x_start)
+        } else if col == self.right {
+            per_sub_strip * (self.x_end - self.right as f64)
+        } else {
+            per_sub_strip
+        }
+    }
+}
+
+/// The spans of one pixel row, kept as events instead of a dense row of
+/// coverage, so a row costs its edge crossings and not its width.
+///
+/// A column a span covers whole gets exactly `1 / n` from it, and with
+/// `n` a power of two any count of those adds up exactly, in any order:
+/// such columns are `count / n`. A column at the end of some span (a
+/// partial one) replays every share it got in the order the dense row
+/// added them (sub-scanline, then left to right), so its sum carries
+/// the same rounding. The output is byte for byte the dense one.
+#[derive(Default)]
+struct RowSpans {
+    spans: Vec<Span>,
+    /// Where each sub-scanline's spans end in `spans`.
+    sub_ends: Vec<usize>,
+    /// `(column, +1 or -1)`: whole-column coverage starts or stops.
+    counts: Vec<(usize, i32)>,
+    /// Columns some span covers only in part.
+    partial: Vec<usize>,
+}
+
+impl RowSpans {
+    fn clear(&mut self) {
+        self.spans.clear();
+        self.sub_ends.clear();
+        self.counts.clear();
+        self.partial.clear();
+    }
+
+    fn push(&mut self, x_start: f64, x_end: f64, width_px: u32) {
+        let x_start = x_start.max(0.0);
+        let x_end = x_end.min(f64::from(width_px));
+        if x_end <= x_start {
+            return;
+        }
+        let left = x_start.floor() as usize;
+        let right = (x_end.ceil() as i64 - 1) as usize;
+        self.partial.push(left);
+        if right != left {
+            self.partial.push(right);
+            if right > left + 1 {
+                self.counts.push((left + 1, 1));
+                self.counts.push((right, -1));
+            }
+        }
+        self.spans.push(Span {
+            left,
+            right,
+            x_start,
+            x_end,
+        });
+    }
+
+    fn end_sub_scanline(&mut self) {
+        self.sub_ends.push(self.spans.len());
+    }
+
+    /// The coverage of a partial column, added up in the dense order.
+    fn replay(&self, col: usize, per_sub_strip: f64) -> f64 {
+        let mut sum = 0.0;
+        let mut from = 0;
+        for &to in &self.sub_ends {
+            let sub = &self.spans[from..to];
+            let first = sub.partition_point(|s| s.right < col);
+            for span in sub[first..].iter().take_while(|s| s.left <= col) {
+                sum += span.share(col, per_sub_strip);
+            }
+            from = to;
+        }
+        sum
+    }
+
+    fn sweep(
+        &mut self,
+        width_px: u32,
+        per_sub_strip: f64,
+        quantize: &impl Fn(f64) -> u8,
+        acc: &mut RleRunAccumulator,
+    ) {
+        self.counts.sort_unstable_by_key(|&(col, _)| col);
+        self.partial.sort_unstable();
+        self.partial.dedup();
+        let width = width_px as usize;
+        let (mut next_count, mut next_partial) = (0, 0);
+        let mut count = 0i32;
+        let mut col = 0;
+        while col < width {
+            while let Some(&(at, delta)) = self.counts.get(next_count)
+                && at <= col
+            {
+                count += delta;
+                next_count += 1;
+            }
+            if self.partial.get(next_partial) == Some(&col) {
+                acc.push(quantize(self.replay(col, per_sub_strip)), 1);
+                next_partial += 1;
+                col += 1;
+                continue;
+            }
+            let stop = [
+                self.counts.get(next_count).map(|&(at, _)| at),
+                self.partial.get(next_partial).copied(),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(width, usize::min);
+            acc.push(
+                quantize(f64::from(count) * per_sub_strip),
+                (stop - col) as u32,
+            );
+            col = stop;
+        }
+    }
 }
 
 /// Distribute one sub-scanline's `[x_start, x_end]` X interval over
 /// the pixel columns it touches, weighted by `per_sub_strip` (the
 /// 1 / N Y-fraction one sub-scanline contributes). Returns the
 /// columns written, `[first, last + 1)`, or `None` for an interval
-/// that misses the raster.
+/// that misses the raster. The dense row the event sweep replaced,
+/// kept as the tests' reference.
+#[cfg(test)]
 fn accumulate_span(
     row_acc: &mut [f64],
     x_start: f64,

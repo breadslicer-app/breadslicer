@@ -1,0 +1,145 @@
+{
+  "description": "Two copies of a shared cube with nine paint entries a reader treats as absent. On the left copy: kind 3 with a value of 3, a split from special corner 3, a node 33 deep, and a tree stream whose unused bits are not 0. On the right copy: a gap of 0 after the first painted triangle, a painted triangle past the mesh, paint made on another mesh, a document version 9, and the reserved kind 4.",
+  "meta": null,
+  "meshes": [
+    {
+      "meta": {
+        "name": "shared cube",
+        "comment": null
+      },
+      "vertex_count": 8,
+      "triangle_count": 12,
+      "vertices_sha256": "00a243bc525d6c1ddfbb802ecb7d85ef371044606da877d1061e873f4f2bdab3",
+      "triangles_sha256": "c8879e3b5eeb2c47ce8bca379dd5a5a11942d446290fd735efa3ddb2b2714117"
+    }
+  ],
+  "mesh_resources": [0],
+  "nodes": [
+    {
+      "kind": "shared leaf",
+      "meta": {
+        "name": "left",
+        "comment": null
+      },
+      "transform": {
+        "linear": [
+          [1.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0],
+          [0.0, 0.0, 1.0]
+        ],
+        "translation": [2.0, 0.0, 0.0]
+      },
+      "resource": 0
+    },
+    {
+      "kind": "shared leaf",
+      "meta": {
+        "name": "right",
+        "comment": null
+      },
+      "transform": {
+        "linear": [
+          [0.0, -0.5, 0.0],
+          [0.5, 0.0, 0.0],
+          [0.0, 0.0, 0.5]
+        ],
+        "translation": [-3.25, 0.1, 0.001]
+      },
+      "resource": 0
+    }
+  ],
+  "subtrees": [],
+  "roots": [0, 1],
+  "settings": null,
+  "supports": [],
+  "hollows": [],
+  "thumbnail": null,
+  "support_previews": [],
+  "surface": [
+    {
+      "program": "example-slicer",
+      "leaf": 0,
+      "kind": 0,
+      "version": 2,
+      "document_size": 66,
+      "document_sha256": "f52cf3e24aae060605cfe352dc7f1111f1437f1a2783def097aa2798f1029185",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 0,
+      "kind": 1,
+      "version": 2,
+      "document_size": 98,
+      "document_sha256": "4c1bcd64bc1824ba5abb9a29e85cd65256f4b9fd55c980a505c81dcc71297b22",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 0,
+      "kind": 2,
+      "version": 2,
+      "document_size": 65,
+      "document_sha256": "1c75301520d58027905b483b1e1e92de3493fc301cccacab5c885d0e78547f71",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 0,
+      "kind": 3,
+      "version": 2,
+      "document_size": 65,
+      "document_sha256": "82b42cfd3c1bbca06b1d7b65ebf5014bd9c7be78924d4f3e6f5313f5a513d11d",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 1,
+      "kind": 0,
+      "version": 2,
+      "document_size": 69,
+      "document_sha256": "aaca2a755af9a7489ec91b7f7c40fd81cdb227ce99d3205debe287dbbe7e4ce5",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 1,
+      "kind": 1,
+      "version": 2,
+      "document_size": 65,
+      "document_sha256": "ac15db1b5af21e4c9814a7e08c02ebf78b585e34709a59b0822ff1b042fd5fd7",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 1,
+      "kind": 2,
+      "version": 2,
+      "document_size": 65,
+      "document_sha256": "1cf8ecd14d0a3a93d5b70eaba4fa0753f5d86839c1bbaa678bfffd207dcc30d9",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 1,
+      "kind": 3,
+      "version": 9,
+      "document_size": 65,
+      "document_sha256": "1213c6ea5ec9d98e9facc21f21bf2f9f0130bb79bf9e5e8210a8a64810ca0ccc",
+      "paint": null
+    },
+    {
+      "program": "example-slicer",
+      "leaf": 1,
+      "kind": 4,
+      "version": 2,
+      "document_size": 65,
+      "document_sha256": "1213c6ea5ec9d98e9facc21f21bf2f9f0130bb79bf9e5e8210a8a64810ca0ccc",
+      "paint": null
+    }
+  ],
+  "roles": [],
+  "metadata": [],
+  "program_data": [],
+  "volumes": []
+}

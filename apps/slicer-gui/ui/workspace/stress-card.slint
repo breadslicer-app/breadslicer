@@ -58,6 +58,8 @@ export component StressCard inherits Rectangle {
     in-out property <bool> frame: true;
     // How many supports the frame found past what they hold (#247).
     in property <int> weak-supports;
+    // A press of Reinforce being worked out (#247).
+    in property <bool> reinforcing;
     // The 3D view painted by load.
     in-out property <bool> paint: true;
     // Unfolded or folded to its heading.
@@ -193,10 +195,11 @@ export component StressCard inherits Rectangle {
             }
             // Reinforce weak spots (#247): the supports past what they hold,
             // their tips or shafts made wider, one step to undo.
-            if root.has-force-image && root.frame && root.weak-supports > 0: HorizontalLayout {
+            if root.has-force-image && root.frame && (root.weak-supports > 0 || root.reinforcing): HorizontalLayout {
                 alignment: start;
                 ScButton {
-                    text: @tr("StressCard" => "Reinforce {n} weak support" | "Reinforce {n} weak supports" % root.weak-supports);
+                    text: root.reinforcing ? @tr("StressCard" => "Reinforcing…") : @tr("StressCard" => "Reinforce {n} weak support" | "Reinforce {n} weak supports" % root.weak-supports);
+                    enabled: !root.reinforcing;
                     clicked => {
                         root.reinforce();
                     }

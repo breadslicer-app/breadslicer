@@ -29,7 +29,7 @@ use sc_print_primitives::{
     AaLevel, AdaptiveLayers, MaterialId, OutputFormatBinding, PositiveFiniteMm, PrinterId,
 };
 use sc_project_formats::{
-    EmbeddedProfile, FileMetadata, PlateSlices, ProjectPayload, ReviewDecision,
+    EmbeddedProfile, FileMetadata, OtherPrograms, PlateSlices, ProjectPayload, ReviewDecision,
 };
 use sc_scene::Scene;
 use sc_scene::node::{LeafAttachment, LeafPayload, NodeKind};
@@ -276,6 +276,7 @@ type PayloadParts = (
     Vec<EmbeddedProfile>,
     Vec<ReviewDecision>,
     Vec<FileMetadata>,
+    OtherPrograms,
 );
 
 /// Splits a project payload into the scene's own choices, the embedded
@@ -297,6 +298,7 @@ fn split_payload(payload: ProjectPayload) -> PayloadParts {
         hidden: _,
         locked: _,
         metadata,
+        others,
     } = payload;
     (
         PrintSelection {
@@ -309,6 +311,7 @@ fn split_payload(payload: ProjectPayload) -> PayloadParts {
         embedded,
         review_decisions,
         metadata,
+        others,
     )
 }
 
@@ -404,6 +407,9 @@ pub(crate) struct SceneDocument {
     review_decisions: RefCell<Vec<ReviewDecision>>,
     /// The metadata the project's file had (#607), written back on save.
     file_metadata: RefCell<Vec<FileMetadata>>,
+    /// What other programs kept in the project's file (#801), written back
+    /// on save about the same nodes.
+    file_others: RefCell<OtherPrograms>,
     /// The scene's plates and which is active (#545); a project carries how
     /// many.
     plates: Cell<crate::plates::Plates>,
@@ -595,6 +601,7 @@ impl SceneDocument {
             project_state_generation: Cell::new(0),
             review_decisions: RefCell::default(),
             file_metadata: RefCell::default(),
+            file_others: RefCell::default(),
             plates: Cell::new(crate::plates::Plates::one()),
             plate_volume: Cell::new(None),
             plate_names: RefCell::new(default_plate_names(1)),
@@ -737,7 +744,7 @@ impl SceneDocument {
             Some(p) => self.load_flag_rows(&p.hidden, &p.locked),
             None => self.clear_flags(),
         }
-        let (selection, embedded, decisions, metadata) = match project_payload {
+        let (selection, embedded, decisions, metadata, others) = match project_payload {
             Some(payload) => {
                 self.origin.set(DocumentOrigin::Project);
                 split_payload(payload)
@@ -751,6 +758,7 @@ impl SceneDocument {
         *self.embedded_profiles.borrow_mut() = embedded;
         *self.review_decisions.borrow_mut() = decisions;
         *self.file_metadata.borrow_mut() = metadata;
+        *self.file_others.borrow_mut() = others;
         self.selection.set(Selection::None);
         // Object indices in the new scene have no relationship to the outgoing
         // one's, so any pending edits would target the wrong objects on replay.
@@ -882,6 +890,7 @@ impl SceneDocument {
             hidden: self.flag_rows().0,
             locked: self.flag_rows().1,
             metadata: self.file_metadata.borrow().clone(),
+            others: self.file_others.borrow().clone(),
         }
     }
 
@@ -1186,11 +1195,12 @@ impl SceneDocument {
         if current != prepared {
             return SaveRecorded::Drifted;
         }
-        let (selection, embedded, decisions, metadata) = split_payload(payload);
+        let (selection, embedded, decisions, metadata, others) = split_payload(payload);
         *self.print_selection.borrow_mut() = selection;
         *self.embedded_profiles.borrow_mut() = embedded;
         *self.review_decisions.borrow_mut() = decisions;
         *self.file_metadata.borrow_mut() = metadata;
+        *self.file_others.borrow_mut() = others;
         self.mark_saved();
         SaveRecorded::Clean
     }

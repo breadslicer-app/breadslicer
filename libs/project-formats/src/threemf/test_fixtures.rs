@@ -90,6 +90,7 @@ pub(super) fn full_payload() -> ProjectPayload {
         hidden: Vec::new(),
         locked: Vec::new(),
         metadata: Vec::new(),
+        others: Default::default(),
     }
 }
 
