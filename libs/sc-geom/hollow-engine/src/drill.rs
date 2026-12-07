@@ -18,11 +18,12 @@ use ahash::AHashMap;
 
 use crate::air::AirMap;
 use crate::control::{Control, Stage};
-use crate::engine::{
-    DRAIN_RAY_START_MM, DRAIN_SAME_SURFACE_MM, DrainHole, DrainPlug, DrainReport, HollowError,
+use crate::drains::{
+    DRAIN_RAY_START_MM, DRAIN_SAME_SURFACE_MM, DrainHole, DrainOpening, DrainPlug, DrainReport,
     clear_channels, drain_axis, drain_cutter, drain_segments, infill_cutter, opening_across,
     plug_cutter, report_of_opening,
 };
+use crate::engine::HollowError;
 use crate::hole::{intersect, subtract};
 use crate::mesh::{IndexedMesh, Vec3};
 use crate::shells::append;
@@ -130,7 +131,7 @@ impl DrillTarget {
 
     /// Where `hole` opens into a closed cavity, if its axis reaches one
     /// right through the wall it starts on.
-    fn opening(&self, hole: &DrainHole, segments: usize) -> Option<crate::engine::DrainOpening> {
+    fn opening(&self, hole: &DrainHole, segments: usize) -> Option<DrainOpening> {
         let (center, axis) = drain_axis(hole);
         let start = center.sub(axis.scale(DRAIN_RAY_START_MM));
         // Where a ray from `offset` across the axis leaves the solid into

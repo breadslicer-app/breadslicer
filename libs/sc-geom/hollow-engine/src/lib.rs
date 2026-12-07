@@ -1,6 +1,3 @@
-// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
-// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
-
 //! Hollowing for Breadslicer: a model's cavity, its infill and its drains.
 //!
 //! - [`volume`]: the model as voxels (inside by winding number along the
@@ -24,6 +21,7 @@ mod air;
 mod cavity;
 mod contour;
 pub mod control;
+pub mod drains;
 pub mod drill;
 pub mod engine;
 pub mod grid;
@@ -31,6 +29,7 @@ pub mod hole;
 pub mod infill;
 pub mod mesh;
 pub mod overlap;
+pub mod request;
 pub mod shapes;
 pub mod shells;
 pub mod solid;

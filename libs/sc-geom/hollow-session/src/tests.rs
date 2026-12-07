@@ -128,7 +128,7 @@ fn moving_and_turning_the_model_reuses_the_session() {
 #[test]
 fn the_wall_is_physical_under_a_non_uniform_scale() {
     // A sphere of radius 10 stretched to 40 x 20 x 20 mm; a 2 mm wall must
-    // stay 2 mm on every axis (DragonFruit's mean-scale rule would give 1.5 mm
+    // stay 2 mm on every axis (averaging the scale axes would give 1.5 mm
     // across Y and Z and 3 mm across X).
     let world = affine(
         [[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],

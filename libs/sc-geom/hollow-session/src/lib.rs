@@ -1,15 +1,15 @@
-//! Runs the DragonFruit hollowing port (`bread-hollow-engine`) on one leaf of a
-//! SoulCrafted scene as a cancellable background job (BS-8, BS-29).
+//! Runs the hollowing engine (`bread-hollow-engine`) on one leaf of a
+//! scene as a cancellable background job (BS-8, BS-29).
 //!
 //! The leaf keeps its mesh and its transform. The hollow is computed in the
 //! leaf's **physical frame**: the world transform `M` is split into a rotation
 //! (or mirror) `R` and a symmetric stretch `P` (`M = R·P`, the polar
 //! decomposition), and the engine voxelizes `P·mesh`. Millimetres there are
 //! world millimetres, so the wall is the requested thickness even under a
-//! non-uniform scale (DragonFruit averages the scale axes instead), and moving
-//! or rotating the model changes only `R` and the translation: the voxel
-//! session is reused ([`PreparedHollow`]), which is DragonFruit's model-local
-//! grid. A scale change rebuilds it.
+//! non-uniform scale (averaging the scale axes would not keep it), and moving
+//! or rotating the model changes only `R` and the translation, so the voxel
+//! session, on the model's own grid, is reused ([`PreparedHollow`]). A scale
+//! change rebuilds it.
 //!
 //! Results come back in the leaf's **local** frame (`P⁻¹` applied), so the
 //! GUI can show them under the leaf's own transform or install the applied

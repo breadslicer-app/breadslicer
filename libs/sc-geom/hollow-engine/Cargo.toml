@@ -3,10 +3,7 @@ name = "bread-hollow-engine"
 version = "0.0.1"
 edition = "2024"
 license = "MIT"
-authors = [
-    "SynrgStudio",
-    "Open Resin Alliance and DragonFruit contributors",
-]
+authors = ["SynrgStudio"]
 description = "Hollowing for Breadslicer: exact wall distance, one cavity for the preview and the result, infill, and exact drain cuts."
 categories = ["algorithms"]
 keywords = ["geometry", "hollow", "3d-printing", "SLA"]
