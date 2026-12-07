@@ -13,9 +13,8 @@ the source as their licenses require:
 - DragonFruit (Open Resin Alliance and contributors): the support system was
   ported from it under AGPL-3.0-or-later and has since been reworked; it
   remains derived from it (see libs/sc-geom/support-pipeline/NOTICE). The
-  island scan (libs/sc-geom/islands) and the surface analysis
-  (libs/sc-geom/surface-analysis) derive from its AGPL-3.0-or-later island
-  scan and overhang analysis (see their NOTICE files). The hollowing engine
+  surface analysis (libs/sc-geom/surface-analysis) derives from its
+  AGPL-3.0-or-later overhang analysis (see its NOTICE). The hollowing engine
   derives from its MIT mesh crates (see libs/sc-geom/hollow-engine/NOTICE).
   The network send to SDCP printers (libs/printer-link) follows its MIT SDCP
   plugin, df-plugin-sdcp-v3 (see libs/printer-link/NOTICE). Files that derive
