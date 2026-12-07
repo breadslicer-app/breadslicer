@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Twig/twigBuilder.ts`. See this crate's NOTICE.
+
 //! A twig: a thin cylinder strung between two model contacts, with a contact
 //! disk at each end and no cone.
 

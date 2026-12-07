@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Stump/stumpBuilder.ts`. See this crate's NOTICE.
+
 //! A stump: a short frustum standing on the plate, with a joint on top and a
 //! cone stretched from that joint up to a contact close above the plate.
 

@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit): `src-tauri/src/overhang.rs`.
+// See this crate's NOTICE.
+
 //! The overhang scan of a posed model, as the support stages read it: the
 //! `bread-surface-analysis` crate's regions and stability report on this engine's
 //! mesh.

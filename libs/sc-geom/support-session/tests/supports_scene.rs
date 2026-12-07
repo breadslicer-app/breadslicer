@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! The support run on a SoulCrafted scene: a lifted cube gets
 //! supports and a raft as one named, welded mesh; a scene that already holds
 //! that mesh is not supported again; cancelling stops the job.

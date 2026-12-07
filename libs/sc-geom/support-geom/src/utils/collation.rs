@@ -1,3 +1,7 @@
+// Derived in part from DragonFruit (Open Resin Alliance and contributors,
+// AGPL-3.0-or-later, https://github.com/Open-Resin-Alliance/DragonFruit). See this
+// crate's NOTICE.
+
 //! The order ids are sorted in where a pass walks them in order: printable
 //! ASCII as a language-aware sort orders it (punctuation and symbols, then
 //! digits, then letters, case-blind first and lowercase first on a tie),

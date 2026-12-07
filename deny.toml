@@ -34,8 +34,9 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.8
-# The apps are AGPL-3.0-or-later by design (the libs are Apache-2.0). AGPL
-# is allowed only for the app crates, so a third-party copyleft dependency
+# The apps are AGPL-3.0-or-later by design (most libs are Apache-2.0). AGPL
+# is allowed only for the app crates and the crates derived from AGPL
+# projects, so a third-party copyleft dependency
 # still trips the gate instead of being accepted silently. Add a line here
 # when a new app crate is introduced. Slint is consumed under the GPL-3.0
 # arm of its triple license, allowed only for the Slint crates.
@@ -50,6 +51,20 @@ exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "bread-gui-base" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-gui-render" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-gui-ui" },
+    # Derived from DragonFruit (AGPL-3.0-or-later): the support system, the
+    # island scan, the surface analysis and the hollowing session.
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-geom" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-model" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-mesh" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-placement" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-bracing" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-pipeline" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-support-session" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-hollow-session" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-islands" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-surface-analysis" },
+    # Mozilla's root certificates for the update check (see NOTICE).
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
     # Ported from UVtools (AGPL-3.0-or-later) and linked only by the app
     # crates above; sc-sla-formats stays Apache-2.0 and does not depend on it.
     { allow = ["AGPL-3.0-or-later"], crate = "bread-sla-formats-uvtools" },

@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/PlacementLogic/StandardPlacement.ts`. See this crate's NOTICE.
+
 //! The plainest placement of a trunk: its tip cone on the surface and a
 //! straight drop from the socket to the plate.
 

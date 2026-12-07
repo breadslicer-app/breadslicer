@@ -1,3 +1,7 @@
+// Derived from DragonFruit (Open Resin Alliance and contributors, AGPL-3.0-or-later,
+// https://github.com/Open-Resin-Alliance/DragonFruit):
+// `src/supports/SupportTypes/Branch/branchBuilder.ts`. See this crate's NOTICE.
+
 //! A branch: a support that grows from a knot on another support up to a
 //! model contact. Its shaft runs from the knot to the socket of the contact
 //! cone, with a joint halfway, or two when the cone had to be turned aside.
