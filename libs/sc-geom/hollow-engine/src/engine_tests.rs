@@ -1556,10 +1556,6 @@ fn an_auto_drain_ends_inside_a_thin_cavity() {
     assert_eq!(wide.auto_depth_mm(), 2.8);
 }
 
-fn to_p3(p: Vec3) -> [f64; 3] {
-    [p.x as f64, p.y as f64, p.z as f64]
-}
-
 /// The infill's members (edge-connected shells: a pillar, a strut), each a
 /// mesh of its own, with its box.
 fn members_of(infill: &IndexedMesh) -> Vec<(IndexedMesh, crate::mesh::Aabb)> {
@@ -1586,7 +1582,7 @@ fn in_channel(member: &IndexedMesh, hole: &DrainHole, report: &DrainReport) -> b
     member
         .triangles
         .iter()
-        .any(|t| channel.overlaps(t.map(|i| member.positions[i as usize]).map(to_p3)))
+        .any(|t| channel.reaches(t.map(|i| member.positions[i as usize])))
 }
 
 /// A 40 mm cube with pillars (6 mm cells, 0.6 mm beams) or a lattice.

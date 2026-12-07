@@ -9,8 +9,9 @@
 //!   the wall as a closed contour, the same surface for the preview and the
 //!   result (#29);
 //! - [`infill`]: lattice or pillar beams across the cavity;
-//! - [`drain`]: a closed mesh minus a convex prism, edge-manifold by
-//!   construction; [`drill`]: drains into a model that is already hollow;
+//! - [`hole`]: a convex solid cut out of a closed mesh, exactly, for drains
+//!   and their plugs; [`shells`]: the separate pieces of an infill;
+//!   [`drill`]: drains into a model that is already hollow;
 //! - [`engine`]: the interface: grid request with the effective voxel
 //!   reported, preview and apply, solid areas, drains, volumes;
 //! - [`mesh`], [`surface`], [`topology`]: the mesh, the ray, nearest-surface
@@ -23,14 +24,15 @@ mod air;
 mod cavity;
 mod contour;
 pub mod control;
-pub mod drain;
 pub mod drill;
 pub mod engine;
 pub mod grid;
+pub mod hole;
 pub mod infill;
 pub mod mesh;
 pub mod overlap;
 pub mod shapes;
+pub mod shells;
 pub mod solid;
 pub mod surface;
 pub mod topology;

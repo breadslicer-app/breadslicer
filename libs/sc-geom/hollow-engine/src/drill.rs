@@ -18,13 +18,14 @@ use ahash::AHashMap;
 
 use crate::air::AirMap;
 use crate::control::{Control, Stage};
-use crate::drain::{append, intersect_convex_closed, subtract_convex_closed};
 use crate::engine::{
     DRAIN_RAY_START_MM, DRAIN_SAME_SURFACE_MM, DrainHole, DrainPlug, DrainReport, HollowError,
     clear_channels, drain_axis, drain_cutter, drain_segments, infill_cutter, opening_across,
     plug_cutter, report_of_opening,
 };
+use crate::hole::{intersect, subtract};
 use crate::mesh::{IndexedMesh, Vec3};
+use crate::shells::append;
 use crate::surface::Surface;
 use crate::topology::{EdgeDefects, edge_defects, edge_pieces};
 
@@ -245,7 +246,7 @@ impl DrillTarget {
                 let cutter = plug_cutter(hole, &reports[*index], clearance);
                 plugs.push(DrainPlug {
                     drain: *index,
-                    mesh: intersect_convex_closed(body, &cutter)
+                    mesh: intersect(body, &cutter)
                         .ok()
                         .filter(|plug| !plug.triangles.is_empty()),
                 });
@@ -254,7 +255,7 @@ impl DrillTarget {
         let mut mesh = body.clone();
         for (index, cutter) in &cutters {
             ctl.check()?;
-            mesh = subtract_convex_closed(&mesh, cutter).map_err(|error| HollowError::Drain {
+            mesh = subtract(&mesh, cutter).map_err(|error| HollowError::Drain {
                 index: *index,
                 error,
             })?;

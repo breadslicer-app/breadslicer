@@ -76,13 +76,11 @@ use rayon::prelude::*;
 
 use crate::cavity::{CavitySpec, ExactCavity, exact_cavity};
 use crate::control::{Cancelled, Control, Stage};
-use crate::drain::{
-    ConvexCutter, CutError, OverlappingShells, append, intersect_convex_closed,
-    subtract_convex_closed, surfaces_cross,
-};
 use crate::grid::GridSpec;
+use crate::hole::{CutError, Cutter, intersect, subtract};
 use crate::infill::InfillMode;
 use crate::mesh::{IndexedMesh, Vec3};
+use crate::shells::{Shells, append, surfaces_cross};
 use crate::solid::LassoRegion;
 use crate::surface::Surface;
 use crate::topology::{EdgeDefects, edge_defects, is_edge_manifold};
@@ -946,7 +944,7 @@ impl Session {
         let Some(infill) = built.exact.infill.as_ref() else {
             return Ok(None);
         };
-        let cutters: Vec<(usize, ConvexCutter)> = drains
+        let cutters: Vec<(usize, Cutter)> = drains
             .iter()
             .zip(reports)
             .enumerate()
@@ -1031,7 +1029,7 @@ impl Session {
                 let cutter = plug_cutter(hole, &reports[*index], clearance);
                 plugs.push(DrainPlug {
                     drain: *index,
-                    mesh: intersect_convex_closed(&mesh, &cutter)
+                    mesh: intersect(&mesh, &cutter)
                         .ok()
                         .filter(|plug| !plug.triangles.is_empty()),
                 });
@@ -1040,7 +1038,7 @@ impl Session {
         for (index, cutter) in &cutters {
             ctl.check()?;
             // Closed: proven by the stabilization or by the previous cut.
-            mesh = subtract_convex_closed(&mesh, cutter).map_err(|error| HollowError::Drain {
+            mesh = subtract(&mesh, cutter).map_err(|error| HollowError::Drain {
                 index: *index,
                 error,
             })?;
@@ -1084,11 +1082,11 @@ impl Session {
 /// rest stays as it is, in place.
 pub(crate) fn clear_channels(
     infill: &IndexedMesh,
-    cutters: &[(usize, ConvexCutter)],
+    cutters: &[(usize, Cutter)],
     wall: (&IndexedMesh, &Surface),
 ) -> IndexedMesh {
-    let members = OverlappingShells::new(infill);
-    let only: Vec<&ConvexCutter> = cutters.iter().map(|(_, cutter)| cutter).collect();
+    let members = Shells::new(infill);
+    let only: Vec<&Cutter> = cutters.iter().map(|(_, cutter)| cutter).collect();
     let mut dropped = members.reached_by(&only);
     if !dropped.contains(&true) {
         return infill.clone();
@@ -1100,7 +1098,7 @@ pub(crate) fn clear_channels(
     let in_wall = |p: Vec3| !wall.1.contains(p);
     let mut loose: Vec<(usize, IndexedMesh)> = (0..members.len())
         .filter(|&s| !dropped[s] && gone.iter().any(|&g| members.boxes_meet(s, g)))
-        .map(|s| (s, members.shell_mesh(s)))
+        .map(|s| (s, members.piece(s)))
         .filter(|(_, mesh)| !mesh.positions.iter().any(|&p| in_wall(p)))
         .collect();
     loop {
@@ -1112,7 +1110,7 @@ pub(crate) fn clear_channels(
                     && !dropped[t]
                     && !unsure.contains(&t)
                     && members.boxes_meet(*s, t)
-                    && surfaces_cross(mesh, &members.shell_mesh(t))
+                    && surfaces_cross(mesh, &members.piece(t))
             });
             !holds
         });
@@ -1244,9 +1242,9 @@ fn drain_frustum(
     segments: usize,
     (t0, r0): (f32, [f32; 2]),
     (t1, r1): (f32, [f32; 2]),
-) -> ConvexCutter {
+) -> Cutter {
     let (center, axis) = drain_axis(hole);
-    ConvexCutter::frustum(
+    Cutter::frustum(
         center.add(axis.scale(t0)),
         axis,
         r0,
@@ -1267,7 +1265,7 @@ pub const DRAIN_INFILL_CLEARANCE_MM: f32 = 0.5;
 /// cavity by the hole's width, so the drain opens into empty space. A cone
 /// narrowing inward keeps its end's width past the end. Every member of the
 /// infill it reaches into goes, whole.
-pub(crate) fn infill_cutter(hole: &DrainHole, report: &DrainReport) -> ConvexCutter {
+pub(crate) fn infill_cutter(hole: &DrainHole, report: &DrainReport) -> Cutter {
     let depth = report.depth_mm;
     let outside = outside_mm(hole, depth);
     let end = radii_at(hole, depth, depth, 0.0);
@@ -1289,7 +1287,7 @@ pub(crate) fn infill_cutter(hole: &DrainHole, report: &DrainReport) -> ConvexCut
 
 /// The prism (or frustum, #317) `hole` cuts, as `report` measured it: from
 /// outside the surface to the drain's end.
-pub(crate) fn drain_cutter(hole: &DrainHole, report: &DrainReport) -> ConvexCutter {
+pub(crate) fn drain_cutter(hole: &DrainHole, report: &DrainReport) -> Cutter {
     let depth = report.depth_mm;
     let outside = outside_mm(hole, depth);
     drain_frustum(
@@ -1302,7 +1300,7 @@ pub(crate) fn drain_cutter(hole: &DrainHole, report: &DrainReport) -> ConvexCutt
 
 /// A drain's plug's cutter (#318): the drain's own, narrower by half of
 /// `clearance` all round.
-pub(crate) fn plug_cutter(hole: &DrainHole, report: &DrainReport, clearance: f32) -> ConvexCutter {
+pub(crate) fn plug_cutter(hole: &DrainHole, report: &DrainReport, clearance: f32) -> Cutter {
     let depth = report.depth_mm;
     let outside = outside_mm(hole, depth);
     let shrink = -0.5 * clearance.max(0.0);

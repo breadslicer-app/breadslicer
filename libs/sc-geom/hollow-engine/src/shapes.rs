@@ -154,7 +154,7 @@ pub fn read_binary_stl(bytes: &[u8]) -> Option<IndexedMesh> {
     let mut numbers: HashMap<[u32; 3], u32> = HashMap::with_capacity(count / 2);
     let mut corners = Vec::with_capacity(count / 2);
     let mut faces = Vec::with_capacity(count);
-    for record in body.chunks_exact(50) {
+    for record in body.as_chunks::<50>().0 {
         // Skip the normal (12 bytes); three corners of three floats follow.
         let mut face = [0u32; 3];
         for (k, slot) in face.iter_mut().enumerate() {
