@@ -1080,10 +1080,13 @@ version = "0.1.0"
 dependencies = [
  "bread-geometry",
  "bread-islands",
+ "bread-structure",
  "earcutr",
  "i_overlay",
  "rayon",
+ "sc-geom-transport-inprocess",
  "sc-mesh-core",
+ "sc-scene",
  "serde",
  "serde_json",
 ]
@@ -6228,7 +6231,7 @@ name = "sc-geom"
 version = "0.0.2"
 dependencies = [
  "bread-hollow-session",
- "bread-support-session",
+ "bread-supports",
  "sc-geom-transport-inprocess",
 ]
 
@@ -6468,6 +6471,7 @@ dependencies = [
  "bread-support-model",
  "bread-support-pipeline",
  "bread-support-placement",
+ "bread-support-session",
  "mimalloc",
  "png 0.18.1",
  "predicates",

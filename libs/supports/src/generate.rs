@@ -19,6 +19,8 @@ use crate::surface::{Surface, SurfaceAsk};
 #[derive(Debug, Clone)]
 pub struct Generated {
     pub set: SupportSet,
+    /// The model's tree, for what is done on the set next.
+    pub tree: std::sync::Arc<Tree>,
     pub unplaced: Vec<Unplaced>,
     pub islands: Vec<Island>,
     pub candidates: Vec<Candidate>,
@@ -35,6 +37,7 @@ const RESTING_LAYERS: f64 = 2.0;
 pub fn generate(
     positions: &[[f32; 3]],
     triangles: &[[u32; 3]],
+    tree: Option<std::sync::Arc<Tree>>,
     rules: &Rules,
     detail: Option<&[bool]>,
     keep_out: &[KeepOut],
@@ -46,7 +49,7 @@ pub fn generate(
         timings.push((name, clock.elapsed()));
         clock = std::time::Instant::now();
     };
-    let tree = Tree::new(positions, triangles);
+    let tree = tree.unwrap_or_else(|| std::sync::Arc::new(Tree::new(positions, triangles)));
     lap("tree", &mut timings);
     let (surface, islands) = rayon::join(
         || read_surface(positions, triangles, &tree, rules),
@@ -94,6 +97,7 @@ pub fn generate(
     }
     Generated {
         set,
+        tree,
         unplaced,
         islands,
         candidates,

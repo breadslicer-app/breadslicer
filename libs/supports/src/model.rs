@@ -156,6 +156,9 @@ impl Support {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Brace {
+    /// Its id, from the set's numbering of supports and braces.
+    #[serde(default)]
+    pub id: u32,
     pub a: u32,
     pub a_at: f64,
     pub b: u32,
@@ -282,6 +285,15 @@ impl SupportSet {
         self.next_id += 1;
         support.id = id;
         self.supports.push(support);
+        id
+    }
+
+    /// Adds `brace` under a fresh id, which it returns.
+    pub fn add_brace(&mut self, mut brace: Brace) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        brace.id = id;
+        self.braces.push(brace);
         id
     }
 

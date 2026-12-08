@@ -23,7 +23,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Instant;
 
-use sc_geom::supports::{SupportRequest, scene_model_leaves, settings_for};
+use bread_support_session::{SupportRequest, scene_model_leaves, settings_for};
 use sc_project_formats::{LoadedContent, load_scene};
 use serde_json::Value;
 use bread_support_pipeline::world_soup;

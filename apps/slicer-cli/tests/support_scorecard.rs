@@ -99,7 +99,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
-use sc_geom::supports::{
+use bread_support_session::{
     SUPPORT_MESH_NAME, SupportOutcome, SupportPieceKind, SupportRequest, is_support_mesh_name, recommended_lift_mm,
     scene_model_leaves, settings_for, start_supports, zone_presets,
 };

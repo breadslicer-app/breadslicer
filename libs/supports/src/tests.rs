@@ -77,7 +77,8 @@ fn cube_set() -> (SupportSet, u32, u32) {
             normal: [0.0, 0.0, 1.0],
         },
     ));
-    set.braces.push(Brace {
+    set.add_brace(Brace {
+        id: 0,
         a: pillar,
         a_at: 1.0,
         b: trunk,

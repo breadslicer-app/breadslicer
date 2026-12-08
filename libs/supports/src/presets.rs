@@ -23,7 +23,6 @@
 
 use serde::{Deserialize, Serialize};
 
-
 /// One support size, every number in millimetres.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -305,7 +304,6 @@ impl SupportSize {
         }
     }
 }
-
 
 /// How many times farther apart the contacts inside a closed cavity stand
 /// (#632), on tips that many times wider.

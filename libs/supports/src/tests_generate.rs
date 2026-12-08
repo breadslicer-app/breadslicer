@@ -116,7 +116,7 @@ fn a_box_s_sections_have_its_area() {
 fn a_floating_box_stands_on_its_supports() {
     let (mut p, mut t) = (Vec::new(), Vec::new());
     crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 5.0], [10.0, 10.0, 12.0]);
-    let made = generate(&p, &t, &minis(), None, &[], &|| false);
+    let made = generate(&p, &t, None, &minis(), None, &[], &|| false);
     assert!(made.unplaced.is_empty(), "{:?}", made.unplaced);
     made.set.check().unwrap();
     assert!(made.set.supports.len() > 10);
@@ -142,7 +142,7 @@ fn generate_on_a_real_model() {
         v[2] += 5.0;
     }
     let start = std::time::Instant::now();
-    let made = generate(&p, &t, &minis(), None, &[], &|| false);
+    let made = generate(&p, &t, None, &minis(), None, &[], &|| false);
     let total = start.elapsed();
     let roles = |r| {
         made.set

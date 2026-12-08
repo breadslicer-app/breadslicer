@@ -190,6 +190,7 @@ pub fn pattern(set: &mut SupportSet, bracing: &Bracing, clear: &dyn Fn(P3, P3, f
             let at = |s: &(u32, P3, f64, f64), z: f64| s.3 - (z - s.1[2]);
             let (lo, hi) = if from_a { (a, b) } else { (b, a) };
             let brace = Brace {
+                id: 0,
                 a: lo.0,
                 a_at: at(&lo, z),
                 b: hi.0,
@@ -198,7 +199,7 @@ pub fn pattern(set: &mut SupportSet, bracing: &Bracing, clear: &dyn Fn(P3, P3, f
             };
             let ends = ([lo.1[0], lo.1[1], z], [hi.1[0], hi.1[1], z + d]);
             if clear(ends.0, ends.1, bracing.diameter_mm / 2.0) {
-                set.braces.push(brace);
+                set.add_brace(brace);
             }
             z += d;
             from_a = !from_a;

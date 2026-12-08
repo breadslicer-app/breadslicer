@@ -631,16 +631,12 @@ fn a_repaired_pre_supported_mini_keeps_its_supports_editable() {
 /// pair and the list sorted: what two sets braced alike share whatever
 /// their ids.
 fn brace_places(session: &SupportSession) -> Vec<[[i64; 3]; 2]> {
-    let c = &session.state().collections;
-    let at = |knot: &str| {
-        let p = c.knots[knot].pos;
-        [p.x, p.y, p.z].map(|v| (v * 1000.0).round() as i64)
-    };
-    let mut places: Vec<[[i64; 3]; 2]> = c
-        .braces
-        .values()
-        .map(|b| {
-            let mut ends = [at(&b.start_knot_id), at(&b.end_knot_id)];
+    let at = |p: [f64; 3]| p.map(|v| (v * 1000.0).round() as i64);
+    let mut places: Vec<[[i64; 3]; 2]> = session
+        .brace_paths()
+        .into_iter()
+        .map(|(_, path)| {
+            let mut ends = [at(path[0]), at(path[path.len() - 1])];
             ends.sort_unstable();
             ends
         })
@@ -672,8 +668,32 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         let generated = in_force_session(&run).expect("editable");
         // Two trunks 3 to 8 mm apart, low on their shafts, that a brace
         // joins, by the engine's own say.
-        let c = &generated.state().collections;
-        let root = |id: &String| c.roots[&c.trunks[id].root_id].transform.pos;
+        struct P {
+            x: f64,
+            y: f64,
+            z: f64,
+        }
+        let trunks: Vec<String> = generated
+            .set()
+            .supports
+            .iter()
+            .filter(|s| s.end == sc_geom::supports::End::Plate)
+            .map(|s| s.id.to_string())
+            .collect();
+        let root = |id: &String| {
+            let s = generated
+                .set()
+                .supports
+                .iter()
+                .find(|s| s.id.to_string() == *id)
+                .unwrap();
+            let p = s.path.last().unwrap();
+            P {
+                x: p[0],
+                y: p[1],
+                z: p[2],
+            }
+        };
         let axis = |id: &String, z: f64| {
             let (_, path) = generated
                 .support_paths()
@@ -688,10 +708,9 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
                 })
                 .unwrap()
         };
-        let (from, to) = c
-            .trunks
-            .keys()
-            .flat_map(|a| c.trunks.keys().map(move |b| (a, b)))
+        let (from, to) = trunks
+            .iter()
+            .flat_map(|a| trunks.iter().map(move |b| (a, b)))
             .filter(|(a, b)| {
                 let (p, q) = (root(a), root(b));
                 a != b && (3.0..=8.0).contains(&(p.x - q.x).hypot(p.y - q.y))
@@ -709,18 +728,25 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         run.brace_click(&window, to);
         settle_click(&run);
         let braced = in_force_session(&run).expect("editable");
+        let run_braces = generated.set().braces.len();
         assert_eq!(
-            braced.state().collections.braces.len(),
-            c.braces.len() + 1,
+            braced.set().braces.len(),
+            run_braces + 1,
             "{}",
             window.get_supports_last_run()
         );
         // A brace of the run, removed by a click on its middle.
-        let run_brace = c.braces.values().next().expect("a brace of the run");
-        let (p, q) = (
-            c.knots[&run_brace.start_knot_id].pos,
-            c.knots[&run_brace.end_knot_id].pos,
-        );
+        let (_, run_brace) = generated
+            .brace_paths()
+            .into_iter()
+            .next()
+            .expect("a brace of the run");
+        let at = |v: [f64; 3]| P {
+            x: v[0],
+            y: v[1],
+            z: v[2],
+        };
+        let (p, q) = (at(run_brace[0]), at(run_brace[1]));
         window.set_support_tool(2);
         run.on_tool_click([
             ((p.x + q.x) / 2.0) as f32,
@@ -729,8 +755,8 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         ]);
         let edited = in_force_session(&run).expect("editable");
         assert_eq!(
-            edited.state().collections.braces.len(),
-            c.braces.len(),
+            edited.set().braces.len(),
+            run_braces,
             "{}",
             window.get_supports_last_run()
         );

@@ -156,7 +156,11 @@ pub(crate) fn add_generated_supports(
         "[generate-supports] {} model(s), {} island(s), {} support root(s), {} triangle(s) in {:.0} ms",
         outcome.models,
         outcome.islands,
-        outcome.support.collections.roots.len(),
+        outcome
+            .sets
+            .iter()
+            .map(|s| s.session.root_count())
+            .sum::<usize>(),
         outcome.triangles,
         outcome.timings.total.as_secs_f64() * 1e3,
     );

@@ -54,12 +54,18 @@ fn trunk_pixels(
     hi: f64,
     fits: impl Fn([f32; 3], [f32; 3]) -> bool,
 ) -> Option<(Seen, Seen)> {
-    let c = &session.state().collections;
-    let root = |id: &String| {
-        let p = c.roots[&c.trunks[id].root_id].transform.pos;
-        [p.x, p.y]
-    };
-    let ids: Vec<&String> = c.trunks.keys().collect();
+    let trunks: Vec<(String, [f64; 2])> = session
+        .set()
+        .supports
+        .iter()
+        .filter(|s| s.end == sc_geom::supports::End::Plate)
+        .map(|s| {
+            let foot = s.path.last().expect("a path");
+            (s.id.to_string(), [foot[0], foot[1]])
+        })
+        .collect();
+    let root = |id: &&String| trunks.iter().find(|(t, _)| t == *id).expect("a trunk").1;
+    let ids: Vec<&String> = trunks.iter().map(|(id, _)| id).collect();
     for a in &ids {
         for b in &ids {
             let (p, q) = (root(a), root(b));
@@ -92,7 +98,7 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
         let camera = camera_at([20.0, 25.0, 9.0], 0.6, -0.5, 40.0);
         let (ctrl, document, run) = wired_slab(&window, translation([10.0, 20.0, 9.0]), camera);
         let generated = in_force_session(&run).expect("editable");
-        let braces = |s: &SupportSession| s.state().collections.braces.len();
+        let braces = |s: &SupportSession| s.set().braces.len();
         let goes = |a: [f32; 3], b: [f32; 3]| {
             generated
                 .brace_end_near(a.map(f64::from))
@@ -143,15 +149,12 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
             window.get_supports_last_run()
         );
         assert!(run.brace_from.borrow().is_none(), "the tool starts over");
-        let (id, laid) = braced
-            .state()
-            .collections
-            .braces
-            .iter()
-            .find(|(id, _)| !generated.state().collections.braces.contains_key(*id))
+        let id = braced
+            .brace_paths()
+            .into_iter()
+            .map(|(id, _)| id)
+            .find(|id| !generated.brace_paths().iter().any(|(g, _)| g == id))
             .expect("the new brace");
-        assert!(laid.base.generated_by.is_none(), "the person's brace");
-        let id = id.clone();
         assert!(document.undo().unwrap(), "one undo");
         assert!(Arc::ptr_eq(&in_force_session(&run).unwrap(), &generated));
         assert!(document.redo().unwrap());
@@ -185,19 +188,44 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
 
         // Remove takes the brace alone, by a click on it.
         window.set_support_tool(2);
+        struct P {
+            x: f64,
+            y: f64,
+            z: f64,
+        }
+        let braced_paths = braced.brace_paths();
         let [p, q] = {
-            let c = &braced.state().collections;
-            let b = &c.braces[&id];
-            [c.knots[&b.start_knot_id].pos, c.knots[&b.end_knot_id].pos]
+            let path = &braced_paths.iter().find(|(b, _)| *b == id).expect("laid").1;
+            [path[0], path[1]].map(|v| P {
+                x: v[0],
+                y: v[1],
+                z: v[2],
+            })
         };
         // A pixel of it where the camera sees a brace first: it, or one of
         // the run that crosses in front or runs along it.
-        let c = &braced.state().collections;
+        let diameter: HashMap<String, f64> = braced
+            .set()
+            .braces
+            .iter()
+            .map(|b| (format!("b{}", b.id), b.diameter_mm))
+            .collect();
         let nearest_brace = |x: [f32; 3]| {
-            c.braces
+            braced_paths
                 .iter()
-                .map(|(bid, b)| {
-                    let (a, e) = (c.knots[&b.start_knot_id].pos, c.knots[&b.end_knot_id].pos);
+                .map(|(bid, path)| {
+                    let (a, e) = (
+                        P {
+                            x: path[0][0],
+                            y: path[0][1],
+                            z: path[0][2],
+                        },
+                        P {
+                            x: path[1][0],
+                            y: path[1][1],
+                            z: path[1][2],
+                        },
+                    );
                     let ab = [e.x - a.x, e.y - a.y, e.z - a.z];
                     let ax = [
                         f64::from(x[0]) - a.x,
@@ -210,7 +238,7 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
                         .map(|k| (ax[k] - ab[k] * t).powi(2))
                         .sum::<f64>()
                         .sqrt()
-                        - b.profile.diameter / 2.0;
+                        - diameter[bid] / 2.0;
                     (d, bid)
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -265,13 +293,13 @@ fn a_brace_is_laid_dropped_refused_and_removed_through_the_viewport() {
         settle_click(&run);
         let unbraced = in_force_session(&run).expect("editable");
         assert!(
-            !unbraced.state().collections.braces.contains_key(&under),
+            !unbraced.brace_paths().iter().any(|(b, _)| *b == under),
             "the brace under the cursor goes: {}",
             window.get_supports_last_run()
         );
         assert_eq!(
-            unbraced.state().collections.trunks,
-            braced.state().collections.trunks,
+            unbraced.set().supports,
+            braced.set().supports,
             "the supports stay"
         );
         assert_eq!(braces(&unbraced), braces(&braced) - 1, "it alone");

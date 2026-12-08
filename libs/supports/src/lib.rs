@@ -33,6 +33,8 @@ pub mod presets;
 pub mod raft;
 pub mod route;
 pub mod rules;
+mod run;
+mod session;
 pub mod shapes;
 pub mod surface;
 mod vec3;
@@ -41,6 +43,39 @@ pub use model::{
     Brace, Contact, End, Origin, Profile, ProfileTip, Raft, RaftKind, Role, SetError, Support,
     SupportSet,
 };
+
+// The session the app edits a set through, and the run that makes one.
+pub use options::{
+    DEFAULT_SUPPORT_LIFT_MM, RaftMode, SupportOptions, profile_of, recommended_lift_mm, size_of,
+};
+pub use presets::{
+    AreaBand, AutoBracingPattern, BaseTip, BracingPreset, GridDiagonal, IgnoreSmallIslands,
+    OverhangRule, StabilizationRule, StackedBracing, SupportSize, VolumeBand, ZonePreset,
+    ZoneRules,
+};
+pub use run::{
+    IMPORTED_SUPPORTS_NAME, KeepOut, MeshRole, ModelSupportSet, PLATE_RAFT_NAME, PlateReport,
+    SameDrawing, ScanCache, SupportOutcome, SupportPrescan, SupportRequest, TimingEntry, Timings,
+    empty_session, is_any_support_mesh, is_any_support_mesh_name, is_imported_supports,
+    is_imported_supports_name, is_overhang_normal_z, is_plate_raft, is_support_mesh,
+    is_support_mesh_name, model_from_scene_mesh, model_from_world_mesh, model_index,
+    overhang_and_stability_from_soup, overhang_normal_z_limit, painted_detail, plate_raft, role_of,
+    scene_model_leaves, scene_models, start_prescan, start_settle, start_supports,
+    tip_diameter_for,
+};
+pub use session::{
+    AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, Drawings, EditError,
+    EditPreview, Geometry, HandBraceRefusal, HandEditKind, HandShape, ImportedPlan, KeptEdits,
+    LostEdit, LostWhy, MIN_TIP_PIXELS, ModelInput, PartSizes, REVIEW_NUDGE_MM, RaftRoot,
+    RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR, SUPPORT_MESH_NAME,
+    SupportContact, SupportJoint, SupportParts, SupportPiece, SupportPieceKind, SupportSession,
+    is_support_generator, narrowest_tip_mm,
+};
+
+/// The zone presets that ship, and their sizes and braces.
+pub mod zone_presets {
+    pub use crate::presets::*;
+}
 
 #[cfg(test)]
 mod tests;

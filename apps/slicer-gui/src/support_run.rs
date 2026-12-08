@@ -8341,7 +8341,7 @@ impl SupportRun {
                 crate::breadcrumbs::note("supports: edit applied");
                 let mut roots = 0;
                 for (drawn, edited, _) in edits {
-                    roots += edited.state().collections.roots.len();
+                    roots += edited.root_count();
                     record(
                         &self.document,
                         &self.sessions,
@@ -8417,7 +8417,7 @@ impl SupportRun {
         crate::breadcrumbs::note(&format!("supports: {} sets born", leaves.len()));
         let mut roots = 0;
         for (drawn, edited, _) in edits {
-            roots += edited.state().collections.roots.len();
+            roots += edited.root_count();
             record(
                 &self.document,
                 &self.sessions,
@@ -8427,7 +8427,7 @@ impl SupportRun {
             );
         }
         for (leaf, (drawn, edited, _)) in leaves.into_iter().zip(born) {
-            roots += edited.state().collections.roots.len();
+            roots += edited.root_count();
             record(
                 &self.document,
                 &self.sessions,
@@ -10908,7 +10908,7 @@ fn summary_message(outcome: &SupportOutcome) -> String {
         outcome
             .sets
             .iter()
-            .map(|set| set.session.state().collections.roots.len())
+            .map(|set| set.session.root_count())
             .sum::<usize>(),
         outcome.triangles
     )
@@ -11310,7 +11310,7 @@ mod hand_edit_tests {
                 let sessions = run.sessions.borrow();
                 sessions
                     .last()
-                    .map_or(0, |s| s.session.state().collections.roots.len())
+                    .map_or(0, |s| s.session.root_count())
             };
             let generated = roots(&run);
             let mesh = |document: &SceneDocument| {
@@ -14597,13 +14597,12 @@ mod hand_edit_tests {
 
     /// The tip of every support of `session` that touches the model, in mm.
     fn tips(session: &SupportSession) -> Vec<f64> {
-        let c = &session.state().collections;
-        c.trunks
-            .values()
-            .filter_map(|t| t.contact_cone.as_ref())
-            .chain(c.branches.values().filter_map(|b| b.contact_cone.as_ref()))
-            .chain(c.leaves.values().map(|l| &l.contact_cone))
-            .map(|cone| cone.profile.contact_diameter_mm)
+        session
+            .set()
+            .supports
+            .iter()
+            .filter(|s| s.contact.is_some())
+            .map(|s| s.profile.tip.diameter_mm)
             .collect()
     }
 
@@ -14780,10 +14779,16 @@ mod hand_edit_tests {
             window.set_support_tip_size(0);
             run.on_tool_click_now([19.8, 19.8, 7.5], true);
             let hung = in_force_session(&run).unwrap();
-            let c = &hung.state().collections;
             assert!(window.get_supports_last_run().contains("edited by hand"));
-            assert_eq!(c.roots.len(), large.state().collections.roots.len());
-            assert_eq!(c.knots.len(), large.state().collections.knots.len() + 1);
+            assert_eq!(hung.root_count(), large.root_count());
+            let hanging = |s: &SupportSession| {
+                s.set()
+                    .supports
+                    .iter()
+                    .filter(|s| matches!(s.end, sc_geom::supports::End::Hung { .. }))
+                    .count()
+            };
+            assert_eq!(hanging(&hung), hanging(&large) + 1);
 
             // One undo per click.
             assert!(document.undo().unwrap());
@@ -14962,7 +14967,7 @@ mod hand_edit_tests {
             );
             let drawn = run.sets_in_force()[0].clone();
             let id = drawn.session.tip_near(tip, 0.05).expect("its tip stays");
-            assert!(drawn.session.state().collections.trunks.contains_key(&id));
+            assert!(drawn.session.is_trunk(&id));
             assert!(document.undo().unwrap());
             assert_eq!(document.scene_revision(), before, "one undo step");
         });
