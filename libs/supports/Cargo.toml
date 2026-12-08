@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 bread-geometry = { path = "../geometry" }
 bread-islands = { path = "../sc-geom/islands" }
+bread-structure = { path = "../structure" }
 earcutr = "0.5.0"
 i_overlay = "9.1.0"
 rayon.workspace = true

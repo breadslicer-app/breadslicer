@@ -23,6 +23,7 @@
 //! is `z = 0`.
 
 pub mod document;
+pub mod forces;
 pub mod generate;
 pub mod mesh;
 pub mod model;

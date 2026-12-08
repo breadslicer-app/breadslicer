@@ -82,8 +82,16 @@ pub fn generate(
             ]
         },
     );
-    let (set, unplaced) = route(&tree, &candidates, rules, footprint, stop);
+    let (mut set, unplaced) = route(&tree, &candidates, rules, footprint, stop);
     lap("ways down", &mut timings);
+    if let Some(bracing) = &rules.bracing
+        && !stop()
+    {
+        crate::forces::brace(&mut set, positions, triangles, bracing, &|a, b, r| {
+            crate::route::clear_of_model(&tree, a, b, r)
+        });
+        lap("braces", &mut timings);
+    }
     Generated {
         set,
         unplaced,

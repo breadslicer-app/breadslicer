@@ -7,17 +7,21 @@
 //!
 //! Tips are taken from the highest down, in a fixed order, so the same
 //! model always gets the same supports. For each:
-//! 1. Its tip: the ball on the contact, the cone along the surface's normal
-//!    (leaning at most [`MAX_TIP_TILT_DEG`] from straight down), its socket a
-//!    tip's length off. A cone that runs into the model is tried straight
-//!    down instead.
-//! 2. Hang it from a support already placed: a span down at 45° (or
+//! 1. Its tip: the ball on the contact, the cone as near straight down as
+//!    leaves its surface well (within [`TIP_OFF_NORMAL_DEG`] of the normal):
+//!    a layer peels straight up, and a tip along the pull stretches where a
+//!    leaning one bends. Its socket is a tip's length off. A cone that runs
+//!    into the model tries the normal (leaning at most [`MAX_TIP_TILT_DEG`]
+//!    from straight down), straight down, then round it.
+//! 2. Hang it from a support already placed (but see 3): a span down at 45° (or
 //!    steeper) from the socket to a point of that support's path, the
 //!    shortest it reaches clear of the model and of the other supports (it
 //!    may cross the ones hung from the same support: they all meet it
 //!    there). There is no limit to how many hang from one.
 //! 3. Or stand it on a node of the model's grid, the nearest free one it
-//!    reaches the same way: a pillar, which later tips hang from.
+//!    reaches the same way: a pillar, which later tips hang from. A free
+//!    node nearer (sideways) than the support it would hang from wins: a
+//!    pillar takes the pull straight down, where a long span bends.
 //! 4. Or a trunk of its own, straight down or with one bend at 45°.
 //! 5. Or, last, stand it on the model below, within the search distance,
 //!    on its foot tip; never a stub shorter than [`MIN_STICK_FOOT_TIPS`]
@@ -36,6 +40,9 @@ use crate::vec3::{P3, add, distance, dot, length, scale, sub, unit};
 
 /// A tip's cone leans at most this far from straight down (degrees).
 pub const MAX_TIP_TILT_DEG: f64 = 60.0;
+/// A tip's cone stays within this of its surface's normal, when it can
+/// (degrees): it leaves the surface no flatter than that.
+pub const TIP_OFF_NORMAL_DEG: f64 = 45.0;
 /// How clear of the model a span stays, past its own radius (mm).
 pub const MODEL_GAP_MM: f64 = 0.2;
 /// How clear of another support a span stays, past both radii (mm).
@@ -126,15 +133,25 @@ impl Router<'_> {
     fn tip(&self, c: &Contact, p: &Profile) -> Option<(P3, P3)> {
         let down = [0.0, 0.0, -1.0];
         let normal = unit(c.normal);
+        // A layer peels straight up: a tip along the pull only stretches,
+        // one leaning from it bends. So straight down, leaning toward the
+        // surface's normal only as far as it must to leave the surface
+        // (within TIP_OFF_NORMAL_DEG of it).
+        let pulled = normal.map(|n| lean_toward(down, n, TIP_OFF_NORMAL_DEG));
         let leaning = normal.map(|n| lean_toward(n, down, MAX_TIP_TILT_DEG));
-        // The normal (leaning at most so far), straight down, then 6 ways
-        // round down at 30°.
+        // Then the normal (leaning at most so far), straight down, then 6
+        // ways round down at 30°.
         let around = (0..6).map(|k| {
             let a = k as f64 / 6.0 * std::f64::consts::TAU;
             let (s, c) = (30f64.to_radians().sin(), 30f64.to_radians().cos());
             [s * a.cos(), s * a.sin(), -c]
         });
-        for axis in leaning.into_iter().chain([down]).chain(around) {
+        for axis in pulled
+            .into_iter()
+            .chain(leaning)
+            .chain([down])
+            .chain(around)
+        {
             let socket = add(c.at, scale(axis, p.tip.length_mm));
             if !self.tree.inside(socket) && self.tip_clear(c.at, axis, normal.unwrap_or(down), p) {
                 return Some((axis, socket));
@@ -230,6 +247,25 @@ fn segment_distance(p0: P3, p1: P3, q0: P3, q1: P3) -> f64 {
         }
     };
     length(sub(add(p0, scale(d1, s)), add(q0, scale(d2, t))))
+}
+
+/// Whether a rod from `a` to `b` of `radius` stays clear of the model in
+/// `tree`.
+pub fn clear_of_model(tree: &Tree, a: P3, b: P3, radius: f64) -> bool {
+    let len = distance(a, b);
+    let step = radius.max(0.25);
+    let reach = radius + MODEL_GAP_MM;
+    let mut t = 0.0;
+    loop {
+        let p = add(a, scale(sub(b, a), if len > 0.0 { t / len } else { 0.0 }));
+        if tree.nearest(p, reach).is_some() {
+            return false;
+        }
+        if t >= len {
+            return true;
+        }
+        t = (t + step).min(len);
+    }
 }
 
 /// Every candidate routed: the supports of one model, and what was left
@@ -365,15 +401,20 @@ fn route_one(
             }
         }
     }
-    if let Some((_, host, join)) = best {
+    let hang = best.map(|(_, host, join)| {
         let path = if distance(socket, join) > 1e-9 {
             vec![socket, join]
         } else {
             vec![socket]
         };
-        return Ok(made(path, End::Hung { from: host }));
-    }
-    // 3. A pillar on the nearest free node of the grid.
+        let d_h = ((socket[0] - join[0]).powi(2) + (socket[1] - join[1]).powi(2)).sqrt();
+        (made(path, End::Hung { from: host }), d_h)
+    });
+    // 3. A pillar on the nearest free node of the grid: before hanging, if
+    // the node is nearer, sideways, than the support it would hang from.
+    // A pillar takes the pull straight to the plate; a long span at 45°
+    // bends under it, and hanging span on span chains the bending.
+    let hang_reach = hang.as_ref().map_or(f64::INFINITY, |(_, d)| *d);
     if let Some((origin, g)) = r.grid {
         let (ci, cj) = (
             ((socket[0] - origin[0]) / g).round() as i64,
@@ -388,7 +429,7 @@ fn route_one(
                 }
                 let (x, y) = (origin[0] + i as f64 * g, origin[1] + j as f64 * g);
                 let d_h = ((socket[0] - x).powi(2) + (socket[1] - y).powi(2)).sqrt();
-                if d_h <= REACH_MM {
+                if d_h <= REACH_MM && d_h < hang_reach {
                     nodes.push((d_h, i, j));
                 }
             }
@@ -412,6 +453,9 @@ fn route_one(
                 return Ok(made(path, End::Plate));
             }
         }
+    }
+    if let Some((support, _)) = hang {
+        return Ok(support);
     }
     // 4. A trunk of its own: straight down, or with one bend at 45°.
     let straight = [socket[0], socket[1], r.top];

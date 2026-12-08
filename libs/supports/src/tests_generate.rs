@@ -89,8 +89,26 @@ pub(crate) fn minis() -> Rules {
         search_ground_mm: 30.0,
         plate_only: false,
         raft: Raft::default(),
+        // "auto support", Damian's bracing.
+        bracing: Some(crate::forces::Bracing {
+            diameter_mm: 0.7,
+            start_mm: 5.0,
+            neighbours: 2,
+            reach_mm: 14.0,
+        }),
         layer_mm: 0.05,
         pixel_mm: 0.035,
+    }
+}
+
+#[test]
+fn a_box_s_sections_have_its_area() {
+    let (mut p, mut t) = (Vec::new(), Vec::new());
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 5.0], [10.0, 4.0, 12.0]);
+    let sections = crate::forces::sections(&p, &t, 1.0);
+    for s in sections {
+        assert!((s.area_mm2 - 40.0).abs() < 1e-9, "{s:?}");
+        assert!((s.middle[0] - 5.0).abs() < 1e-9 && (s.middle[1] - 2.0).abs() < 1e-9);
     }
 }
 
@@ -245,7 +263,41 @@ fn generate_on_a_real_model() {
         mesh_start.elapsed(),
         mesh.is_sliceable()
     );
-    println!("model faces {}", t.len());
+    println!("model faces {}, braces {}", t.len(), made.set.braces.len());
+    let widened = made
+        .set
+        .supports
+        .iter()
+        .filter(|s| s.profile.shaft_mm > 1.11)
+        .count();
+    println!("widened {widened}");
+    let sections = crate::forces::sections(&p, &t, 1.0);
+    let biggest = sections.iter().map(|s| s.area_mm2).fold(0.0, f64::max);
+    let mut patterned = made.set.clone();
+    patterned.braces.clear();
+    let tree = bread_geometry::Tree::new(&p, &t);
+    crate::forces::pattern(
+        &mut patterned,
+        minis().bracing.as_ref().unwrap(),
+        &|a, b, r| crate::route::clear_of_model(&tree, a, b, r),
+    );
+    let c = crate::forces::carried(&made.set, &sections);
+    let (worst, over) = (c.worst(), c.overworked());
+    let tips_widened = made
+        .set
+        .supports
+        .iter()
+        .filter(|s| {
+            [0.18, 0.24, 0.30, 0.40]
+                .iter()
+                .all(|d| (s.profile.tip.diameter_mm - d).abs() > 1e-9)
+        })
+        .count();
+    println!(
+        "tips widened {tips_widened}; biggest section {biggest:.0} mm²; pattern {} braces,          kept {}; worst support works {worst:.2}, {over} past 1",
+        patterned.braces.len(),
+        made.set.braces.len()
+    );
     if let Ok(out) = std::env::var("SC_GEN_OUT") {
         write_stl(&out, &p, &t, &mesh);
     }

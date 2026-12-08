@@ -6,6 +6,7 @@
 //! What a generation follows: a support preset's rules by zone, with the
 //! profiles they name, and the print's layer and pixel.
 
+use crate::forces::Bracing;
 use crate::model::{Profile, Raft};
 
 /// One zone's rule: its supports' profile (an index into
@@ -54,6 +55,8 @@ pub struct Rules {
     /// Every support stands on the plate.
     pub plate_only: bool,
     pub raft: Raft,
+    /// The preset's braces; none without.
+    pub bracing: Option<Bracing>,
     pub layer_mm: f64,
     pub pixel_mm: f64,
 }
