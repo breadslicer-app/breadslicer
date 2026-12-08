@@ -254,6 +254,7 @@ fn a_group_s_members_are_tied_by_their_nearest_pillars_once() {
         start_mm: 1.0,
         neighbours: 1,
         reach_mm: 14.0,
+        lean_deg: 38.0,
     };
     let clear = |_: P3, _: P3, _: f64| true;
     let across = |set: &SupportSet| {
@@ -263,11 +264,11 @@ fn a_group_s_members_are_tied_by_their_nearest_pillars_once() {
             .count()
     };
     let mut patterned = set.clone();
-    crate::forces::pattern(&mut patterned, &bracing, &clear);
+    crate::forces::pattern(&mut patterned, &bracing, 0.0, &clear);
     assert!(!patterned.braces.is_empty());
     assert_eq!(across(&patterned), 0, "the pattern keeps to each member");
     let member = |id: u32| owner[&id];
-    crate::forces::tie_members(&mut patterned, &bracing, &member, &clear);
+    crate::forces::tie_members(&mut patterned, &bracing, 0.0, &member, &clear);
     let tied = across(&patterned);
     assert!(tied > 0, "the members are tied");
     // Between 1.0 and 7.0, the nearest pair across, and no other.
@@ -285,6 +286,6 @@ fn a_group_s_members_are_tied_by_their_nearest_pillars_once() {
             })
     );
     // Tied again, nothing more: they are one already.
-    crate::forces::tie_members(&mut patterned, &bracing, &member, &clear);
+    crate::forces::tie_members(&mut patterned, &bracing, 0.0, &member, &clear);
     assert_eq!(across(&patterned), tied);
 }

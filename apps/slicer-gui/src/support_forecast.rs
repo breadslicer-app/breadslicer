@@ -44,7 +44,7 @@ impl ForecastCtx {
             "{:?}|{:?}|{:?}|{:?}",
             self.request.layer_height_mm,
             self.request.pixel_pitch_mm,
-            self.request.options,
+            self.request.settings,
             self.lift_to_mm
         )
     }
@@ -174,7 +174,7 @@ fn work_out(
     let mut request = ctx.request.clone();
     request.models = None;
     request.keep_edits = Vec::new();
-    request.prescanned = None;
+    request.warm = None;
     let job = start_supports(&scene, request).ok()?;
     let outcome = loop {
         if cancel.load(Ordering::Relaxed) {
@@ -190,7 +190,11 @@ fn work_out(
         .sets
         .into_iter()
         .next()
-        .and_then(|set| set.mesh)
+        .and_then(|set| match set.drawing {
+            sc_geom::supports::SetDrawing::Own(mesh) => Some(mesh),
+            sc_geom::supports::SetDrawing::Copy { .. } => set.session.mesh().ok().flatten(),
+            sc_geom::supports::SetDrawing::Nothing => None,
+        })
         .map(Arc::new);
     Some(Forecast { at, lift, supports })
 }

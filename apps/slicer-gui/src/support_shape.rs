@@ -1259,7 +1259,7 @@ mod tests {
     use super::*;
 
     fn small() -> SupportSize {
-        sc_geom::supports::zone_presets::minis_30()
+        sc_geom::supports::zone_presets::miniatures()
             .rules
             .sizes
             .into_iter()

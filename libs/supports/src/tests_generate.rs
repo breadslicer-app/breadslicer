@@ -95,6 +95,7 @@ pub(crate) fn minis() -> Rules {
             start_mm: 5.0,
             neighbours: 2,
             reach_mm: 14.0,
+            lean_deg: 38.0,
         }),
         layer_mm: 0.05,
         pixel_mm: 0.035,
@@ -279,6 +280,7 @@ fn generate_on_a_real_model() {
     crate::forces::pattern(
         &mut patterned,
         minis().bracing.as_ref().unwrap(),
+        0.0,
         &|a, b, r| crate::route::clear_of_model(&tree, a, b, r),
     );
     let c = crate::forces::carried(&made.set, &sections);

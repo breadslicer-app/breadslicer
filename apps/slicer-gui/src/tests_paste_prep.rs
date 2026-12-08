@@ -110,7 +110,7 @@ fn prepared(window: &MainWindow) -> Prepared {
     // On a solid raft: a raft of lines (the default since #435) is drawn
     // again where the copy lands, and its beams may join by a vertex more or
     // less there.
-    p.supports.generate_now(sc_geom::supports::SupportOptions {
+    p.supports.generate_now(sc_geom::supports::SupportSettings {
         raft: sc_geom::supports::RaftMode::Solid,
         ..Default::default()
     });

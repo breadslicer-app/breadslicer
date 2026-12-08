@@ -6,7 +6,7 @@
 //! whichever of them were picked. A text file (TOML) under its own
 //! extension; the one who opens it picks what to take from it.
 
-use sc_geom::supports::{SupportOptions, SupportSize};
+use sc_geom::supports::{SupportSettings, SupportSize};
 use serde::{Deserialize, Serialize};
 
 /// The extension of a support settings file.
@@ -19,7 +19,7 @@ const VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SharedPreset {
     pub(crate) name: String,
-    pub(crate) options: SupportOptions,
+    pub(crate) options: SupportSettings,
 }
 
 /// One thing a file holds, and a person picks or leaves.
@@ -124,13 +124,13 @@ pub(crate) fn free_name(name: &str, taken: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sc_geom::supports::zone_presets::{figures_150, minis_30, support_sizes};
+    use sc_geom::supports::zone_presets::{miniatures, shipped_sizes, statues};
 
     fn preset(name: &str, zones: sc_geom::supports::zone_presets::ZonePreset) -> Entry {
         Entry::Preset(Box::new(SharedPreset {
             name: name.to_owned(),
-            options: SupportOptions {
-                zones: Some(zones),
+            options: SupportSettings {
+                preset: Some(zones),
                 ..Default::default()
             }
             .clamped(),
@@ -141,13 +141,13 @@ mod tests {
     /// number, and the hand sizes.
     #[test]
     fn a_file_gives_back_what_was_put_in_it() {
-        let mut thick = minis_30();
+        let mut thick = miniatures();
         thick.rules.sizes[1].trunk_diameter_mm = 2.5;
-        let mut sizes: Vec<SupportSize> = support_sizes().into_iter().take(4).collect();
+        let mut sizes: Vec<SupportSize> = shipped_sizes().into_iter().take(4).collect();
         sizes[0].tip_diameter_mm = 0.21;
         let mut entries = vec![
             preset("Thick minis", thick),
-            preset("Statues of mine", figures_150()),
+            preset("Statues of mine", statues()),
         ];
         entries.extend(sizes.into_iter().map(Entry::HandSize));
         let text = write(&entries).expect("a file");

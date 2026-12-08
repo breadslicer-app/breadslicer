@@ -23,4 +23,6 @@ sc-geom-transport-inprocess = { path = "../sc-geom/sc-geom-transport-inprocess" 
 sc-mesh-core = { path = "../mesh-core" }
 sc-scene = { path = "../scene" }
 serde.workspace = true
-serde_json.workspace = true
+# Saved sets come back bit for bit: a document reopened is the very set
+# saved (#287 compares them).
+serde_json = { workspace = true, features = ["float_roundtrip"] }

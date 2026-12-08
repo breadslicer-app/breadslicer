@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use bread_structure::{BodyLoad, check_layer};
-use sc_geom::supports::zone_presets::minis_30;
-use sc_geom::supports::{SupportOptions, SupportRequest, start_supports};
+use sc_geom::supports::zone_presets::miniatures;
+use sc_geom::supports::{SupportRequest, SupportSettings, start_supports};
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::primitives::Vertex;
 use sc_mesh_core::transform::Transform3D;
@@ -51,9 +51,9 @@ fn the_frame_finds_every_tip_the_reviews_loads_name() {
         .expect("leaf");
     scene.add_root(leaf).expect("root");
     let request = SupportRequest {
-        options: SupportOptions {
-            zones: Some(minis_30()),
-            ..SupportOptions::default()
+        settings: SupportSettings {
+            preset: Some(miniatures()),
+            ..SupportSettings::default()
         },
         ..SupportRequest::default()
     };

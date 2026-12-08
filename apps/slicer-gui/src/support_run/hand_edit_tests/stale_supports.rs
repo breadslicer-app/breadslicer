@@ -552,7 +552,7 @@ fn a_repaired_pre_supported_mini_keeps_its_supports_editable() {
         let run = SupportRun::install(&window, bus, document.clone(), ctrl.dialogs(), ctrl.clone());
         run.dialogs.attach(&window);
         // The run made again uses the options the first one did.
-        run.set_options(SupportOptions::default());
+        run.set_options(SupportSettings::default());
         let outcome = start_supports(&graph, SupportRequest::default())
             .unwrap()
             .join();
@@ -655,7 +655,7 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         // Braces from 1 mm up on a slab 25 mm up, so that the run braces
         // its trunks.
         let (document, run) = supported_slab_at(&window, 25.0, |options| {
-            if let Some(zones) = options.zones.as_mut() {
+            if let Some(zones) = options.preset.as_mut() {
                 zones.bracing = sc_geom::supports::zone_presets::bracing_presets()
                     .into_iter()
                     .find(|(name, _)| *name == "default")

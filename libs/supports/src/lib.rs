@@ -27,14 +27,14 @@ pub mod forces;
 pub mod generate;
 pub mod mesh;
 pub mod model;
-pub mod options;
 pub mod place;
-pub mod presets;
+pub mod preset_data;
 pub mod raft;
 pub mod route;
 pub mod rules;
-mod run;
+mod scene_run;
 mod session;
+pub mod settings;
 pub mod shapes;
 pub mod surface;
 mod vec3;
@@ -44,37 +44,38 @@ pub use model::{
     SupportSet,
 };
 
-// The session the app edits a set through, and the run that makes one.
-pub use options::{
-    DEFAULT_SUPPORT_LIFT_MM, RaftMode, SupportOptions, profile_of, recommended_lift_mm, size_of,
-};
-pub use presets::{
+// The settings a run is made with, and the presets.
+pub use preset_data::{
     AreaBand, AutoBracingPattern, BaseTip, BracingPreset, GridDiagonal, IgnoreSmallIslands,
     OverhangRule, StabilizationRule, StackedBracing, SupportSize, VolumeBand, ZonePreset,
     ZoneRules,
 };
-pub use run::{
-    IMPORTED_SUPPORTS_NAME, KeepOut, MeshRole, ModelSupportSet, PLATE_RAFT_NAME, PlateReport,
-    SameDrawing, ScanCache, SupportOutcome, SupportPrescan, SupportRequest, TimingEntry, Timings,
-    empty_session, is_any_support_mesh, is_any_support_mesh_name, is_imported_supports,
-    is_imported_supports_name, is_overhang_normal_z, is_plate_raft, is_support_mesh,
-    is_support_mesh_name, model_from_scene_mesh, model_from_world_mesh, model_index,
-    overhang_and_stability_from_soup, overhang_normal_z_limit, painted_detail, plate_raft, role_of,
-    scene_model_leaves, scene_models, start_prescan, start_settle, start_supports,
-    tip_diameter_for,
+pub use settings::{
+    DEFAULT_SUPPORT_LIFT_MM, RaftMode, SupportSettings, profile_of, recommended_lift_mm, size_of,
+};
+
+// The run on a scene, and the session the app edits a set through.
+pub use scene_run::{
+    IMPORTED_SUPPORTS_NAME, KeepOut, MeshRole, ModelSet, PLATE_RAFT_NAME, SetDrawing,
+    SupportOutcome, SupportRequest, TimingEntry, Timings, WarmCache, WarmUp, empty_session,
+    is_any_support_mesh, is_any_support_mesh_name, is_imported_supports, is_imported_supports_name,
+    is_plate_raft, is_support_mesh, is_support_mesh_name, model_from_scene_mesh,
+    model_from_world_mesh, plate_raft, scene_model_leaves, start_settle, start_supports,
+    start_warm_up,
 };
 pub use session::{
     AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, Drawings, EditError,
     EditPreview, Geometry, HandBraceRefusal, HandEditKind, HandShape, ImportedPlan, KeptEdits,
-    LostEdit, LostWhy, MIN_TIP_PIXELS, ModelInput, PartSizes, REVIEW_NUDGE_MM, RaftRoot,
+    LostEdit, LostWhy, MIN_TIP_PIXELS, ModelInput, PartSizes, PieceKind, REVIEW_NUDGE_MM, RaftRoot,
     RemadeSets, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
-    SUPPORT_MESH_NAME, SupportContact, SupportJoint, SupportParts, SupportPiece, SupportPieceKind,
-    SupportSession, is_support_generator, narrowest_tip_mm,
+    SUPPORT_MESH_NAME, SupportContact, SupportJoint, SupportParts, SupportPiece, SupportSession,
+    is_support_generator, narrowest_tip_mm,
 };
+pub use surface::{down_facing_normal_z, down_facing_regions};
 
 /// The zone presets that ship, and their sizes and braces.
 pub mod zone_presets {
-    pub use crate::presets::*;
+    pub use crate::preset_data::*;
 }
 
 #[cfg(test)]
@@ -83,5 +84,7 @@ mod tests;
 mod tests_generate;
 #[cfg(test)]
 mod tests_session;
+#[cfg(test)]
+mod tests_settings;
 #[cfg(test)]
 mod tests_surface;

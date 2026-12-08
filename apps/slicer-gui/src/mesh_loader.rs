@@ -300,7 +300,7 @@ pub(crate) fn opened_scene(
                 // (#699, #700) once each model stands where it prints.
                 if foreign.has_work() {
                     let request = sc_geom::supports::SupportRequest {
-                        options: crate::support_run::load_saved_options(),
+                        settings: crate::support_run::load_saved_options(),
                         ..Default::default()
                     };
                     let built = crate::foreign_build::build_foreign(&mut scene, &foreign, &request);

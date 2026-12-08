@@ -7622,11 +7622,11 @@ fn surface_paint_tint(ui: &MainWindow) -> [f32; 4] {
 
 /// The engine's self-support angle before a window's options reach it.
 fn default_tip_reach_mm() -> f64 {
-    sc_geom::supports::SupportOptions::default().tip_reach_mm()
+    sc_geom::supports::SupportSettings::default().tip_reach_mm()
 }
 
 fn default_overhang_angle_deg() -> f32 {
-    sc_geom::supports::SupportOptions::default().self_support_angle_deg() as f32
+    sc_geom::supports::SupportSettings::default().free_standing_angle_deg() as f32
 }
 
 /// Which rows of the object list are selected, in row order: what the list

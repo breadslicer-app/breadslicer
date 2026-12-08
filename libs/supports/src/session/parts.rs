@@ -10,7 +10,7 @@
 //! one.
 
 use crate::model::{End, Support};
-use crate::presets::SupportSize;
+use crate::preset_data::SupportSize;
 use crate::route::{Mode, Router};
 use crate::session::edit::{AddNote, AddOptions, EditError, EditPreview};
 use crate::session::{SupportSession, named, parse, sid};

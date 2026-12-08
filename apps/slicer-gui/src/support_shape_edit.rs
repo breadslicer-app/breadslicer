@@ -43,7 +43,7 @@ pub(crate) fn short_name(id: &str) -> String {
 /// as it does a zone preset's.
 pub(crate) fn hand_factory() -> ZonePreset {
     let mut hand = ZonePreset::default();
-    hand.rules.sizes = sc_geom::supports::zone_presets::support_sizes()
+    hand.rules.sizes = sc_geom::supports::zone_presets::shipped_sizes()
         .into_iter()
         .filter(|s| HAND_SIZES.contains(&s.id.as_str()))
         .collect();
@@ -122,17 +122,17 @@ pub(crate) const CHOICES: usize = 6;
 
 fn pattern_index(p: AutoBracingPattern) -> i32 {
     match p {
-        AutoBracingPattern::SingleDiagonal => 0,
-        AutoBracingPattern::CrossDiagonal => 1,
-        AutoBracingPattern::ZigZag => 2,
+        AutoBracingPattern::Single => 0,
+        AutoBracingPattern::Crossed => 1,
+        AutoBracingPattern::Alternating => 2,
     }
 }
 
 fn pattern_of(i: i32) -> AutoBracingPattern {
     match i {
-        1 => AutoBracingPattern::CrossDiagonal,
-        2 => AutoBracingPattern::ZigZag,
-        _ => AutoBracingPattern::SingleDiagonal,
+        1 => AutoBracingPattern::Crossed,
+        2 => AutoBracingPattern::Alternating,
+        _ => AutoBracingPattern::Single,
     }
 }
 
@@ -442,7 +442,7 @@ pub(crate) fn set_zone_spacing(zones: &mut ZonePreset, zone: Zone, mm: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sc_geom::supports::zone_presets::{figures_150, minis_30};
+    use sc_geom::supports::zone_presets::{miniatures, statues};
 
     fn index(zones: &ZonePreset, id: &str) -> usize {
         zones
@@ -463,14 +463,14 @@ mod tests {
                 .map(|&i| short_name(&z.rules.sizes[i].id))
                 .collect()
         };
-        assert_eq!(names(&minis_30()), ["XS", "S", "M", "L"]);
-        assert_eq!(names(&figures_150()), ["XS", "S", "M", "L", "XL"]);
+        assert_eq!(names(&miniatures()), ["XS", "S", "M", "L"]);
+        assert_eq!(names(&statues()), ["XS", "S", "M", "L", "XL"]);
     }
 
     /// Every number changes its own size alone: a tip, a trunk, a foot.
     #[test]
     fn each_size_keeps_its_own_numbers() {
-        let mut z = figures_150();
+        let mut z = statues();
         let small = index(&z, "small");
         let before = z.clone();
         for (code, v) in [(0, 0.27), (1, 1.25), (2, 3.0), (3, 6.0), (6, 0.4)] {
@@ -492,7 +492,7 @@ mod tests {
     /// size the built-in preset lacks has nothing to go back to.
     #[test]
     fn a_field_goes_back_to_the_built_in_number_of_its_size() {
-        let base = minis_30();
+        let base = miniatures();
         let mut z = base.clone();
         let medium = index(&z, "medium");
         set_value(&mut z, medium, 0, 0.5);
@@ -511,7 +511,7 @@ mod tests {
     /// the chip picked stays the size being edited.
     #[test]
     fn a_tip_grown_past_the_next_size_keeps_every_size_in_its_place() {
-        let mut z = minis_30();
+        let mut z = miniatures();
         let small = index(&z, "small");
         let before = shown_sizes(&z);
         set_value(&mut z, small, 0, 0.45);
@@ -528,7 +528,7 @@ mod tests {
     /// one it shares the most with.
     #[test]
     fn a_changed_preset_is_matched_to_the_built_in_one_it_came_from() {
-        let bases = [minis_30(), figures_150()];
+        let bases = [miniatures(), statues()];
         let refs: Vec<&ZonePreset> = bases.iter().collect();
         for (i, base) in bases.iter().enumerate() {
             let mut z = base.clone();
@@ -562,10 +562,10 @@ mod tests {
     /// preset's.
     #[test]
     fn values_stay_inside_the_engine_s_bounds() {
-        let mut z = minis_30();
+        let mut z = miniatures();
         let small = index(&z, "small");
         set_value(&mut z, small, 0, 0.0);
-        assert_eq!(z.rules.sizes[small].tip_diameter_mm, 0.05);
+        assert_eq!(z.rules.sizes[small].tip_diameter_mm, 0.06);
         set_value(&mut z, small, 9, 1.5);
         assert_eq!(values(&z, small)[9], 1.5);
         assert_eq!(z.bracing.diameter_mm, 1.5);
@@ -575,7 +575,7 @@ mod tests {
     /// set, and a bracing preset picked brings all of it.
     #[test]
     fn the_bracing_islands_and_global_options_read_back() {
-        let base = minis_30();
+        let base = miniatures();
         let mut z = base.clone();
         let small = index(&z, "small");
         for (code, v) in [
@@ -620,7 +620,7 @@ mod tests {
     /// spacing are the zone's.
     #[test]
     fn the_zones_read_and_write_their_size_and_spacing() {
-        let mut z = minis_30();
+        let mut z = miniatures();
         let rows = zones_of(&z);
         assert_eq!(rows[0], Zone::Overhang);
         assert_eq!(rows[1], Zone::Stabilization);

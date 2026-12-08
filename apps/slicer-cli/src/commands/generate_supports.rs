@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use sc_geom::supports::{
-    SUPPORT_MESH_NAME, SupportContact, SupportRequest, SupportSession, is_support_generator,
-    start_supports,
+    SUPPORT_MESH_NAME, SetDrawing, SupportContact, SupportRequest, SupportSession,
+    is_support_generator, start_supports,
 };
 use sc_mesh_core::transform::Transform3D;
 use sc_print_primitives::BuildVolume;
@@ -44,7 +44,7 @@ pub(crate) fn lift_scene(
 /// The height above the plate of the top of the raft [`add_generated_supports`]
 /// builds (its plate and wall), or `None` when it builds none.
 pub(crate) fn generated_raft_top_mm() -> Option<f64> {
-    SupportRequest::default().options.raft_top_mm()
+    SupportRequest::default().settings.raft_top_mm()
 }
 
 /// Draws the supports a `.bread` project kept as data into their empty
@@ -165,11 +165,14 @@ pub(crate) fn add_generated_supports(
         outcome.timings.total.as_secs_f64() * 1e3,
     );
     let mut sets = Vec::new();
-    for (mesh, session) in outcome
-        .sets
-        .into_iter()
-        .filter_map(|set| Some((set.mesh?, set.session)))
-    {
+    for (mesh, session) in outcome.sets.into_iter().filter_map(|set| {
+        let mesh = match set.drawing {
+            SetDrawing::Own(mesh) => mesh,
+            SetDrawing::Copy { .. } => set.session.mesh().ok()??,
+            SetDrawing::Nothing => return None,
+        };
+        Some((mesh, set.session))
+    }) {
         let meta = Some(SceneMetadata {
             name: Some(SUPPORT_MESH_NAME.to_string()),
             ..Default::default()
