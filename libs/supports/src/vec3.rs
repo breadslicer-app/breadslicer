@@ -48,9 +48,12 @@ pub(crate) fn unit(a: P3) -> Option<P3> {
 /// 2 unit vectors at right angles to unit `a` and to each other, `u × v = a`.
 pub(crate) fn frame(a: P3) -> (P3, P3) {
     // The world axis least along `a`, so the cross product is well defined.
-    let helper = if a[0].abs() <= a[1].abs() && a[0].abs() <= a[2].abs() {
+    // Compared rounded, so a direction that only rounding moved (a set
+    // carried across the plate) keeps its helper and draws the same rings.
+    let m = a.map(|c| (c.abs() * 1e9).round());
+    let helper = if m[0] <= m[1] && m[0] <= m[2] {
         [1.0, 0.0, 0.0]
-    } else if a[1].abs() <= a[2].abs() {
+    } else if m[1] <= m[2] {
         [0.0, 1.0, 0.0]
     } else {
         [0.0, 0.0, 1.0]
