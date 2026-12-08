@@ -39,7 +39,7 @@ pub enum ResolveWarning {
         from: FallbackLevel,
     },
     /// The material has no calibration block for the printer; the
-    /// values came from its `generic-machine` block.
+    /// values came from its `any-printer` block.
     GenericCalibrationUsed,
     /// The material calibrates a second travel stage for a printer
     /// that does not split its travel, so the stage was dropped and

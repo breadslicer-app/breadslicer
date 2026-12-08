@@ -42,7 +42,7 @@ const CAVITY: u8 = 2;
 impl AirMap {
     pub(crate) fn new(mesh: &IndexedMesh, tree: &Surface) -> Self {
         let bbox = mesh.bbox();
-        if mesh.triangles.is_empty() || !bbox.min.finite() || !bbox.max.finite() {
+        if mesh.triangles.is_empty() || !bbox.min.is_finite() || !bbox.max.is_finite() {
             return Self {
                 origin: Vec3::ZERO,
                 cell: 1.0,

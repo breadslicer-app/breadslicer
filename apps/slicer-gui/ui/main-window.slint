@@ -380,7 +380,6 @@ export component MainWindow inherits Window {
     in property <bool> support-plate-only;
     // A zone preset's mini supports, adaptive base and braces that follow
     // their trunks (#471).
-    in property <bool> support-mini-supports: true;
     in property <bool> support-adaptive-base;
     in property <bool> support-braces-follow;
     in property <float> support-grid-spacing: 7;
@@ -654,8 +653,8 @@ export component MainWindow inherits Window {
     in property <float> hollow-voxel: 0.65;
     in property <float> hollow-min-width: 2;
     in property <int> hollow-fill-index: 0;
-    in property <float> hollow-cell: 6;
-    in property <float> hollow-beam: 0.8;
+    in property <float> hollow-strut-spacing: 8;
+    in property <float> hollow-strut-radius: 0.5;
     in property <float> hollow-drain-radius: 1.5;
     // The drain tool's shape: a set depth (#316), a cone (#317), a plug (#318).
     in property <bool> hollow-drain-depth-set: false;
@@ -3730,8 +3729,8 @@ export component MainWindow inherits Window {
                                     voxel: root.hollow-voxel;
                                     narrowest-cavity: root.hollow-min-width;
                                     fill-index: root.hollow-fill-index;
-                                    cell: root.hollow-cell;
-                                    beam: root.hollow-beam;
+                                    strut-spacing: root.hollow-strut-spacing;
+                                    strut-radius: root.hollow-strut-radius;
                                     drain-radius: root.hollow-drain-radius;
                                     drain-depth-set: root.hollow-drain-depth-set;
                                     drain-depth: root.hollow-drain-depth;
@@ -3883,7 +3882,6 @@ export component MainWindow inherits Window {
                                     zone-summary: root.support-zone-summary;
                                     grid-on: root.support-grid-on;
                                     plate-only: root.support-plate-only;
-                                    mini-supports: root.support-mini-supports;
                                     adaptive-base: root.support-adaptive-base;
                                     braces-follow: root.support-braces-follow;
                                     grid-spacing: root.support-grid-spacing;

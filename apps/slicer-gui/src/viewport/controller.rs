@@ -240,7 +240,7 @@ pub(crate) struct ViewportController {
             crate::mesh_render::Overlay,
         )>,
     >,
-    /// The overhang map's box, and the self-support angle it paints by.
+    /// The overhang map's box, and the overhang angle it paints by.
     overhang_map_on: Cell<bool>,
     /// The Supports tab's box (#492): whether the rafts fade out with the
     /// plate when the camera goes under it (#481), and the hand tools reach
@@ -1949,7 +1949,7 @@ impl ViewportController {
         self.hide_rafts_under_plate.get() && sees_through_the_plate(camera)
     }
 
-    /// The self-support angle the overhang map paints by, degrees from
+    /// The overhang angle the overhang map paints by, degrees from
     /// horizontal: the one the support engine is set to.
     pub(crate) fn set_overhang_angle(&self, degrees: f32) {
         if self.overhang_angle_deg.replace(degrees) != degrees {
@@ -7620,7 +7620,7 @@ fn surface_paint_tint(ui: &MainWindow) -> [f32; 4] {
     ]
 }
 
-/// The engine's self-support angle before a window's options reach it.
+/// The engine's overhang angle before a window's options reach it.
 fn default_tip_reach_mm() -> f64 {
     sc_geom::supports::SupportSettings::default().tip_reach_mm()
 }

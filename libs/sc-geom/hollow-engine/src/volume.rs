@@ -84,7 +84,7 @@ impl Volume {
         self.grid
     }
 
-    pub fn source_mesh(&self) -> &IndexedMesh {
+    pub fn model_mesh(&self) -> &IndexedMesh {
         &self.mesh
     }
 
@@ -92,7 +92,7 @@ impl Volume {
         &self.tree
     }
 
-    pub fn source_bbox(&self) -> Aabb {
+    pub fn model_bounds(&self) -> Aabb {
         self.bbox
     }
 
@@ -106,7 +106,7 @@ impl Volume {
     }
 
     /// How many cubes are inside.
-    pub fn occupied_voxels(&self) -> usize {
+    pub fn solid_cells(&self) -> usize {
         self.occupied
     }
 
@@ -295,7 +295,7 @@ fn seed_distances(
 mod tests {
     use super::*;
     use crate::mesh::Vec3;
-    use crate::shapes::{cube, icosphere, merged};
+    use crate::shapes::{cube, inside_out, merged, sphere};
 
     fn inside_by_rays(mesh: &IndexedMesh, p: Vec3) -> bool {
         Surface::new(mesh).contains(p)
@@ -305,7 +305,7 @@ mod tests {
     /// sphere whose vertices fall on the grid's lines.
     #[test]
     fn the_cubes_inside_are_the_centres_inside() {
-        for (mesh, voxel) in [(icosphere(5.0, 3), 0.5), (cube(-2.0, 2.0, false), 0.5)] {
+        for (mesh, voxel) in [(sphere(5.0, 3), 0.5), (cube(-2.0, 2.0), 0.5)] {
             let volume = Volume::build(mesh.clone(), voxel, Control::none()).unwrap();
             let grid = volume.grid();
             let tree = Surface::new(&mesh);
@@ -318,21 +318,21 @@ mod tests {
                 }
             }
             assert_eq!(wrong, 0);
-            assert!(volume.occupied_voxels() > 0);
+            assert!(volume.solid_cells() > 0);
         }
     }
 
     /// Two overlapping cubes are inside once, and a sealed pocket is not.
     #[test]
     fn overlapping_parts_count_once_and_a_pocket_is_outside() {
-        let pair = merged(&[cube(0.0, 4.0, false), cube(2.0, 6.0, false)]);
+        let pair = merged(&[cube(0.0, 4.0), cube(2.0, 6.0)]);
         let volume = Volume::build(pair, 0.5, Control::none()).unwrap();
         let grid = volume.grid();
         let at = |p: Vec3| volume.is_solid(grid.cell_of(p).unwrap());
         assert!(at(Vec3::new(3.0, 3.0, 3.0)));
         assert!(at(Vec3::new(1.0, 1.0, 1.0)) && at(Vec3::new(5.0, 5.0, 5.0)));
 
-        let pocket = merged(&[cube(0.0, 8.0, false), cube(3.0, 5.0, true)]);
+        let pocket = merged(&[cube(0.0, 8.0), inside_out(cube(3.0, 5.0))]);
         let volume = Volume::build(pocket.clone(), 0.5, Control::none()).unwrap();
         let grid = volume.grid();
         assert!(!volume.is_solid(grid.cell_of(Vec3::new(4.1, 4.1, 4.1)).unwrap()));
@@ -343,7 +343,7 @@ mod tests {
     /// The seed distance bounds the distance to the surface from both sides.
     #[test]
     fn the_seed_distance_bounds_the_surface_distance() {
-        let mesh = icosphere(6.0, 3);
+        let mesh = sphere(6.0, 3);
         let volume = Volume::build(mesh.clone(), 0.4, Control::none()).unwrap();
         let grid = volume.grid();
         let tree = volume.source_surface();

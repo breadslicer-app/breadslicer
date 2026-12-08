@@ -15,7 +15,7 @@
 //! own.
 
 use sc_geom::supports::zone_presets::{ZonePreset, bracing_presets};
-use sc_geom::supports::{AutoBracingPattern, BaseTip, GridDiagonal, SupportSize};
+use sc_geom::supports::{BaseTip, BracePattern, GridDiagonal, SupportSize};
 
 /// The sizes a hand click picks with keys 1 to 4, smallest first: always
 /// shown, so the sizes read the same in every preset.
@@ -120,19 +120,19 @@ const WHOLE_PRESET: usize = 9;
 /// is none of them), 5 ignore small islands (0 or 1).
 pub(crate) const CHOICES: usize = 6;
 
-fn pattern_index(p: AutoBracingPattern) -> i32 {
+fn pattern_index(p: BracePattern) -> i32 {
     match p {
-        AutoBracingPattern::Single => 0,
-        AutoBracingPattern::Crossed => 1,
-        AutoBracingPattern::Alternating => 2,
+        BracePattern::Single => 0,
+        BracePattern::Crossed => 1,
+        BracePattern::Alternating => 2,
     }
 }
 
-fn pattern_of(i: i32) -> AutoBracingPattern {
+fn pattern_of(i: i32) -> BracePattern {
     match i {
-        1 => AutoBracingPattern::Crossed,
-        2 => AutoBracingPattern::Alternating,
-        _ => AutoBracingPattern::Single,
+        1 => BracePattern::Crossed,
+        2 => BracePattern::Alternating,
+        _ => BracePattern::Single,
     }
 }
 

@@ -303,10 +303,10 @@ fn material(toml: &str) -> EffectiveMaterial {
 
 const GENERIC_MATERIAL: &str = r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
@@ -352,10 +352,10 @@ fn resolution_honours_extension_installed_calibration() {
 extension = true
 
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
@@ -388,10 +388,10 @@ retract_speed_mm_min = 160.0
 
 const MATERIAL_WITHOUT_LAYER_HEIGHT: &str = r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
@@ -916,7 +916,7 @@ normal_exposure_sec = 2.5
 
 const GENERIC_PRINTER: &str = r#"
 [identity]
-id = "generic-machine"
+id = "any-printer"
 manufacturer = "SoulCrafted"
 family = "Generic"
 name = "Generic Machine"
@@ -956,7 +956,7 @@ target_layer_height_mm = 0.05
 [defaults]
 scale_compensation_pct = { x = 0.0, y = 0.0, z = 0.0 }
 
-[per_printer."generic-machine"]
+[per_printer."any-printer"]
 normal_exposure_sec = 4.0
 bottom_exposure_sec = 40.0
 bottom_layer_count = 4
@@ -1019,7 +1019,7 @@ lift_distance_mm = 5.0
 lift_speed_mm_min = 120.0
 retract_speed_mm_min = 150.0
 
-[per_printer."generic-machine"]
+[per_printer."any-printer"]
 normal_exposure_sec = 4.0
 bottom_exposure_sec = 40.0
 bottom_layer_count = 4
@@ -1059,7 +1059,7 @@ profile_version = "1.0.0"
 [per_printer."elegoo-saturn-4-ultra"]
 normal_exposure_sec = 2.5
 
-[per_printer."generic-machine"]
+[per_printer."any-printer"]
 lift_speed_mm_min = 60.0
 "#;
     let (picked, warnings, _) =
@@ -1085,17 +1085,17 @@ fn a_generic_block_added_by_the_extension_applies() {
 extension = true
 
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
 
 [defaults]
 
-[per_printer."generic-machine"]
+[per_printer."any-printer"]
 normal_exposure_sec = 4.0
 bottom_exposure_sec = 40.0
 bottom_layer_count = 4
@@ -2441,10 +2441,10 @@ fn material_with_waits(defaults_waits: &str, block_waits: &str) -> EffectiveMate
     material(&format!(
         r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
@@ -2740,10 +2740,10 @@ fn material_with_bottom_motion(block_motion: &str) -> EffectiveMaterial {
     material(&format!(
         r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
@@ -2848,10 +2848,10 @@ fn material_with_pwm(defaults_pwm: &str, block_pwm: &str) -> EffectiveMaterial {
     material(&format!(
         r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
@@ -2996,10 +2996,10 @@ fn material_with_physical(physical: &str) -> EffectiveMaterial {
     material(&format!(
         r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]

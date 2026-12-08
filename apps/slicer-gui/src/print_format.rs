@@ -267,7 +267,10 @@ mod print_format_tests {
     #[test]
     fn a_printer_with_nothing_writable_offers_nothing_and_explains_every_binding() {
         let declared = declared(&[
-            binding(FormatKind::Unknown("aff".to_owned()), Some("pws")),
+            binding(
+                FormatKind::Unknown("anycubic_binary".to_owned()),
+                Some("pws"),
+            ),
             zcode(),
         ]);
         let model = print_format_model(&declared, None);

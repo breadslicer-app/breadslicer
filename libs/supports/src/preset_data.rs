@@ -282,8 +282,6 @@ pub struct ZoneRules {
     /// Every support stands on the plate.
     pub plate_only: bool,
     /// Kept for the panel; the engine does not read it (#471).
-    pub keep_long_island_branches: bool,
-    /// Kept for the panel; the engine does not read it (#471).
     pub adaptive_base: bool,
     /// Kept for the panel; the engine does not read it (#471).
     pub braces_follow_trunks: bool,
@@ -380,7 +378,7 @@ impl ZoneRules {
 /// the panel; the engine does not read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum AutoBracingPattern {
+pub enum BracePattern {
     /// One diagonal per link.
     Single,
     /// Two diagonals crossing.
@@ -405,9 +403,9 @@ pub enum GridDiagonal {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StackedBracing {
-    pub bottom_pattern: AutoBracingPattern,
-    pub middle_pattern: AutoBracingPattern,
-    pub top_pattern: AutoBracingPattern,
+    pub bottom_pattern: BracePattern,
+    pub middle_pattern: BracePattern,
+    pub top_pattern: BracePattern,
     pub reinforcement_diagonal: GridDiagonal,
     pub gap_mm: f64,
     pub bottom_repeat: u32,
@@ -418,9 +416,9 @@ pub struct StackedBracing {
 impl Default for StackedBracing {
     fn default() -> Self {
         StackedBracing {
-            bottom_pattern: AutoBracingPattern::Crossed,
-            middle_pattern: AutoBracingPattern::Single,
-            top_pattern: AutoBracingPattern::Single,
+            bottom_pattern: BracePattern::Crossed,
+            middle_pattern: BracePattern::Single,
+            top_pattern: BracePattern::Single,
             reinforcement_diagonal: GridDiagonal::None,
             gap_mm: 0.0,
             bottom_repeat: 1,
@@ -641,7 +639,6 @@ pub fn miniatures() -> ZonePreset {
             },
             search_ground_mm: 30.0,
             plate_only: false,
-            keep_long_island_branches: false,
             adaptive_base: false,
             braces_follow_trunks: false,
         },
@@ -686,7 +683,6 @@ pub fn statues() -> ZonePreset {
             },
             search_ground_mm: 30.0,
             plate_only: false,
-            keep_long_island_branches: false,
             adaptive_base: false,
             braces_follow_trunks: false,
         },

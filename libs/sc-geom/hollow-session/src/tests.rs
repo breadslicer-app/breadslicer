@@ -9,7 +9,7 @@ use sc_sl1cer::profile::{
 use super::*;
 
 fn sphere_leaf_mesh(radius: f32) -> IndexedMesh {
-    let s = bread_hollow_engine::shapes::icosphere(radius, 3);
+    let s = bread_hollow_engine::shapes::sphere(radius, 3);
     IndexedMesh::new(
         Some(MeshMetadata {
             name: Some("sphere".into()),
@@ -41,7 +41,7 @@ fn affine(linear: [[f64; 3]; 3], translation: [f64; 3]) -> Transform3D {
     ))
 }
 
-fn run(scene: &Scene, leaf: NodeId, request: HollowRequest) -> HollowOutcome {
+fn run(scene: &Scene, leaf: NodeId, request: HollowRequest) -> HollowMade {
     start_hollow(scene, leaf, request).unwrap().join().unwrap()
 }
 
@@ -483,7 +483,7 @@ fn a_preview_with_drains_shows_the_infill_the_hollow_gets() {
                 ..request
             },
         );
-        let infill = |out: &HollowOutcome| match &out.result {
+        let infill = |out: &HollowMade| match &out.result {
             HollowResult::Preview { infill, .. } => infill.clone().unwrap(),
             HollowResult::Apply { .. } => panic!("preview"),
         };
@@ -1011,8 +1011,8 @@ fn narrowest_cavity_on_real_models() {
 /// A hollow as a file brings it (#447): a sphere and its cavity, facing in,
 /// with nothing recorded of how it was made.
 fn imported_hollow_leaf_mesh() -> IndexedMesh {
-    let outer = bread_hollow_engine::shapes::icosphere(15.0, 3);
-    let mut inner = bread_hollow_engine::shapes::icosphere(13.0, 3);
+    let outer = bread_hollow_engine::shapes::sphere(15.0, 3);
+    let mut inner = bread_hollow_engine::shapes::sphere(13.0, 3);
     for tri in &mut inner.triangles {
         tri.swap(1, 2);
     }

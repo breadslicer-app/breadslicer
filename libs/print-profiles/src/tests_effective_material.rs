@@ -452,7 +452,7 @@ profile_version = "1.0.0"
 [per_printer."printer-a"]
 normal_exposure_sec = 2.5
 
-[per_printer."generic-machine"]
+[per_printer."any-printer"]
 normal_exposure_sec = 4.0
 "#;
 

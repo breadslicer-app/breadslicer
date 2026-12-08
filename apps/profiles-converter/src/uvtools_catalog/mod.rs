@@ -467,10 +467,10 @@ impl CatalogEntry {
                 Some(format!("v{}", version.unwrap_or(CXDLP_DEFAULT_VERSION))),
             ),
             other if ANYCUBIC_BINARY.contains(&other) => {
-                binding(FormatKind::Aff, Some(other.to_owned()))
+                binding(FormatKind::AnycubicBinary, Some(other.to_owned()))
             }
             other if ANYCUBIC_ZIP.contains(&other) => {
-                binding(FormatKind::Azf, Some(other.to_owned()))
+                binding(FormatKind::AnycubicZip, Some(other.to_owned()))
             }
             other => {
                 let version = self

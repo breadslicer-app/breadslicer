@@ -199,9 +199,11 @@ impl Tree {
     /// one does not decide it).
     pub fn inside(&self, p: V) -> bool {
         const DIRS: [V; 3] = [
-            [0.577_350_3, 0.577_350_3, 0.577_350_3],
-            [-0.534_522_5, 0.267_261_2, 0.801_783_7],
-            [0.267_261_2, -0.801_783_7, -0.534_522_5],
+            // (1, g, g²) over 2g, g the golden ratio, and two turns of it:
+            // irrational, so no ray runs along a grid-aligned edge.
+            [0.309_017, 0.5, 0.809_017],
+            [-0.809_017, 0.309_017, 0.5],
+            [0.5, -0.809_017, 0.309_017],
         ];
         // One ray decides unless it grazes an edge or a corner.
         if let Some(odd) = self.clean_parity(p, DIRS[0]) {

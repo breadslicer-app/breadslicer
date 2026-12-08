@@ -400,8 +400,8 @@ fn every_known_format_a_printer_declares_names_a_printer_file() {
                 FormatKind::Goo
                     | FormatKind::Ctb
                     | FormatKind::Cxdlp
-                    | FormatKind::Azf
-                    | FormatKind::Aff
+                    | FormatKind::AnycubicZip
+                    | FormatKind::AnycubicBinary
             ) {
                 continue;
             }

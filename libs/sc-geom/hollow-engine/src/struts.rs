@@ -120,7 +120,7 @@ impl Builder<'_> {
     /// The struts, as one mesh of separate shells.
     pub(crate) fn build(&self, ctl: Control<'_>) -> Result<IndexedMesh, Cancelled> {
         let bbox = self.cavity.bbox();
-        if self.cavity.triangles.is_empty() || !bbox.min.finite() || !bbox.max.finite() {
+        if self.cavity.triangles.is_empty() || !bbox.min.is_finite() || !bbox.max.is_finite() {
             return Ok(IndexedMesh::default());
         }
         let margin = skin_margin(self.wall_mm);
@@ -332,7 +332,7 @@ impl Builder<'_> {
         (radius, sides, margin): (f32, usize, f32),
     ) -> Vec<Member> {
         // The line from before it enters the cavity's box to past it.
-        let reach = 0.5 * bbox.diag() + self.grid.cell_mm;
+        let reach = 0.5 * bbox.diagonal() + self.grid.cell_mm;
         let centre = bbox.center();
         let t_mid = centre.sub(at).dot(dir);
         let start = at.add(dir.scale(t_mid - reach));

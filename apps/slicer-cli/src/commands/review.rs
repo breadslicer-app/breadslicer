@@ -507,8 +507,8 @@ fn tip_cones(contacts: &[SupportContact], leaf: NodeId, frame: &PlateFrame) -> V
                 contact.ball.map(at),
                 contact.tip_radius_mm,
                 contact.neck.map(at),
-                at(contact.socket),
-                contact.socket_radius_mm,
+                at(contact.tip_base),
+                contact.tip_base_radius_mm,
             )
         })
         .collect()
@@ -525,8 +525,8 @@ fn support_tips(plate: &SlicedPlate, sets: &[SupportSet]) -> Vec<TipCone> {
                     contact.ball.map(at),
                     contact.tip_radius_mm,
                     contact.neck.map(at),
-                    at(contact.socket),
-                    contact.socket_radius_mm,
+                    at(contact.tip_base),
+                    contact.tip_base_radius_mm,
                 )
             })
         })

@@ -259,7 +259,6 @@ pub struct WorldDrain {
     /// Into the model.
     pub direction: [f32; 3],
     pub radius_mm: f32,
-    pub radius_y_mm: Option<f32>,
     pub depth: bread_hollow_engine::DrainDepth,
     pub outside_mm: f32,
     /// A cone's radius at the drain's end (#317); `None` a cylinder.
@@ -275,7 +274,6 @@ impl WorldDrain {
             center,
             direction,
             radius_mm,
-            radius_y_mm: None,
             depth: hole.depth,
             outside_mm: hole.outside_mm,
             end_radius_mm: hole.end_radius_mm,
@@ -289,7 +287,6 @@ impl WorldDrain {
             center: frame.world_to_frame(self.center),
             direction: frame.world_dir_to_frame(self.direction),
             radius_mm: self.radius_mm,
-            radius_y_mm: self.radius_y_mm,
             depth: self.depth,
             outside_mm: self.outside_mm,
             end_radius_mm: self.end_radius_mm,
@@ -440,7 +437,7 @@ impl Default for HollowRequest {
 
 /// What a finished job hands back.
 #[derive(Debug, Clone)]
-pub struct HollowOutcome {
+pub struct HollowMade {
     /// The session, for the next job on this leaf.
     pub prepared: Arc<PreparedHollow>,
     /// The request's session was reused.
@@ -543,7 +540,7 @@ pub fn start_hollow(
     scene: &Scene,
     leaf: NodeId,
     request: HollowRequest,
-) -> Result<JobHandle<HollowOutcome>, SceneError> {
+) -> Result<JobHandle<HollowMade>, SceneError> {
     scene.mesh_at_leaf(leaf)?;
     let mesh = scene
         .leaf_mesh_arc(leaf)
@@ -560,10 +557,10 @@ pub fn start_hollow_mesh(
     mesh: Arc<IndexedMesh>,
     world: &Transform3D,
     request: HollowRequest,
-) -> Result<JobHandle<HollowOutcome>, SceneError> {
+) -> Result<JobHandle<HollowMade>, SceneError> {
     let frame = LeafFrame::of(world)?;
     Ok(JobHandle::spawn(
-        move |worker: &JobWorker<HollowOutcome>| run_hollow(&mesh, &frame, &request, worker),
+        move |worker: &JobWorker<HollowMade>| run_hollow(&mesh, &frame, &request, worker),
     ))
 }
 
@@ -571,8 +568,8 @@ fn run_hollow(
     mesh: &IndexedMesh,
     frame: &LeafFrame,
     request: &HollowRequest,
-    worker: &JobWorker<HollowOutcome>,
-) -> Result<HollowOutcome, JobError> {
+    worker: &JobWorker<HollowMade>,
+) -> Result<HollowMade, JobError> {
     let key = SessionKey {
         mesh: mesh_hash(mesh),
         triangles: mesh.faces().len(),
@@ -679,7 +676,7 @@ fn run_hollow(
         completed: stages,
         total: stages,
     });
-    Ok(HollowOutcome {
+    Ok(HollowMade {
         prepared,
         reused_session,
         counts,

@@ -120,8 +120,8 @@ it states them: the Wanhao CGR Mono's 1620 x 2560 pixels on a 192 x 120 mm
 plate, and the Longer Orange 4K's 31.5 x 10.5 µm pixel. Neither format is
 written yet.
 
-`generic-machine` names no printer in the library: a resin's
-`generic-machine` block holds the values for any printer without a block of
+`any-printer` names no printer in the library: a resin's
+`any-printer` block holds the values for any printer without a block of
 its own.
 
 ## Resins
@@ -175,7 +175,7 @@ Some exceptions:
 - Rapid Standard (Grey): ELEGOO ships a bottle of it with the Mars 5
   and prints its figures in that machine's manual.
 
-`standard-405` and `abs-like-405` are generic profiles, not associated
+`generic-standard` and `generic-abs-like` are generic profiles, not associated
 to any real resin.
 
 `anycubic-standard-resin-grey-50um` carries the settings its owner prints

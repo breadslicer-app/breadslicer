@@ -104,9 +104,10 @@ impl ModelInput {
 }
 
 /// The trees of the geometries kept by some model, in their own frame:
-/// copies share one (#561).
-static TREES: Mutex<Vec<(std::sync::Weak<Geometry>, std::sync::Weak<Tree>)>> =
-    Mutex::new(Vec::new());
+/// copies share one (#561). A tree lives as long as its geometry, so the
+/// neighbours an edit by hand keeps clear of are not built again for every
+/// support it tries.
+static TREES: Mutex<Vec<(std::sync::Weak<Geometry>, Arc<Tree>)>> = Mutex::new(Vec::new());
 
 /// `model` as an obstacle: its geometry's tree, shared with every copy.
 pub(crate) fn obstacle_of(model: &ModelInput) -> crate::route::Obstacle {
@@ -114,11 +115,11 @@ pub(crate) fn obstacle_of(model: &ModelInput) -> crate::route::Obstacle {
     // another task asking for the same lock on this very thread.
     let found = {
         let mut trees = TREES.lock().expect("not poisoned");
-        trees.retain(|(g, t)| g.strong_count() > 0 && t.strong_count() > 0);
+        trees.retain(|(g, _)| g.strong_count() > 0);
         trees.iter().find_map(|(g, t)| {
             g.upgrade()
                 .filter(|g| Arc::ptr_eq(g, &model.geometry))
-                .and_then(|_| t.upgrade())
+                .map(|_| t.clone())
         })
     };
     let tree = match found {
@@ -131,7 +132,7 @@ pub(crate) fn obstacle_of(model: &ModelInput) -> crate::route::Obstacle {
             TREES
                 .lock()
                 .expect("not poisoned")
-                .push((Arc::downgrade(&model.geometry), Arc::downgrade(&tree)));
+                .push((Arc::downgrade(&model.geometry), tree.clone()));
             tree
         }
     };

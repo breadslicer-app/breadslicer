@@ -544,15 +544,15 @@ impl SupportSession {
     /// A support straight down from `contact` to the plate, drawn: what a
     /// refused click shows.
     fn straight_drop(&self, contact: &Contact, profile: &Profile) -> IndexedMesh {
-        let socket = add(contact.at, [0.0, 0.0, -profile.tip.length_mm]);
+        let tip_base = add(contact.at, [0.0, 0.0, -profile.tip.length_mm]);
         let top = self.set.raft.top_mm();
-        if socket[2] <= top {
+        if tip_base[2] <= top {
             return empty_mesh();
         }
         let support = Support {
             id: 0,
             contact: Some(*contact),
-            path: vec![socket, [socket[0], socket[1], top]],
+            path: vec![tip_base, [tip_base[0], tip_base[1], top]],
             end: End::Plate,
             profile: *profile,
         };

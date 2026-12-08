@@ -101,7 +101,7 @@ impl KeepArea {
         match area {
             KeepSolid::Ball { center, radius_mm } => {
                 let center = v(*center);
-                (center.finite() && radius_mm.is_finite() && *radius_mm > 0.0).then_some(
+                (center.is_finite() && radius_mm.is_finite() && *radius_mm > 0.0).then_some(
                     KeepArea::Ball {
                         center,
                         radius: *radius_mm,
@@ -110,7 +110,11 @@ impl KeepArea {
             }
             KeepSolid::Box { min, max } => {
                 let (min, max) = (v(*min), v(*max));
-                (min.finite() && max.finite() && min.x < max.x && min.y < max.y && min.z < max.z)
+                (min.is_finite()
+                    && max.is_finite()
+                    && min.x < max.x
+                    && min.y < max.y
+                    && min.z < max.z)
                     .then_some(KeepArea::Box { min, max })
             }
             KeepSolid::Drawn(region) => region.prepared().map(|p| KeepArea::Drawn(Box::new(p))),

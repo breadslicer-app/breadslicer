@@ -715,9 +715,10 @@ enum EditOp {
 /// How a weak support is made stronger (#247).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Reinforcement {
-    /// A trunk, a branch or a leaf: these widths for its parts.
+    /// A support that ends on the plate or on another support: these widths
+    /// for its parts.
     Parts(PartSizes),
-    /// A bar between two parts of the model (a twig, a stick): this many
+    /// A support from the model to the model: this many
     /// times as wide, both tips and its shaft.
     Bar(f64),
 }
@@ -950,7 +951,7 @@ const TIP_OF_SHAFT: f64 = 0.9;
 /// falls with its width cubed in bending and squared when pulled, so its
 /// width grows by the cube root, to take [`REINFORCE_TO`], at most
 /// [`REINFORCE_MOST`]. A tip that would reach its shaft widens the shaft
-/// too. `None` for a support with no part to widen (a brace, a twig).
+/// too. `None` for a support with no part to widen (a brace, a support from the model to the model).
 pub(crate) fn reinforced_sizes(
     session: &SupportSession,
     id: &str,
@@ -1040,11 +1041,11 @@ enum PartMove {
     /// This elbow, to this point (world mm).
     Elbow(String, [f64; 3]),
     /// Its shaft by its body, by this much (world mm): a branch's elbows
-    /// all together, the knot it hangs from staying.
+    /// all together, the hang point it hangs from staying.
     Shaft([f64; 3]),
-    /// The knot it hangs from, slid along its host's shaft to this height
+    /// The hang point it hangs from, slid along its host's shaft to this height
     /// (world mm): the way it leans changes, its tip staying.
-    Knot(f64),
+    HangPoint(f64),
 }
 
 impl PartMove {
@@ -1054,7 +1055,7 @@ impl PartMove {
             PartMove::Trunk(delta) => session.move_trunk(id, *delta),
             PartMove::Elbow(elbow, to) => session.move_elbow(id, elbow, *to),
             PartMove::Shaft(delta) => session.move_shaft(id, *delta),
-            PartMove::Knot(z) => session.slide_knot(id, *z),
+            PartMove::HangPoint(z) => session.slide_hang_point(id, *z),
         }
     }
 
@@ -1068,7 +1069,7 @@ impl PartMove {
             PartMove::Trunk(delta) => session.preview_move_trunk(id, *delta),
             PartMove::Elbow(elbow, to) => session.preview_move_elbow(id, elbow, *to),
             PartMove::Shaft(delta) => session.preview_move_shaft(id, *delta),
-            PartMove::Knot(z) => session.preview_slide_knot(id, *z),
+            PartMove::HangPoint(z) => session.preview_slide_hang_point(id, *z),
         }
     }
 }
@@ -3711,8 +3712,8 @@ impl SupportRun {
             return;
         }
         // Where the supports in the scene touch the models, each with the
-        // reach of its set's preset: every piece's contacts, twigs and
-        // sticks too (#542), as the overhang map counts them (#484).
+        // reach of its set's preset: every support's contacts, those from
+        // the model to the model too (#542), as the overhang map counts them (#484).
         let fallback = self.options.borrow().tip_reach_mm();
         let tips: Vec<([f64; 3], f64)> = self
             .document
@@ -4290,7 +4291,6 @@ impl SupportRun {
         ui.set_support_zone_summary(zone_summary(&o));
         ui.set_support_grid_on(o.preset.as_ref().is_some_and(|z| z.grid_mm.is_some()));
         ui.set_support_plate_only(o.preset.as_ref().is_some_and(|z| z.rules.plate_only));
-        ui.set_support_mini_supports(o.preset.as_ref().is_none_or(|z| !z.rules.keep_long_island_branches));
         ui.set_support_adaptive_base(o.preset.as_ref().is_some_and(|z| z.rules.adaptive_base));
         ui.set_support_braces_follow(o.preset.as_ref().is_some_and(|z| z.rules.braces_follow_trunks));
         ui.set_support_grid_spacing(shown_grid_mm(&o) as f32);
@@ -5628,14 +5628,12 @@ impl SupportRun {
                 };
                 zones.rules.plate_only = on;
             }
-            // Mini supports, an adaptive base, braces that follow their
-            // trunks (#471).
-            19..=21 => {
+            // An adaptive base, braces that follow their trunks (#471).
+            20 | 21 => {
                 let Some(zones) = o.preset.as_mut() else {
                     return;
                 };
                 match code {
-                    19 => zones.rules.keep_long_island_branches = !on,
                     20 => zones.rules.adaptive_base = on,
                     _ => zones.rules.braces_follow_trunks = on,
                 }
@@ -6971,7 +6969,7 @@ impl SupportRun {
             let grab = match &elbow {
                 Some(e) => parts.elbows.iter().find(|(x, _)| x == e)?.1,
                 None if parts.trunk_mm.is_some() => at,
-                // A tip on a knot has no shaft to move.
+                // A tip on a hang point has no shaft to move.
                 None => return None,
             };
             let free = elbow.is_some() || parts.foot.is_none();
@@ -9965,8 +9963,8 @@ struct ArrowGrab {
     /// The way the arrow points (world).
     dir: [f64; 3],
     from: f64,
-    /// It slides the knot the support hangs from.
-    knot: bool,
+    /// It slides the hang point the support hangs from.
+    hang_point: bool,
 }
 
 /// The Select tool's move gizmo on the one support picked (#377).
@@ -9984,19 +9982,19 @@ struct PartGizmo {
     arrows: [bool; 3],
     /// The cubes on its other elbows, by id: a press on one takes it.
     cubes: Vec<(String, [f64; 3])>,
-    /// The cubes on the knots supports hang from on its shaft, by the
+    /// The cubes on the hang points supports hang from on its shaft, by the
     /// support: a press on one picks that support.
     hangs: Vec<(String, [f64; 3])>,
     /// It stands on a trunk of its own (its shaft moves across the plate).
     trunk: bool,
-    /// The ways its arrows point (world): the world's axes, or for the knot
+    /// The ways its arrows point (world): the world's axes, or for the hang point
     /// a support hangs from, up its host's shaft last.
     axes: [[f64; 3]; 3],
-    /// It slides the knot the support hangs from along its host's shaft.
-    knot: bool,
+    /// It slides the hang point the support hangs from along its host's shaft.
+    hang_point: bool,
 }
 
-/// How far up a hung support from its knot the cube that picks it stands,
+/// How far up a hung support from its hang point the cube that picks it stands,
 /// mm (at most half way to its first bend).
 const HANG_CUBE_MM: f64 = 1.5;
 
@@ -10022,7 +10020,7 @@ fn arrow_move(grab: [f64; 3], elbow: Option<&str>, free: bool, arrow: ArrowGrab,
     let d: [f64; 3] = std::array::from_fn(|k| arrow.dir[k] * travel);
     match elbow {
         Some(e) => PartMove::Elbow(e.to_owned(), std::array::from_fn(|k| grab[k] + d[k])),
-        None if arrow.knot => PartMove::Knot(grab[2] + d[2]),
+        None if arrow.hang_point => PartMove::HangPoint(grab[2] + d[2]),
         None if free => PartMove::Shaft(d),
         None => PartMove::Trunk([d[0], d[1]]),
     }
@@ -10100,21 +10098,21 @@ impl SupportRun {
             .map(|(_, e)| e.clone())
             .filter(|e| parts.elbows.iter().any(|(x, _)| x == e));
         let trunk = parts.foot.is_some();
-        // A support hung from another: its gizmo slides the knot it hangs
+        // A support hung from another: its gizmo slides the hang point it hangs
         // from, so the way it leans changes.
-        let knot = match (&focus, trunk) {
-            (None, false) => drawn.session.knot_of(&id),
+        let hang_point = match (&focus, trunk) {
+            (None, false) => drawn.session.hang_point_of(&id),
             _ => None,
         };
-        if knot.is_none() && parts.trunk_mm.is_none() {
+        if hang_point.is_none() && parts.trunk_mm.is_none() {
             return None;
         }
-        let (rest, axes) = match (&focus, knot) {
+        let (rest, axes) = match (&focus, hang_point) {
             (Some(e), _) => (parts.elbows.iter().find(|(x, _)| x == e)?.1, WORLD_AXES),
             (None, Some((at, up))) => (at, [WORLD_AXES[0], WORLD_AXES[1], up]),
             (None, None) if trunk => (parts.anchor, WORLD_AXES),
             (None, None) => (
-                std::array::from_fn(|k| (parts.anchor[k] + parts.socket[k]) / 2.0),
+                std::array::from_fn(|k| (parts.anchor[k] + parts.tip_base[k]) / 2.0),
                 WORLD_AXES,
             ),
         };
@@ -10127,11 +10125,11 @@ impl SupportRun {
                 PartMove::Trunk([dx, dy]) => [rest[0] + dx, rest[1] + dy, rest[2]],
                 PartMove::Shaft(d) => std::array::from_fn(|k| rest[k] + d[k]),
                 PartMove::Elbow(_, p) => *p,
-                PartMove::Knot(z) if axes[2][2].abs() > 1e-6 => {
+                PartMove::HangPoint(z) if axes[2][2].abs() > 1e-6 => {
                     let t = (z - rest[2]) / axes[2][2];
                     std::array::from_fn(|k| rest[k] + axes[2][k] * t)
                 }
-                PartMove::Knot(_) => rest,
+                PartMove::HangPoint(_) => rest,
             },
             _ => rest,
         };
@@ -10142,24 +10140,24 @@ impl SupportRun {
             .cloned()
             .collect();
         let room = crate::mesh_render::MAX_TOOL_CORNERS.saturating_sub(cubes.len());
-        // Each a little way up its support from the knot, off the elbow
-        // the knot often sits on.
+        // Each a little way up its support from the hang point, off the elbow
+        // the hang point often sits on.
         let hangs = drawn
             .session
             .hung_from(&id)
             .into_iter()
             .take(room)
-            .map(|(h, knot)| {
-                let up = drawn.session.parts_of(&h).map_or(knot, |p| {
+            .map(|(h, hang_point)| {
+                let up = drawn.session.parts_of(&h).map_or(hang_point, |p| {
                     p.elbows.first().map_or(p.tip, |(_, e)| *e)
                 });
-                let d: [f64; 3] = std::array::from_fn(|k| up[k] - knot[k]);
+                let d: [f64; 3] = std::array::from_fn(|k| up[k] - hang_point[k]);
                 let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                 let t = if len > 1e-9 { (HANG_CUBE_MM / len).min(0.5) } else { 0.0 };
-                (h, std::array::from_fn(|k| knot[k] + d[k] * t))
+                (h, std::array::from_fn(|k| hang_point[k] + d[k] * t))
             })
             .collect();
-        let arrows = match (&focus, knot) {
+        let arrows = match (&focus, hang_point) {
             (Some(_), _) => [true, true, true],
             (None, Some(_)) => [false, false, true],
             (None, None) => [true, true, !trunk],
@@ -10175,7 +10173,7 @@ impl SupportRun {
             hangs,
             trunk,
             axes,
-            knot: knot.is_some(),
+            hang_point: hang_point.is_some(),
         })
     }
 
@@ -10286,15 +10284,15 @@ impl crate::cut_gizmo::CutHandles for PartHandles {
                     axis,
                     dir,
                     from,
-                    knot: g.knot,
+                    hang_point: g.hang_point,
                 }));
                 let (elbow, rest) = (g.elbow.clone(), g.rest);
                 run.start_part_drag(g, elbow, rest);
                 true
             }
             Some(PartHandle::Elbow(k)) if k >= g.cubes.len() => {
-                // A knot a support hangs from: that support is picked, its
-                // gizmo on the knot.
+                // A hang point a support hangs from: that support is picked, its
+                // gizmo on the hang point.
                 let hanger = &g.hangs[k - g.cubes.len()].0;
                 let Some(tip) = g.drawn.session.tip_point(hanger) else {
                     return false;
@@ -13932,7 +13930,7 @@ mod hand_edit_tests {
             let shown = || {
                 run.ctrl
                     .overhang_map_for_test()
-                    .map(|map| map.self_support_angle_deg())
+                    .map(|map| map.overhang_angle_deg())
             };
             run.ctrl.set_section(WorkspaceSection::Transform);
             assert_eq!(shown(), None);
@@ -14049,7 +14047,6 @@ mod hand_edit_tests {
                     matches!(
                         piece.kind,
                         sc_geom::supports::PieceKind::OnModel
-                            | sc_geom::supports::PieceKind::ShortOnModel
                     )
                 })
                 .map(|piece| piece.contacts.len())
@@ -15889,11 +15886,11 @@ mod hand_edit_tests {
         assert!((arrow_travel(2.6, true, false) - 3.0).abs() < 1e-9);
         assert!((arrow_travel(2.6, false, true) - 0.26).abs() < 1e-9);
         assert!((arrow_travel(2.6, true, true) - 0.3).abs() < 1e-9);
-        let arrow = |axis: usize, knot: bool| ArrowGrab {
+        let arrow = |axis: usize, hang_point: bool| ArrowGrab {
             axis,
             dir: WORLD_AXES[axis],
             from: 0.0,
-            knot,
+            hang_point,
         };
         assert_eq!(
             arrow_move([1.0, 2.0, 3.0], None, false, arrow(1, false), 2.0),
@@ -15909,7 +15906,7 @@ mod hand_edit_tests {
         );
         assert_eq!(
             arrow_move([1.0, 2.0, 3.0], None, true, arrow(2, true), -1.5),
-            PartMove::Knot(1.5)
+            PartMove::HangPoint(1.5)
         );
     }
 
@@ -15971,8 +15968,8 @@ mod hand_edit_tests {
         });
     }
 
-    /// #377: a trunk others hang from shows a cube on each knot they hang
-    /// from; a press on one picks that support, its gizmo on the knot.
+    /// #377: a trunk others hang from shows a cube on each hang point they hang
+    /// from; a press on one picks that support, its gizmo on the hang point.
     #[test]
     fn a_knot_cube_picks_the_support_hung_there() {
         on_fresh_slint_thread(|| {
@@ -15995,12 +15992,12 @@ mod hand_edit_tests {
             run.on_tool_changed();
             run.on_tool_click_with(generated.tip_point(&trunk).unwrap().map(|c| c as f32), false);
             let g = run.part_gizmo().expect("its gizmo");
-            assert_eq!(g.hangs.len(), hung.len(), "a cube on each knot");
-            let (hanger, knot) = hung[0].clone();
+            assert_eq!(g.hangs.len(), hung.len(), "a cube on each hang_point");
+            let (hanger, hang_point) = hung[0].clone();
             let cube = g.hangs[0].1;
-            assert!(cube[2] > knot[2] + 0.1, "the cube stands up its support, off the knot");
+            assert!(cube[2] > hang_point[2] + 0.1, "the cube stands up its support, off the hang_point");
             let handles = PartHandles(Rc::downgrade(&run));
-            // From the side: from above the knot stands right over the
+            // From the side: from above the hang point stands right over the
             // trunk's elbow.
             let side = crate::cut_gizmo::ScenePointer {
                 origin: [cube[0], -100.0, cube[2]],
@@ -16015,7 +16012,7 @@ mod hand_edit_tests {
             let now = run.chosen_now();
             assert_eq!(now[0].1, vec![hanger.clone()], "the support hung there");
             let g = run.part_gizmo().expect("its gizmo");
-            assert!(g.knot && (0..3).all(|k| (g.center[k] - knot[k]).abs() < 1e-9));
+            assert!(g.hang_point && (0..3).all(|k| (g.center[k] - hang_point[k]).abs() < 1e-9));
         });
     }
 
@@ -16051,7 +16048,7 @@ mod hand_edit_tests {
     }
 
     /// #377: a support hung from another shows a gizmo with one arrow, up
-    /// its host's shaft, that slides the knot it hangs from.
+    /// its host's shaft, that slides the hang point it hangs from.
     #[test]
     fn a_hung_support_slides_its_knot_by_its_gizmo() {
         on_fresh_slint_thread(|| {
@@ -16081,17 +16078,17 @@ mod hand_edit_tests {
             settle_click(&run);
             let joined = in_force_session(&run).unwrap();
             let branch = joined.tip_near(joiner_tip, 1e-6).unwrap();
-            let (knot, up) = joined.knot_of(&branch).expect("it hangs from a knot");
+            let (hang_point, up) = joined.hang_point_of(&branch).expect("it hangs from a hang_point");
             run.on_tool_click_with(joiner_tip.map(|c| c as f32), false);
             let handles = PartHandles(Rc::downgrade(&run));
             let (center, tool, _) = handles.gizmo().expect("its gizmo");
             assert_eq!(tool.arrows, [false, false, true], "one arrow up the host");
-            assert!((0..3).all(|k| (center[k] - knot[k]).abs() < 1e-9), "at the knot");
+            assert!((0..3).all(|k| (center[k] - hang_point[k]).abs() < 1e-9), "at the hang_point");
             let g = run.part_gizmo().unwrap();
-            assert!(g.knot && (0..3).all(|k| (g.axes[2][k] - up[k]).abs() < 1e-9));
+            assert!(g.hang_point && (0..3).all(|k| (g.axes[2][k] - up[k]).abs() < 1e-9));
             assert!(
                 joined
-                    .preview_slide_knot(&branch, knot[2] - 1.0)
+                    .preview_slide_hang_point(&branch, hang_point[2] - 1.0)
                     .is_ok_and(|(p, done)| p.valid && done.is_some()),
                 "a slide down the host"
             );
@@ -18107,9 +18104,6 @@ mod hand_edit_tests {
 
     // Braces laid by hand (#3), through the viewport.
     mod hand_braces;
-
-    // The support test plate (#464), written on request.
-    mod support_test_plate;
 
     // A new raft redraws the sets already made (#519).
     mod raft_follows;

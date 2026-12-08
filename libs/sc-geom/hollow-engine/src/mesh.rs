@@ -71,7 +71,7 @@ impl Vec3 {
     }
 
     /// Whether every coordinate is a number.
-    pub fn finite(self) -> bool {
+    pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
     }
 
@@ -166,7 +166,7 @@ impl Aabb {
     }
 
     /// The length of the box's diagonal; 0 for an empty box.
-    pub fn diag(&self) -> f32 {
+    pub fn diagonal(&self) -> f32 {
         let d = self.max.sub(self.min);
         if d.x < 0.0 || d.y < 0.0 || d.z < 0.0 {
             0.0
@@ -214,7 +214,7 @@ impl IndexedMesh {
     }
 
     /// The corners of triangle `face`.
-    pub fn tri_positions(&self, face: u32) -> [Vec3; 3] {
+    pub fn corners_of(&self, face: u32) -> [Vec3; 3] {
         self.triangles[face as usize].map(|v| self.positions[v as usize])
     }
 

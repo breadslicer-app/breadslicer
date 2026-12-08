@@ -29,7 +29,7 @@ transition_layers = 6
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "azf"
+format = "anycubic_zip"
 version = "pwsz"
 
 [constraints]

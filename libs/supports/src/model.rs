@@ -92,14 +92,14 @@ pub enum End {
     Hung { from: u32 },
 }
 
-/// One support: a path from its tip's socket down to what holds it.
+/// One support: a path from its tip's base down to what holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Support {
     pub id: u32,
     /// Its tip's contact. A pillar may have none: it carries others.
     pub contact: Option<Contact>,
-    /// From the top down: the tip's socket when there is a contact (the tip
+    /// From the top down: the tip's base when there is a contact (the tip
     /// runs from the contact to it), then each bend, then the lower end.
     pub path: Vec<P3>,
     pub end: End,

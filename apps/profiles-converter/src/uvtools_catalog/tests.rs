@@ -121,10 +121,13 @@ fn cxdlp_takes_uvtools_default_revision() {
 
 #[test]
 fn anycubic_files_are_named_by_their_extension() {
-    assert_eq!(format_of("FILEFORMAT_PWMX\\nFILEVERSION_516"), "aff@pwmx");
-    assert_eq!(format_of("FILEFORMAT_M5SP"), "aff@m5sp");
-    assert_eq!(format_of("FILEFORMAT_PWSZ"), "azf@pwsz");
-    assert_eq!(format_of("FILEFORMAT_PM4U"), "azf@pm4u");
+    assert_eq!(
+        format_of("FILEFORMAT_PWMX\\nFILEVERSION_516"),
+        "anycubic_binary@pwmx"
+    );
+    assert_eq!(format_of("FILEFORMAT_M5SP"), "anycubic_binary@m5sp");
+    assert_eq!(format_of("FILEFORMAT_PWSZ"), "anycubic_zip@pwsz");
+    assert_eq!(format_of("FILEFORMAT_PM4U"), "anycubic_zip@pm4u");
 }
 
 #[test]

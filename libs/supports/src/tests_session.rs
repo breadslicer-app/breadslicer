@@ -63,8 +63,10 @@ fn a_click_on_an_underside_adds_a_support_that_holds_it() {
 #[test]
 fn a_click_among_supports_of_a_run_adds_one() {
     let model = slab([10.0, 20.0, 9.0], [30.0, 30.0, 11.0]);
-    let mut options = SupportSettings::default();
-    options.raft = crate::settings::RaftMode::Solid;
+    let mut options = SupportSettings {
+        raft: crate::settings::RaftMode::Solid,
+        ..SupportSettings::default()
+    };
     if let Some(z) = options.preset.as_mut() {
         z.grid_mm = None;
     }
@@ -165,8 +167,10 @@ fn the_frame_finds_every_tip_by_where_the_review_names_it() {
 #[ignore = "prints what a slab gets"]
 fn slab_trunks() {
     let model = slab([10.0, 20.0, 9.0], [30.0, 30.0, 11.0]);
-    let mut options = SupportSettings::default();
-    options.raft = crate::settings::RaftMode::Solid;
+    let mut options = SupportSettings {
+        raft: crate::settings::RaftMode::Solid,
+        ..SupportSettings::default()
+    };
     if let Some(z) = options.preset.as_mut() {
         z.grid_mm = None;
     }
@@ -207,8 +211,10 @@ fn slab_trunks() {
 #[ignore = "prints why braces between a slab's trunks go or not"]
 fn slab_braces() {
     let model = slab([10.0, 20.0, 25.0], [30.0, 30.0, 27.0]);
-    let mut options = SupportSettings::default();
-    options.raft = crate::settings::RaftMode::Solid;
+    let mut options = SupportSettings {
+        raft: crate::settings::RaftMode::Solid,
+        ..SupportSettings::default()
+    };
     if let Some(z) = options.preset.as_mut() {
         z.grid_mm = None;
         z.bracing = crate::preset_data::bracing_presets()

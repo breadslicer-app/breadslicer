@@ -286,11 +286,14 @@ pub struct SupportOutcome {
     pub timings: Timings,
 }
 
+/// A model generated on its own: its geometry, turn, offset and world tree.
+type PosedTree = (Arc<Geometry>, f64, [f64; 3], Arc<Tree>);
+
 /// What a warm-up built: kept alive for the run that follows.
 #[derive(Debug, Default)]
 pub struct WarmCache {
     /// Per model generated on its own: its geometry, pose and world tree.
-    trees: Vec<(Arc<Geometry>, f64, [f64; 3], Arc<Tree>)>,
+    trees: Vec<PosedTree>,
     /// The geometries' own trees, which neighbours are kept clear of.
     obstacles: Vec<Arc<Tree>>,
 }
@@ -1026,7 +1029,7 @@ pub fn start_warm_up(scene: &Scene, request: SupportRequest) -> JobHandle<WarmUp
         let models = prepare(&scene, &mut request).map_err(|e| JobError::Failed(e.to_string()))?;
         let planned = plan(models, &request);
         let count = planned.len();
-        let built: Vec<(Option<(Arc<Geometry>, f64, [f64; 3], Arc<Tree>)>, Arc<Tree>)> = planned
+        let built: Vec<(Option<PosedTree>, Arc<Tree>)> = planned
             .par_iter()
             .filter(|_| !token.is_cancelled())
             .map(|p| {

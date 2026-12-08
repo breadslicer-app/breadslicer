@@ -28,7 +28,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "azf"
+format = "anycubic_zip"
 version = "pm4u"
 
 [constraints]

@@ -168,7 +168,7 @@ A **resin profile** describes a material, also in four sections:
 | `identity`    | Who the resin is. |
 | `intent`      | What it aims for, independent of any printer: a target layer height and a target energy density. |
 | `defaults`    | Values that apply on any printer. |
-| `per_printer` | Values calibrated for one printer, keyed by its id; the key `generic-machine` holds values that apply to any printer without its own block. |
+| `per_printer` | Values calibrated for one printer, keyed by its id; the key `any-printer` holds values that apply to any printer without its own block. |
 
 A resin profile marked `extension = true` adds `per_printer` blocks to the
 base profile of the same id instead of replacing it. That is how calibration
@@ -194,7 +194,7 @@ Each value is taken from the first source that has it:
 
 1. The effective material's `per_printer` block matching the printer's id
    (the base profile's own pairs plus those its extension adds).
-2. Failing that, the effective material's `generic-machine` block, recorded
+2. Failing that, the effective material's `any-printer` block, recorded
    as a warning. The printer's own block, when present, is used alone: its
    unset values do not fall through to the generic block.
 3. The resin's `defaults`.

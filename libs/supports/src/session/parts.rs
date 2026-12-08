@@ -4,7 +4,7 @@
  */
 
 //! Editing a support by its parts (#377): its trunk across the plate, its
-//! elbows, the knot it hangs from, the support it hangs from, the widths of
+//! elbows, the hang point it hangs from, the support it hangs from, the widths of
 //! its parts. A support is a path, so each of these is a change to the
 //! path, the end or the profile; the path is then checked as a run checks
 //! one.
@@ -23,12 +23,12 @@ pub struct SupportParts {
     /// Where its tip touches the model.
     pub tip: [f64; 3],
     /// Where its shaft meets the tip's cone.
-    pub socket: [f64; 3],
+    pub tip_base: [f64; 3],
     /// Its elbows, from the bottom up, by id.
     pub elbows: Vec<(String, [f64; 3])>,
     /// Where it stands on the plate, for one that does.
     pub foot: Option<[f64; 3]>,
-    /// The bottom of its shaft: its foot, or the knot it hangs from.
+    /// The bottom of its shaft: its foot, or the hang point it hangs from.
     pub anchor: [f64; 3],
     pub tip_mm: f64,
     pub trunk_mm: Option<f64>,
@@ -82,7 +82,7 @@ impl SupportSession {
         let plate = s.end == End::Plate;
         Some(SupportParts {
             tip,
-            socket: s.path[0],
+            tip_base: s.path[0],
             elbows,
             foot: plate.then(|| *s.path.last().expect("a path")),
             anchor: *s.path.last().expect("a path"),
@@ -97,7 +97,7 @@ impl SupportSession {
         self.by_id(id).is_ok_and(|(_, s)| s.end == End::Plate)
     }
 
-    /// The supports hung from support `id`, each with the knot it hangs
+    /// The supports hung from support `id`, each with the hang point it hangs
     /// from, from the bottom up.
     pub fn hung_from(&self, id: &str) -> Vec<(String, [f64; 3])> {
         let Some(n) = parse(id) else {
@@ -114,19 +114,22 @@ impl SupportSession {
         out
     }
 
-    /// The knot support `id` hangs from, and the way its host runs there,
+    /// The hang point support `id` hangs from, and the way its host runs there,
     /// up; `None` for one on a way of its own.
-    pub fn knot_of(&self, id: &str) -> Option<([f64; 3], [f64; 3])> {
+    pub fn hang_point_of(&self, id: &str) -> Option<([f64; 3], [f64; 3])> {
         let (_, s) = self.by_id(id).ok()?;
         let End::Hung { from } = s.end else {
             return None;
         };
         let host = self.set.get(from)?;
-        let knot = *s.path.last()?;
-        let (along, _) = host.nearest_along(knot);
+        let hang_point = *s.path.last()?;
+        let (along, _) = host.nearest_along(hang_point);
         let above = host.point_at((along - 0.5).max(0.0));
         let below = host.point_at(along + 0.5);
-        Some((knot, unit(sub(above, below)).unwrap_or([0.0, 0.0, 1.0])))
+        Some((
+            hang_point,
+            unit(sub(above, below)).unwrap_or([0.0, 0.0, 1.0]),
+        ))
     }
 
     /// The elbow of support `id` nearest `point`, within `reach_mm`.
@@ -195,7 +198,7 @@ impl SupportSession {
             self.hand
                 .push(crate::session::hand::HandEdit::Reshaped { at: c.at, profile });
         }
-        // What hung from it hangs on the new path: its knots follow.
+        // What hung from it hangs on the new path: its hang points follow.
         let hangers = self.set.carried_by(id);
         for h in hangers {
             let host = self.set.get(id).expect("kept").clone();
@@ -223,15 +226,15 @@ impl SupportSession {
             p[1] += delta[1];
         }
         if path.len() == 2 {
-            // A straight trunk takes a bend: 45° from its socket over to
+            // A straight trunk takes a bend: 45° from its tip's base over to
             // where it now stands, then straight down.
-            let socket = path[0];
+            let tip_base = path[0];
             let flat = delta[0].hypot(delta[1]);
             if flat > 1e-9 {
                 let bend = [
-                    socket[0] + delta[0],
-                    socket[1] + delta[1],
-                    socket[2] - flat - 1e-3,
+                    tip_base[0] + delta[0],
+                    tip_base[1] + delta[1],
+                    tip_base[2] - flat - 1e-3,
                 ];
                 path.insert(1, bend);
             }
@@ -249,7 +252,7 @@ impl SupportSession {
     }
 
     /// Moves the shaft of support `id` by `delta`, its tip where it is: a
-    /// trunk across the plate; a branch by its body, the knot it hangs from
+    /// trunk across the plate; a branch by its body, the hang point it hangs from
     /// staying.
     pub fn move_shaft(&mut self, id: &str, delta: [f64; 3]) -> Result<(), EditError> {
         let (n, s) = self.by_id(id)?;
@@ -289,9 +292,9 @@ impl SupportSession {
         self.preview_of(id, |s| s.move_shaft(id, delta))
     }
 
-    /// Slides the knot support `id` hangs from along its host to height
+    /// Slides the hang point support `id` hangs from along its host to height
     /// `z`, its tip where it is.
-    pub fn slide_knot(&mut self, id: &str, z: f64) -> Result<(), EditError> {
+    pub fn slide_hang_point(&mut self, id: &str, z: f64) -> Result<(), EditError> {
         let (n, s) = self.by_id(id)?;
         let End::Hung { from } = s.end else {
             return Err(EditError::NothingThere);
@@ -309,20 +312,20 @@ impl SupportSession {
             }
             t += 0.05;
         }
-        let (_, knot) = best.ok_or(EditError::NothingThere)?;
+        let (_, hang_point) = best.ok_or(EditError::NothingThere)?;
         let mut path = s.path.clone();
         let last = path.len() - 1;
-        path[last] = knot;
+        path[last] = hang_point;
         self.set_path(n, path, End::Hung { from })
     }
 
-    /// What [`Self::slide_knot`] would do.
-    pub fn preview_slide_knot(
+    /// What [`Self::slide_hang_point`] would do.
+    pub fn preview_slide_hang_point(
         &self,
         id: &str,
         z: f64,
     ) -> Result<(EditPreview, Option<Self>), EditError> {
-        self.preview_of(id, |s| s.slide_knot(id, z))
+        self.preview_of(id, |s| s.slide_hang_point(id, z))
     }
 
     /// Moves elbow `elbow` of support `id` to `to`.
@@ -359,27 +362,27 @@ impl SupportSession {
         if n == h {
             return Err(EditError::NothingThere);
         }
-        let socket = s.path[0];
-        // The point of the host a 45° span from the socket reaches nearest.
+        let tip_base = s.path[0];
+        // The point of the host a 45° span from the tip's base reaches nearest.
         let total = host_s.path_length();
         let mut best: Option<(f64, P3)> = None;
         let mut t = 0.0;
         while t <= total {
             let q = host_s.point_at(t);
-            let flat = ((q[0] - socket[0]).powi(2) + (q[1] - socket[1]).powi(2)).sqrt();
-            let drop = socket[2] - q[2];
+            let flat = ((q[0] - tip_base[0]).powi(2) + (q[1] - tip_base[1]).powi(2)).sqrt();
+            let drop = tip_base[2] - q[2];
             if drop >= flat {
-                let span = distance(socket, q);
+                let span = distance(tip_base, q);
                 if best.is_none_or(|(d, _)| span < d) {
                     best = Some((span, q));
                 }
             }
             t += 0.25;
         }
-        let (_, knot) = best.ok_or(EditError::CannotAttach(AddNote::TooSteep))?;
+        let (_, hang_point) = best.ok_or(EditError::CannotAttach(AddNote::TooSteep))?;
         let hangers = self.set.carried_by(n);
         let before = self.clone();
-        let result = self.set_path(n, vec![socket, knot], End::Hung { from: h });
+        let result = self.set_path(n, vec![tip_base, hang_point], End::Hung { from: h });
         if let Err(e) = result {
             *self = before;
             return Err(e);

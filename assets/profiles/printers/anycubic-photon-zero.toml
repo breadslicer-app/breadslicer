@@ -29,7 +29,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "aff"
+format = "anycubic_binary"
 version = "pw0"
 
 [constraints]

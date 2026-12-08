@@ -86,8 +86,6 @@ pub struct DrainSpec {
     pub direction: [f32; 3],
     /// Its radius at the surface, in mm.
     pub radius_mm: f32,
-    /// An elliptic hole's second radius; `None` round.
-    pub radius_y_mm: Option<f32>,
     pub depth: DrainDepth,
     /// How far outward from `center` the cut starts, in mm.
     pub outside_mm: f32,
@@ -104,7 +102,6 @@ impl DrainSpec {
             center,
             direction,
             radius_mm,
-            radius_y_mm: None,
             depth: DrainDepth::Auto,
             outside_mm: DEFAULT_OUTSIDE_MM,
             end_radius_mm: None,
@@ -144,14 +141,13 @@ pub(crate) fn drain_line(spec: &DrainSpec) -> Option<(Vec3, Vec3)> {
     let center = Vec3::new(c[0], c[1], c[2]);
     let d = spec.direction;
     let axis = Vec3::new(d[0], d[1], d[2]).normalized()?;
-    center.finite().then_some((center, axis))
+    center.is_finite().then_some((center, axis))
 }
 
 /// Whether a drain's sizes make a hole at all.
 fn sizes_hold(spec: &DrainSpec) -> bool {
     let positive = |v: f32| v.is_finite() && v > 0.0;
     positive(spec.radius_mm)
-        && spec.radius_y_mm.is_none_or(positive)
         && spec.end_radius_mm.is_none_or(positive)
         && spec.outside_mm.is_finite()
         && spec.outside_mm >= 0.0
@@ -165,7 +161,7 @@ fn sizes_hold(spec: &DrainSpec) -> bool {
 /// within [`HOLE_SAGITTA_MM`] of its widest circle, from
 /// [`LEAST_HOLE_SIDES`] to [`MOST_HOLE_SIDES`].
 pub fn drain_sides(spec: &DrainSpec) -> usize {
-    let widest = [Some(spec.radius_mm), spec.radius_y_mm, spec.end_radius_mm]
+    let widest = [Some(spec.radius_mm), spec.end_radius_mm]
         .into_iter()
         .flatten()
         .filter(|r| r.is_finite() && *r > 0.0)
@@ -248,7 +244,7 @@ pub(crate) fn opening_across(
     } else {
         0.0
     };
-    let ry = spec.radius_y_mm.unwrap_or(rx);
+    let ry = rx;
     let measure = |scale: f32| -> (f32, f32) {
         let (mut whole, mut far) = (wall_in, cavity_out);
         for k in 0..sides.max(3) {
@@ -324,7 +320,7 @@ pub(crate) fn check_of(spec: &DrainSpec, opening: Option<Opening>, sides: usize)
 fn frustum(spec: &DrainSpec, check: &DrainCheck, from: f32, to: f32, grow: f32) -> Cutter {
     let (center, axis) = drain_line(spec).unwrap_or((Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0)));
     let depth = check.depth_mm;
-    let ry = spec.radius_y_mm.unwrap_or(spec.radius_mm);
+    let ry = spec.radius_mm;
     let near = scale_at(spec, depth, from).max(LEAST_OUTER_SCALE);
     let far = scale_at(spec, depth, to).max(LEAST_OUTER_SCALE);
     let start = [spec.radius_mm * near + grow, ry * near + grow].map(|r| r.max(1e-3));

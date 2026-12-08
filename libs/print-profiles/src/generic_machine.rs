@@ -14,6 +14,6 @@ use sc_print_primitives::PrinterId;
 /// under this id applies to any printer that has no block of its own.
 pub fn generic_printer_id() -> &'static PrinterId {
     static ID: LazyLock<PrinterId> =
-        LazyLock::new(|| PrinterId::new("generic-machine").expect("valid slug"));
+        LazyLock::new(|| PrinterId::new("any-printer").expect("valid slug"));
     &ID
 }

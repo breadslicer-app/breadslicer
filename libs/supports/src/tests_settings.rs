@@ -80,7 +80,6 @@ fn keys_no_field_reads_are_passed_over() {
     assert!(!written.contains("smoothShafts"));
     let p = s.preset.unwrap();
     assert_eq!(p.bracing.chain, StackedBracing::default());
-    assert!(p.rules.keep_long_island_branches);
     assert_eq!(p.rules.overhang.angle_deg, 40.0);
     // What a key leaves out of a rule takes the rule's own default.
     assert_eq!(
@@ -569,9 +568,9 @@ fn the_readout_names_each_support_by_what_holds_it() {
         kinds,
         [
             PieceKind::OnPlate,
-            PieceKind::TipOnHost,
-            PieceKind::Hanging,
-            PieceKind::ShortOnModel,
+            PieceKind::OnSupport,
+            PieceKind::OnSupport,
+            PieceKind::OnModel,
             PieceKind::OnModel
         ]
     );

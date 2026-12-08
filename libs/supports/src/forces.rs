@@ -577,7 +577,7 @@ enum Owner {
 /// The frame of `set`: every support's path with a node wherever something
 /// joins it, its tip from the contact (held by the model, a rigid body, once
 /// printed at `layer`), and the braces. Without `tips`, the same frame
-/// without the tips' beams: a column's runs, which end at the socket (a
+/// without the tips' beams: a column's runs, which end at the tip's base (a
 /// tip is a short cone, held by the model, not part of the shaft's column).
 fn frame_of(set: &SupportSet, layer: f64, tips: bool) -> (Frame, Vec<Owner>, usize) {
     let mut frame = Frame::new();

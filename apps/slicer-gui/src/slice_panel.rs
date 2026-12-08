@@ -741,16 +741,16 @@ mod layer_values_cache_tests {
         };
         let mut cache = LayerValuesCache::default();
 
-        assert_eq!(cache.get(&params("standard-405"), resolve), Some(values()));
-        assert_eq!(cache.get(&params("standard-405"), resolve), Some(values()));
+        assert_eq!(cache.get(&params("generic-standard"), resolve), Some(values()));
+        assert_eq!(cache.get(&params("generic-standard"), resolve), Some(values()));
         assert_eq!(reads.get(), 1, "a scene edit must not read the disk");
 
-        cache.get(&params("abs-like-405"), resolve);
+        cache.get(&params("generic-abs-like"), resolve);
         assert_eq!(reads.get(), 2, "another resin reads its profile");
 
         // A profile saved in Preferences (#296).
         cache.forget();
-        cache.get(&params("abs-like-405"), resolve);
+        cache.get(&params("generic-abs-like"), resolve);
         assert_eq!(reads.get(), 3, "a saved profile is read again");
     }
 }

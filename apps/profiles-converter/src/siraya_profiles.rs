@@ -180,25 +180,30 @@ pub(crate) fn profile_name(profile: &str) -> Option<ProfileName> {
     (!resin.is_empty()).then_some(ProfileName { resin, advice })
 }
 
-/// The family of a resin, by the product line its name opens with.
+/// Siraya's product lines, by the word a resin's name opens with, and the
+/// family each is sold as on Siraya's own pages. A longer opening wins over
+/// a shorter one ("Fast Tough" over "Fast").
+const LINES: [(&str, &str); 9] = [
+    ("fast tough", "tough"),
+    ("blu", "tough"),
+    ("magna", "tough"),
+    ("tenacious", "flexible"),
+    ("rebound", "flexible"),
+    ("sculpt", "engineering"),
+    ("build", "engineering"),
+    ("cast", "castable"),
+    ("fast", "abs-like"),
+];
+
+/// The family of a resin, by the product line its name opens with; a line
+/// not listed is a standard resin.
 pub(crate) fn family_of(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
-    let starts = |line: &str| lower.starts_with(line);
-    if starts("fast tough") || starts("magna") {
-        "tough"
-    } else if starts("fast") {
-        "abs-like"
-    } else if starts("tenacious") || starts("rebound") {
-        "flexible"
-    } else if starts("blu nylon") || starts("build") || starts("sculpt") {
-        "engineering"
-    } else if starts("blu") {
-        "tough"
-    } else if starts("cast") || starts("craft") {
-        "other"
-    } else {
-        "standard"
-    }
+    LINES
+        .iter()
+        .filter(|(line, _)| lower.starts_with(line))
+        .max_by_key(|(line, _)| line.len())
+        .map_or("standard", |(_, family)| family)
 }
 
 impl ProfileReader for SirayaProfilesReader {
@@ -428,7 +433,8 @@ mod tests {
     fn a_resin_s_line_gives_its_family() {
         assert_eq!(family_of("Fast Tough (Grey)"), "tough");
         assert_eq!(family_of("Fast (Navy Grey)"), "abs-like");
-        assert_eq!(family_of("Blu Nylon Black"), "engineering");
+        assert_eq!(family_of("Blu Nylon Black"), "tough");
+        assert_eq!(family_of("Cast (Purple)"), "castable");
         assert_eq!(family_of("Blu (Lava Black)"), "tough");
         assert_eq!(family_of("Rebound 55A Black"), "flexible");
         assert_eq!(family_of("Simple V2 (Grey)"), "standard");

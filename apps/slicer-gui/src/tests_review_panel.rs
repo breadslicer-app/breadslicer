@@ -991,7 +991,7 @@ mod fix_all {
             token: "fix-all".to_owned(),
             params: SliceParams {
                 printer: PrinterId::new("elegoo-saturn-4-ultra").expect("valid id"),
-                resin: MaterialId::new("standard-405").expect("valid id"),
+                resin: MaterialId::new("generic-standard").expect("valid id"),
                 first_layer_height: None,
                 adaptive_layers: None,
                 aa_level: AaLevel::Off,
@@ -2644,7 +2644,7 @@ mod fix_all {
                     supports.generate_now(Default::default());
                     (
                         PrinterId::new("elegoo-saturn-4-ultra").expect("valid id"),
-                        MaterialId::new("standard-405").expect("valid id"),
+                        MaterialId::new("generic-standard").expect("valid id"),
                         supports,
                     )
                 }

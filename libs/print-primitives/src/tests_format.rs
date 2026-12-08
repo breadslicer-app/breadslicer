@@ -14,8 +14,8 @@ fn format_kind_canonical_roundtrips_for_known_variants() {
         ("goo", FormatKind::Goo),
         ("pwmx", FormatKind::Pwmx),
         ("cxdlp", FormatKind::Cxdlp),
-        ("azf", FormatKind::Azf),
-        ("aff", FormatKind::Aff),
+        ("anycubic_zip", FormatKind::AnycubicZip),
+        ("anycubic_binary", FormatKind::AnycubicBinary),
         ("png_per_layer", FormatKind::PngPerLayer),
         ("svg_per_layer", FormatKind::SvgPerLayer),
         ("svg_combined", FormatKind::SvgCombined),
@@ -79,10 +79,10 @@ fn output_format_binding_display_keeps_the_version_case() {
 #[test]
 fn output_format_binding_display_passes_an_unknown_family_through() {
     let binding = OutputFormatBinding {
-        format: FormatKind::Unknown("aff".to_owned()),
+        format: FormatKind::Unknown("anycubic_binary".to_owned()),
         version: Some(NonEmptyString::new("dl2p").unwrap()),
     };
-    assert_eq!(binding.to_string(), "aff@dl2p");
+    assert_eq!(binding.to_string(), "anycubic_binary@dl2p");
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn output_format_binding_parses_back_what_it_displays() {
             version: None,
         },
         OutputFormatBinding {
-            format: FormatKind::Aff,
+            format: FormatKind::AnycubicBinary,
             version: Some(NonEmptyString::new("dl2p").unwrap()),
         },
         OutputFormatBinding {

@@ -1,8 +1,8 @@
 [identity]
-id = "abs-like-405"
-brand = "Default"
+id = "generic-abs-like"
+brand = "Generic"
 family = "abs-like"
-name = "ABS-like 405nm"
+name = "Generic ABS-like"
 profile_version = "1.0.0"
 
 [intent]

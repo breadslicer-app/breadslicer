@@ -267,10 +267,6 @@ fn the_review_of_the_heavy_scene_matches_its_printer_file() {
     }
 }
 
-/// The first pixels of the part that starts on layer 942, in plate
-/// millimetres: inside the hollow, where no trunk reaches.
-const ISLAND_942_MM: [f64; 3] = [11.886, -12.586, 47.1];
-
 /// An island too small for any tip is a note in the CLI too (#433), as it is
 /// in the app: the 14 pixels of layer 2343 of the project in
 /// `BREADSLICER_BALLENA`.

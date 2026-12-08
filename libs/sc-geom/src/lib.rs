@@ -11,7 +11,7 @@
 //! - `sc-geom-transport-inprocess`: the in-process job/progress/
 //!   diagnostics/recipe machinery every handler builds on. Domain-
 //!   agnostic; a future `sc-geom-flow-outofprocess` sibling is meant
-//!   to implement the same shape over a subprocess/socket boundary.
+//!   to implement the same shape over a subprocess/tip's base boundary.
 
 /// Breadslicer's support engine, run on a scene (`bread-supports`).
 pub use bread_supports as supports;

@@ -17,7 +17,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bread_hollow_engine::mesh::{IndexedMesh, Vec3};
-use bread_hollow_engine::shapes::{icosphere, read_binary_stl};
+use bread_hollow_engine::shapes::{read_binary_stl, sphere};
 use bread_hollow_engine::{CELL_COST_BYTES, CavityPlan, Control, GridAsk, HollowModel};
 
 /// Bytes held now, and the most held since the last reset.
@@ -114,8 +114,8 @@ fn peak(mesh: IndexedMesh, cell: f32) -> (usize, usize, usize) {
 #[ignore = "a report, run alone: every allocation of the binary is counted"]
 fn peak_bytes_per_cell() {
     let mut cases: Vec<(String, IndexedMesh, f32)> = vec![
-        ("sphere 40 mm".into(), icosphere(20.0, 3), 0.3),
-        ("sphere 40 mm".into(), icosphere(20.0, 3), 0.2),
+        ("sphere 40 mm".into(), sphere(20.0, 3), 0.3),
+        ("sphere 40 mm".into(), sphere(20.0, 3), 0.2),
     ];
     if let Ok(path) = std::env::var("SC_MEMORY_STL") {
         let height = std::env::var("SC_MEMORY_HEIGHT")

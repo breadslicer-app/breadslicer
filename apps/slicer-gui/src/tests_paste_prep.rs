@@ -194,7 +194,7 @@ fn slices(document: &SceneDocument) -> Vec<(NodeId, ContourStack)> {
         .expect("a scene");
     let (printer, resin) = crate::slice_projection::load_selected_profiles(
         &PrinterId::new("elegoo-saturn-4-ultra").unwrap(),
-        &MaterialId::new("standard-405").unwrap(),
+        &MaterialId::new("generic-standard").unwrap(),
     )
     .expect("profiles");
     let params = sc_print_glue::SlicingParams {

@@ -2403,7 +2403,7 @@ mod settings_saver_tests {
     fn apply_snapshot_copies_favourites_into_settings() {
         let mut snap = snapshot_with(ThemePreference::System);
         let printer = PrinterId::new("anycubic-photon-m3").unwrap();
-        let resin = MaterialId::new("abs-like-405").unwrap();
+        let resin = MaterialId::new("generic-abs-like").unwrap();
         snap.favourite_printers.insert(printer.clone());
         snap.favourite_resins.insert(resin.clone());
 
@@ -3350,36 +3350,30 @@ mod window_wiring_tests {
             (0, false, 7.0, hint(7)),
             (0, true, 7.0, hint(7)),
             (0, true, 5.0, hint(7)),
-            (0, true, 1.0, hint(7)),
+            (0, true, 2.0, hint(7)),
             (2, true, 4.0, hint(4)),
-            (0, true, 1.0, hint(7)),
+            (0, true, 2.0, hint(7)),
             (0, true, 7.0, hint(7)),
         ];
         assert_eq!(steps, expected);
     }
 
-    /// A zone preset's mini supports, adaptive base and braces that follow
-    /// their trunks (#471): on from the box, off again, kept by the preset.
+    /// A zone preset's adaptive base and braces that follow their trunks
+    /// (#471): off from the box, on, off again, kept by the preset.
     #[test]
-    fn a_zone_presets_mini_supports_base_and_braces_turn_on_and_off_in_the_tab() {
+    fn a_zone_presets_base_and_braces_turn_on_and_off_in_the_tab() {
         let steps = on_fresh_slint_thread(|| {
             let app = test_app(PreferencesSnapshot::for_tests());
             let (window, _pending_load, controller) = new_window(&app);
             let _drivers = app.install_window_drivers(&window, &controller);
             let read = |w: &MainWindow| {
-                (
-                    w.get_support_mini_supports(),
-                    w.get_support_adaptive_base(),
-                    w.get_support_braces_follow(),
-                )
+                (w.get_support_adaptive_base(), w.get_support_braces_follow())
             };
             window.invoke_support_preset_picked(0);
             let mut steps = vec![read(&window)];
-            window.invoke_support_option_changed(19, 0.0);
             window.invoke_support_option_changed(20, 1.0);
             window.invoke_support_option_changed(21, 1.0);
             steps.push(read(&window));
-            window.invoke_support_option_changed(19, 1.0);
             window.invoke_support_option_changed(20, 0.0);
             window.invoke_support_option_changed(21, 0.0);
             steps.push(read(&window));
@@ -3388,9 +3382,9 @@ mod window_wiring_tests {
         assert_eq!(
             steps,
             [
-                (true, false, false),
-                (false, true, true),
-                (true, false, false)
+                (false, false),
+                (true, true),
+                (false, false)
             ]
         );
     }

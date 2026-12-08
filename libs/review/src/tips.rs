@@ -51,7 +51,7 @@ impl TipCone {
         tip_radius_mm: f64,
         neck_mm: Option<[f64; 3]>,
         socket_mm: [f64; 3],
-        socket_radius_mm: f64,
+        tip_base_radius_mm: f64,
     ) -> impl Iterator<Item = Self> {
         let start = ball_mm.unwrap_or(tip_mm);
         let cone = |from: [f64; 3], base_mm: [f64; 3], base_radius_mm: f64, round: bool| Self {
@@ -66,7 +66,7 @@ impl TipCone {
         let body = cone(
             neck_mm.unwrap_or(start),
             socket_mm,
-            socket_radius_mm,
+            tip_base_radius_mm,
             round && neck_mm.is_none(),
         );
         neck.into_iter().chain(std::iter::once(body))

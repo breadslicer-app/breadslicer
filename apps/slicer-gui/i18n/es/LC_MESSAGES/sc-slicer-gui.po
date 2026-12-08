@@ -5307,21 +5307,6 @@ msgstr "Tamaño"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Detail"
-msgstr "Detalle"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Structure"
-msgstr "Estructura"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Anchor"
-msgstr "Anclaje"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
 msgid "Area per support"
 msgstr "Área por soporte"
 
@@ -9495,16 +9480,6 @@ msgstr "Desagrupados: cada modelo vuelve a estar solo."
 msgctxt "Workspace"
 msgid "No group is picked."
 msgstr "No hay ningún grupo elegido."
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Mini supports"
-msgstr "Minisoportes"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A long branch out to an island hangs from the nearest support instead, shorter."
-msgstr "Una rama larga hacia una isla cuelga del soporte más cercano, más corta."
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"

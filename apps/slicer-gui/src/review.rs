@@ -131,8 +131,8 @@ pub(crate) fn contact_cones(
         contact.ball.map(at),
         contact.tip_radius_mm,
         contact.neck.map(at),
-        at(contact.socket),
-        contact.socket_radius_mm,
+        at(contact.tip_base),
+        contact.tip_base_radius_mm,
     )
 }
 

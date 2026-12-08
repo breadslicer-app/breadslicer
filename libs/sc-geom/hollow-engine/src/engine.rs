@@ -56,9 +56,9 @@ const BAND_SLACK_CELLS: f32 = 3.0;
 pub struct HollowCounts {
     pub grid: GridReport,
     pub wall_mm: f32,
-    pub source_triangles: usize,
+    pub model_triangles: usize,
     /// The shown wall and struts for a show; the whole result for a carve.
-    pub output_triangles: usize,
+    pub hollow_triangles: usize,
     /// Cells whose centre is inside the model.
     pub inside_cells: usize,
     /// Cells whose centre is inside the cavity; 0: no room to hollow (#448).
@@ -273,7 +273,7 @@ impl HollowModel {
     /// The mesh hollowed: the union of the model's parts when they overlapped
     /// (#453), the model as given otherwise.
     pub fn source(&self) -> &IndexedMesh {
-        self.volume.source_mesh()
+        self.volume.model_mesh()
     }
 
     /// Whether overlapping parts were joined before hollowing (#453).
@@ -577,16 +577,16 @@ impl HollowModel {
         &self,
         plan: &CavityPlan,
         cavity: &ShapedCavity,
-        output_triangles: usize,
+        hollow_triangles: usize,
         result: Option<f64>,
     ) -> HollowCounts {
         let cell = f64::from(self.grid.cell_mm);
         HollowCounts {
             grid: self.grid,
             wall_mm: plan.wall_mm,
-            source_triangles: self.source().triangle_count(),
-            output_triangles,
-            inside_cells: self.volume.occupied_voxels(),
+            model_triangles: self.source().triangle_count(),
+            hollow_triangles,
+            inside_cells: self.volume.solid_cells(),
             cavity_cells: cavity.cells,
             cavity_cells_volume_mm3: cavity.cells as f64 * cell * cell * cell,
             source_volume_mm3: self.source_volume_mm3,

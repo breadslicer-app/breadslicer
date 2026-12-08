@@ -1,5 +1,5 @@
 use super::*;
-use crate::shapes::{icosphere, merged, tessellated_box};
+use crate::shapes::{merged, sphere, tessellated_box};
 use crate::topology::{corner_pieces, is_edge_manifold};
 
 /// The area of a regular polygon of `sides` round a circle of `radius`.
@@ -58,7 +58,7 @@ fn what_the_hole_takes_and_what_is_left_make_the_whole() {
         (slab(), down([0.3, -0.2], 8.0, 12.0, 2.0, 16)),
         (slab(), down([-4.0, 3.0], 8.0, 4.0, 3.0, 20)),
         (
-            icosphere(8.0, 4),
+            sphere(8.0, 4),
             Cutter::frustum(
                 Vec3::new(-12.0, 1.0, 2.0),
                 Vec3::new(1.0, 0.2, -0.1),
@@ -81,11 +81,11 @@ fn what_the_hole_takes_and_what_is_left_make_the_whole() {
 
 #[test]
 fn a_drain_through_a_hollow_ball_joins_inside_and_out() {
-    let mut inner = icosphere(6.0, 3);
+    let mut inner = sphere(6.0, 3);
     for t in &mut inner.triangles {
         t.swap(1, 2);
     }
-    let shell = merged(&[icosphere(8.0, 3), inner]);
+    let shell = merged(&[sphere(8.0, 3), inner]);
     assert_eq!(corner_pieces(&shell).1, 2);
     let cutter = Cutter::prism(
         Vec3::new(0.2, 0.1, 10.0),

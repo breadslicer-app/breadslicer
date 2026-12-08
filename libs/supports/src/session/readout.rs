@@ -19,13 +19,9 @@ pub enum PieceKind {
     /// Its path ends on the plate (or the raft).
     OnPlate,
     /// Its path ends on another support.
-    Hanging,
-    /// Its tip is set straight on another support: a path of one point.
-    TipOnHost,
+    OnSupport,
     /// It stands on the model below.
     OnModel,
-    /// It stands on the model below, its path shorter than two tips.
-    ShortOnModel,
 }
 
 /// A point of a support's line, and how thick the line is there.
@@ -52,8 +48,8 @@ pub struct SupportContact {
     /// Where the neck ends, when there is one.
     pub neck: Option<[f64; 3]>,
     /// Where the tip meets its shaft.
-    pub socket: [f64; 3],
-    pub socket_radius_mm: f64,
+    pub tip_base: [f64; 3],
+    pub tip_base_radius_mm: f64,
 }
 
 impl SupportContact {
@@ -77,11 +73,7 @@ pub struct SupportPiece {
 fn kind_of(s: &Support) -> PieceKind {
     match s.end {
         End::Plate => PieceKind::OnPlate,
-        End::Hung { .. } if s.path.len() == 1 => PieceKind::TipOnHost,
-        End::Hung { .. } => PieceKind::Hanging,
-        End::Model { .. } if s.path_length() < 2.0 * s.profile.tip.length_mm => {
-            PieceKind::ShortOnModel
-        }
+        End::Hung { .. } => PieceKind::OnSupport,
         End::Model { .. } => PieceKind::OnModel,
     }
 }
@@ -89,8 +81,8 @@ fn kind_of(s: &Support) -> PieceKind {
 /// The contact of `s`'s top tip, if it has one.
 fn top_contact(s: &Support) -> Option<SupportContact> {
     let c = s.contact?;
-    let socket = s.path[0];
-    let axis = unit(sub(socket, c.at))
+    let tip_base = s.path[0];
+    let axis = unit(sub(tip_base, c.at))
         .or_else(|| unit(c.normal))
         .unwrap_or([0.0, 0.0, -1.0]);
     let p = &s.profile;
@@ -104,8 +96,8 @@ fn top_contact(s: &Support) -> Option<SupportContact> {
         tip_radius_mm: radius,
         ball: Some(c.at),
         neck: (p.neck_mm > 0.0).then(|| add(c.at, scale(axis, p.neck_mm))),
-        socket,
-        socket_radius_mm: p.shaft_mm / 2.0,
+        tip_base,
+        tip_base_radius_mm: p.shaft_mm / 2.0,
     })
 }
 
@@ -130,8 +122,8 @@ fn foot_contact(s: &Support) -> Option<SupportContact> {
         tip_radius_mm: radius,
         ball: Some(at),
         neck: None,
-        socket: add(at, scale(up, length)),
-        socket_radius_mm: p.shaft_mm / 2.0,
+        tip_base: add(at, scale(up, length)),
+        tip_base_radius_mm: p.shaft_mm / 2.0,
     })
 }
 

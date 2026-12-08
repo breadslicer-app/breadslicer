@@ -68,7 +68,7 @@ use sc_geom::hollow::bread_hollow_engine::{
     GridAsk, GridLimit, PAST_WALL_MM, Stage, StrutStyle,
 };
 use sc_geom::hollow::{
-    DrillOutcome, DrillProbe, HOLLOW_ENGINE_VERSION, HollowKind, HollowOutcome, HollowPlug,
+    DrillOutcome, DrillProbe, HOLLOW_ENGINE_VERSION, HollowKind, HollowMade, HollowPlug,
     HollowRequest, HollowResult, LeafFrame, PreparedHollow, WorldDrain, WorldSolidArea,
     start_drill_mesh, start_hollow_mesh,
 };
@@ -168,10 +168,10 @@ pub(crate) const DEFAULT_STRUT_RADIUS_MM: f32 = 0.5;
 pub(crate) struct HollowOptions {
     pub(crate) wall_mm: f32,
     pub(crate) voxel_mm: f32,
-    /// 0 empty, 1 lattice, 2 pillars.
+    /// 0 empty, 1 struts climbing three ways, 2 upright struts.
     pub(crate) fill: u8,
-    pub(crate) cell_mm: f32,
-    pub(crate) beam_mm: f32,
+    pub(crate) strut_spacing_mm: f32,
+    pub(crate) strut_radius_mm: f32,
     /// The drain tool: the radius of a new drain at the surface.
     pub(crate) drain_radius_mm: f32,
     /// New drains go `drain_depth_mm` deep (#316), else as deep as the wall
@@ -198,8 +198,8 @@ impl Default for HollowOptions {
             wall_mm: DEFAULT_WALL_MM,
             voxel_mm: DEFAULT_CELL_MM,
             fill: 0,
-            cell_mm: DEFAULT_STRUT_SPACING_MM,
-            beam_mm: DEFAULT_STRUT_RADIUS_MM,
+            strut_spacing_mm: DEFAULT_STRUT_SPACING_MM,
+            strut_radius_mm: DEFAULT_STRUT_RADIUS_MM,
             drain_radius_mm: 1.5,
             drain_depth_set: false,
             drain_depth_mm: 3.0,
@@ -239,8 +239,8 @@ impl HollowOptions {
                 } else {
                     StrutStyle::Columns
                 },
-                spacing_mm: self.cell_mm,
-                radius_mm: self.beam_mm,
+                spacing_mm: self.strut_spacing_mm,
+                radius_mm: self.strut_radius_mm,
             },
         };
         CavityPlan {
@@ -496,7 +496,7 @@ impl Hollowed {
 /// (#448), built on the job's thread.
 enum Work {
     /// Hollowing the original again.
-    Hollow(JobHandle<Primed<HollowOutcome>>),
+    Hollow(JobHandle<Primed<HollowMade>>),
     /// Drilling drains into a mesh as it is (#447).
     Drill(JobHandle<Primed<DrillOutcome>>),
 }
@@ -507,7 +507,7 @@ type QueuedDrain = (NodeId, [f32; 3], [f32; 3]);
 
 /// A finished job.
 enum Landed {
-    Hollow(Box<Result<Primed<HollowOutcome>, JobError>>),
+    Hollow(Box<Result<Primed<HollowMade>, JobError>>),
     Drill(Box<Result<Primed<DrillOutcome>, JobError>>),
 }
 
@@ -572,7 +572,7 @@ fn no_mesh() -> IndexedMesh {
 }
 
 /// The mesh an apply made, taken out of its outcome.
-fn take_hollow(out: &mut HollowOutcome) -> Option<IndexedMesh> {
+fn take_hollow(out: &mut HollowMade) -> Option<IndexedMesh> {
     match &mut out.result {
         HollowResult::Apply { mesh, .. } => Some(std::mem::replace(mesh, no_mesh())),
         HollowResult::Preview { .. } => None,
@@ -818,7 +818,7 @@ fn drains_key(drains: &[LocalDrain]) -> u64 {
 /// last shown.
 #[derive(Default)]
 struct CavityPreview {
-    job: Option<(JobHandle<HollowOutcome>, PreviewKey)>,
+    job: Option<(JobHandle<HollowMade>, PreviewKey)>,
     ready: Option<(PreviewKey, Arc<IndexedMesh>, Arc<PreparedHollow>)>,
     cavity_piece: Option<(CavityPieceKey, Arc<OverlayMesh>)>,
     /// The drains drawn: those that open into the cavity, then those that
@@ -1417,8 +1417,8 @@ impl HollowRun {
         ui.set_hollow_voxel(o.voxel_mm);
         ui.set_hollow_min_width(o.min_width_mm);
         ui.set_hollow_fill_index(i32::from(o.fill));
-        ui.set_hollow_cell(o.cell_mm);
-        ui.set_hollow_beam(o.beam_mm);
+        ui.set_hollow_strut_spacing(o.strut_spacing_mm);
+        ui.set_hollow_strut_radius(o.strut_radius_mm);
         ui.set_hollow_drain_radius(o.drain_radius_mm);
         ui.set_hollow_drain_depth_set(o.drain_depth_set);
         ui.set_hollow_drain_depth(o.drain_depth_mm);
@@ -1442,8 +1442,8 @@ impl HollowRun {
                 0 => o.wall_mm = value.clamp(0.5, 10.0),
                 1 => o.voxel_mm = value.clamp(0.1, 3.0),
                 3 => o.fill = (value.round() as i32).clamp(0, 2) as u8,
-                4 => o.cell_mm = value.clamp(1.0, 30.0),
-                5 => o.beam_mm = value.clamp(0.1, 5.0),
+                4 => o.strut_spacing_mm = value.clamp(1.0, 30.0),
+                5 => o.strut_radius_mm = value.clamp(0.1, 5.0),
                 6 => o.drain_radius_mm = value.clamp(0.3, 10.0),
                 7 => o.drain_depth_set = on,
                 8 => o.drain_depth_mm = value.clamp(0.5, 100.0),
@@ -2403,7 +2403,7 @@ impl HollowRun {
         self.tell_drained(job.leaf);
     }
 
-    fn finish(self: &Rc<Self>, job: Job, outcome: Result<Primed<HollowOutcome>, JobError>) {
+    fn finish(self: &Rc<Self>, job: Job, outcome: Result<Primed<HollowMade>, JobError>) {
         let ended = match &outcome {
             Ok(_) => "ok".to_owned(),
             Err(JobError::Cancelled) => "cancelled".to_owned(),

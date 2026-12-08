@@ -5,81 +5,30 @@ use std::collections::HashMap;
 
 use crate::mesh::{IndexedMesh, Vec3};
 
-/// A sphere of `radius` round the origin: the twenty triangles of an
-/// icosahedron, each cut into four `subdivisions` times, every corner
-/// pushed out onto the sphere. Faces outward.
-pub fn icosphere(radius: f32, subdivisions: u32) -> IndexedMesh {
-    let g = (1.0 + 5.0f32.sqrt()) / 2.0;
-    // The icosahedron's corners: three golden rectangles across each other.
-    let mut corners: Vec<Vec3> = [
-        [-1.0, g, 0.0],
-        [1.0, g, 0.0],
-        [-1.0, -g, 0.0],
-        [1.0, -g, 0.0],
-        [0.0, -1.0, g],
-        [0.0, 1.0, g],
-        [0.0, -1.0, -g],
-        [0.0, 1.0, -g],
-        [g, 0.0, -1.0],
-        [g, 0.0, 1.0],
-        [-g, 0.0, -1.0],
-        [-g, 0.0, 1.0],
-    ]
-    .into_iter()
-    .map(|[x, y, z]| Vec3::new(x, y, z))
-    .collect();
-    let mut faces: Vec<[u32; 3]> = vec![
-        [0, 11, 5],
-        [0, 5, 1],
-        [0, 1, 7],
-        [0, 7, 10],
-        [0, 10, 11],
-        [1, 5, 9],
-        [5, 11, 4],
-        [11, 10, 2],
-        [10, 7, 6],
-        [7, 1, 8],
-        [3, 9, 4],
-        [3, 4, 2],
-        [3, 2, 6],
-        [3, 6, 8],
-        [3, 8, 9],
-        [4, 9, 5],
-        [2, 4, 11],
-        [6, 2, 10],
-        [8, 6, 7],
-        [9, 8, 1],
-    ];
-    for _ in 0..subdivisions {
-        // Each edge's middle, made once and shared by the two faces on it.
-        let mut middles: HashMap<(u32, u32), u32> = HashMap::new();
-        let mut middle = |a: u32, b: u32, corners: &mut Vec<Vec3>| {
-            let key = (a.min(b), a.max(b));
-            *middles.entry(key).or_insert_with(|| {
-                let (pa, pb) = (corners[a as usize], corners[b as usize]);
-                corners.push(pa.add(pb).scale(0.5));
-                corners.len() as u32 - 1
-            })
-        };
-        let mut finer = Vec::with_capacity(faces.len() * 4);
-        for [a, b, c] in faces {
-            let ab = middle(a, b, &mut corners);
-            let bc = middle(b, c, &mut corners);
-            let ca = middle(c, a, &mut corners);
-            finer.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
-        }
-        faces = finer;
-    }
-    for p in &mut corners {
+/// A sphere of `radius` round the origin: a box cut into a grid on each
+/// side, finer with `detail` (5 by 5 squares at 0, twice as many across at
+/// each step up), every corner pushed out onto the sphere. Faces outward.
+pub fn sphere(radius: f32, detail: u32) -> IndexedMesh {
+    let n = (5u32 << detail) / 4;
+    let mut ball = tessellated_box([-1.0; 3], [1.0; 3], n.max(2));
+    for p in &mut ball.positions {
         *p = p.scale(radius / p.length());
     }
-    IndexedMesh::new(corners, faces)
+    ball
 }
 
-/// The cube `[min, max]` on every axis, its faces outward, or inward when
-/// `flip`.
-pub fn cube(min: f32, max: f32, flip: bool) -> IndexedMesh {
-    tessellated_box([min; 3], [max; 3], 1).flipped_if(flip)
+/// The cube `[min, max]` on every axis, its faces outward.
+pub fn cube(min: f32, max: f32) -> IndexedMesh {
+    tessellated_box([min; 3], [max; 3], 1)
+}
+
+/// `mesh` with every face turned to look the other way: the walls of a
+/// hollow inside a closed shape.
+pub fn inside_out(mut mesh: IndexedMesh) -> IndexedMesh {
+    for t in &mut mesh.triangles {
+        t.reverse();
+    }
+    mesh
 }
 
 /// The box from `min` to `max`, each face cut into `n` by `n` squares (two
@@ -128,17 +77,6 @@ pub fn tessellated_box(min: [f32; 3], max: [f32; 3], n: u32) -> IndexedMesh {
     IndexedMesh::new(corners, faces)
 }
 
-impl IndexedMesh {
-    fn flipped_if(mut self, flip: bool) -> Self {
-        if flip {
-            for t in &mut self.triangles {
-                t.swap(1, 2);
-            }
-        }
-        self
-    }
-}
-
 /// The meshes as one, in order, their corners kept apart.
 pub fn merged(parts: &[IndexedMesh]) -> IndexedMesh {
     parts
@@ -183,17 +121,17 @@ mod tests {
 
     #[test]
     fn the_shapes_are_closed_and_hold_what_they_should() {
-        let sphere = icosphere(5.0, 3);
+        let sphere = sphere(5.0, 3);
         assert!(is_edge_manifold(&sphere));
         let ball = 4.0 / 3.0 * std::f64::consts::PI * 125.0;
         assert!((sphere.signed_volume() - ball).abs() < 0.03 * ball);
         for p in &sphere.positions {
             assert!((p.length() - 5.0).abs() < 1e-4);
         }
-        let out = cube(-1.0, 2.0, false);
+        let out = cube(-1.0, 2.0);
         assert!(is_edge_manifold(&out));
         assert!((out.signed_volume() - 27.0).abs() < 1e-9);
-        assert!((cube(-1.0, 2.0, true).signed_volume() + 27.0).abs() < 1e-9);
+        assert!((inside_out(cube(-1.0, 2.0)).signed_volume() + 27.0).abs() < 1e-9);
         let fine = tessellated_box([0.0, 0.0, 0.0], [2.0, 3.0, 4.0], 5);
         assert!(is_edge_manifold(&fine));
         assert_eq!(fine.triangle_count(), 6 * 25 * 2);
@@ -202,12 +140,12 @@ mod tests {
 
     #[test]
     fn a_binary_stl_reads_back_welded() {
-        let shape = cube(0.0, 1.0, false);
+        let shape = cube(0.0, 1.0);
         let mut bytes = vec![0u8; 80];
         bytes.extend((shape.triangle_count() as u32).to_le_bytes());
         for face in 0..shape.triangle_count() as u32 {
             bytes.extend([0u8; 12]);
-            for p in shape.tri_positions(face) {
+            for p in shape.corners_of(face) {
                 for v in p.to_array() {
                     bytes.extend(v.to_le_bytes());
                 }

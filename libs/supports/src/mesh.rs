@@ -8,7 +8,7 @@
 //!
 //! - The tip turns from a ball of its diameter, centred on the contact (sunk
 //!   by the penetration), through its neck and its cone to the shaft at the
-//!   socket.
+//!   tip's base.
 //! - The shaft is a rod along each span of the path, with a ball at each
 //!   bend so a bend has no notch.
 //! - On the plate, the support stands on its base disk and the cone that
@@ -65,15 +65,15 @@ pub fn support(s: &Support, top: f64) -> Builder {
     let shaft = p.shaft_mm / 2.0;
     let mut path = s.path.clone();
     if let Some(contact) = s.contact {
-        let socket = path[0];
-        let axis = unit(sub(socket, contact.at))
+        let tip_base = path[0];
+        let axis = unit(sub(tip_base, contact.at))
             .or_else(|| unit(contact.normal))
             .unwrap_or(UP);
         tip(
             &mut out,
             contact.at,
             axis,
-            distance(contact.at, socket),
+            distance(contact.at, tip_base),
             p.tip.diameter_mm / 2.0,
             p.neck_mm,
             p.penetration_mm,

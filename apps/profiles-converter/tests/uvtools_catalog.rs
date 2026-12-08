@@ -197,7 +197,7 @@ fn the_catalog() -> Fixture {
                 (2560, 1440),
                 false,
                 "",
-                &[("aff", "pws")],
+                &[("anycubic_binary", "pws")],
             ),
         )
         .uvtools(
@@ -222,7 +222,7 @@ fn the_catalog() -> Fixture {
                 (13312, 5120),
                 false,
                 "",
-                &[("azf", "pwsz")],
+                &[("anycubic_zip", "pwsz")],
             ),
         )
         .uvtools(
@@ -265,7 +265,7 @@ fn the_catalog() -> Fixture {
                 (5760, 3600),
                 true,
                 "",
-                &[("aff", "pwmb")],
+                &[("anycubic_binary", "pwmb")],
             ),
         )
         .uvtools(
@@ -396,7 +396,7 @@ fn a_shipped_machine_takes_uvtools_panel_and_mirror_and_keeps_the_rest() {
     assert_eq!(profile.identity.profile_version.to_string(), "2.0.0");
     assert!(profile.capabilities.two_stage_lift);
     assert_eq!(profile.capabilities.transition_layers, Some(6));
-    assert_eq!(formats(&profile), ["aff@pws"]);
+    assert_eq!(formats(&profile), ["anycubic_binary@pws"]);
     assert!(has(&report, |note| matches!(
         note,
         SourceNote::PanelFollowsUvtools { printer, .. } if printer.as_str() == "anycubic-photon-s"

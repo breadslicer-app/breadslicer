@@ -12,7 +12,7 @@ use crate::control::CancelToken;
 use crate::drains::DrainDepth;
 use crate::grid::{GridLimit, LEAST_CELLS_PER_SIDE};
 use crate::plan::{KeepSolid, StrutStyle};
-use crate::shapes::{icosphere, merged, tessellated_box};
+use crate::shapes::{merged, sphere, tessellated_box};
 use crate::shells::surfaces_cross;
 use crate::struts::LATTICE_CLIMB_DEG;
 use crate::topology::{corner_pieces, edge_pieces, is_edge_manifold};
@@ -22,7 +22,7 @@ fn ball(cell: f32) -> HollowModel {
         cell_mm: cell,
         ..GridAsk::default()
     };
-    HollowModel::prepare(icosphere(20.0, 3), &ask, None, Control::none()).unwrap()
+    HollowModel::prepare(sphere(20.0, 3), &ask, None, Control::none()).unwrap()
 }
 
 fn block() -> HollowModel {
@@ -48,7 +48,7 @@ fn struts(style: StrutStyle) -> CavityPlan {
 
 #[test]
 fn the_grid_is_the_cell_asked_or_says_why_not() {
-    let sphere = icosphere(20.0, 3);
+    let sphere = sphere(20.0, 3);
     let prepare = |ask: GridAsk, max: Option<usize>| {
         HollowModel::prepare(sphere.clone(), &ask, max, Control::none())
     };
@@ -320,7 +320,7 @@ fn a_stop_stops_and_every_stage_is_told_once_in_order() {
     let token = CancelToken::new();
     token.cancel();
     let stopped = HollowModel::prepare(
-        icosphere(20.0, 3),
+        sphere(20.0, 3),
         &GridAsk::default(),
         None,
         Control::new(Some(&token), None),
@@ -330,7 +330,7 @@ fn a_stop_stops_and_every_stage_is_told_once_in_order() {
     let note = |stage: Stage| seen.lock().unwrap().push(stage);
     let take = || std::mem::take(&mut *seen.lock().unwrap());
     let model = HollowModel::prepare(
-        icosphere(20.0, 3),
+        sphere(20.0, 3),
         &GridAsk::default(),
         None,
         Control::new(None, Some(&note)),

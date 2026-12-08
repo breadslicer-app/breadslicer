@@ -46,7 +46,7 @@ pub use model::{
 
 // The settings a run is made with, and the presets.
 pub use preset_data::{
-    AreaBand, AutoBracingPattern, BaseTip, BracingPreset, GridDiagonal, IgnoreSmallIslands,
+    AreaBand, BracePattern, BaseTip, BracingPreset, GridDiagonal, IgnoreSmallIslands,
     OverhangRule, StabilizationRule, StackedBracing, SupportSize, VolumeBand, ZonePreset,
     ZoneRules,
 };

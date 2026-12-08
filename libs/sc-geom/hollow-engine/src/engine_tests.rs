@@ -5,7 +5,7 @@ use crate::grid::{
     CELL_COST_BYTES, DEFAULT_CELL_MM, DEFAULT_GRID_BUDGET_BYTES, GridLimit, VoxelGrid,
 };
 use crate::plan::{KeepSolid, StrutStyle};
-use crate::shapes::{icosphere, tessellated_box};
+use crate::shapes::{sphere, tessellated_box};
 use crate::shells::surfaces_cross;
 use crate::solid::LassoRegion;
 use crate::topology::{corner_pieces, is_edge_manifold};
@@ -15,7 +15,7 @@ fn sphere_session(voxel: f32) -> HollowModel {
         cell_mm: voxel,
         ..GridAsk::default()
     };
-    HollowModel::prepare(icosphere(20.0, 3), &request, None, Control::none())
+    HollowModel::prepare(sphere(20.0, 3), &request, None, Control::none())
         .expect("a ball voxelizes")
 }
 
@@ -77,7 +77,7 @@ fn a_grid_over_the_memory_limit_gets_the_finest_voxel_that_fits() {
         max_bytes: limit_bytes,
         ..GridAsk::default()
     };
-    let sphere = icosphere(20.0, 3);
+    let sphere = sphere(20.0, 3);
     let bbox = sphere.bbox();
     let session = HollowModel::prepare(sphere, &request, None, Control::none()).unwrap();
     let grid = session.grid();
@@ -225,8 +225,7 @@ fn the_wall_is_the_requested_one() {
         cell_mm: 0.65,
         ..GridAsk::default()
     };
-    let session =
-        HollowModel::prepare(icosphere(20.0, 5), &request, None, Control::none()).unwrap();
+    let session = HollowModel::prepare(sphere(20.0, 5), &request, None, Control::none()).unwrap();
     for wall in [1.5, 2.0, 3.0] {
         let settings = CavityPlan {
             wall_mm: wall,
@@ -408,7 +407,7 @@ fn the_result_is_the_preview() {
     // The dumbbell is three overlapping boxes: its inner faces count as
     // surface for the wall, and the measure below would read them too.
     let models = [
-        ("sphere", icosphere(20.0, 5), true),
+        ("sphere", sphere(20.0, 5), true),
         ("turned cube", turned, true),
         ("finned block", finned_block(), true),
         ("dumbbell", dumbbell, false),
@@ -2041,11 +2040,11 @@ fn parts_apart_are_hollowed_as_they_are() {
     ]);
     assert!(joined_parts(&apart).is_none());
     let hollow_already = crate::shapes::merged(&[
-        crate::shapes::cube(-20.0, 20.0, false),
-        crate::shapes::cube(-15.0, 15.0, true),
+        crate::shapes::cube(-20.0, 20.0),
+        crate::shapes::inside_out(crate::shapes::cube(-15.0, 15.0)),
     ]);
     assert!(joined_parts(&hollow_already).is_none());
-    assert!(joined_parts(&icosphere(20.0, 3)).is_none());
+    assert!(joined_parts(&sphere(20.0, 3)).is_none());
 }
 
 /// An overlapping model that is already hollow keeps its cavity: the
@@ -2055,7 +2054,7 @@ fn a_hollow_with_overlapping_parts_keeps_its_cavity() {
     let mesh = crate::shapes::merged(&[
         tessellated_box([-20.0, -10.0, -10.0], [5.0, 10.0, 10.0], 6),
         tessellated_box([-5.0, -10.0, -10.0], [20.0, 10.0, 10.0], 6),
-        crate::shapes::cube(-4.0, 4.0, true),
+        crate::shapes::inside_out(crate::shapes::cube(-4.0, 4.0)),
     ]);
     let joined = joined_parts(&mesh).expect("the boxes overlap");
     let want = 40.0 * 20.0 * 20.0 - 8.0f64.powi(3);

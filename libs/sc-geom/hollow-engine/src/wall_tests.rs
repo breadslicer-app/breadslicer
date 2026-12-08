@@ -1,6 +1,6 @@
 use super::*;
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::shapes::{icosphere, merged, tessellated_box};
+use crate::shapes::{merged, sphere, tessellated_box};
 use bread_geometry::nearest_on_triangle;
 
 fn session(mesh: IndexedMesh, voxel_mm: f32) -> Volume {
@@ -32,7 +32,7 @@ fn finned_block() -> IndexedMesh {
 fn brute_distance(mesh: &IndexedMesh, p: Vec3) -> f32 {
     (0..mesh.triangle_count() as u32)
         .map(|f| {
-            let [a, b, c] = mesh.tri_positions(f);
+            let [a, b, c] = mesh.corners_of(f);
             {
                 let w = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
                 let q = nearest_on_triangle(w(p), [w(a), w(b), w(c)]);
@@ -69,7 +69,7 @@ fn the_nearest_triangle_matches_a_full_scan() {
 #[test]
 fn every_voxel_within_the_band_is_exact() {
     for (name, mesh, voxel) in [
-        ("sphere", icosphere(20.0, 3), 0.65),
+        ("sphere", sphere(20.0, 3), 0.65),
         ("turned cube", turned_cube(), 0.65),
         ("finned block", finned_block(), 0.4),
     ] {
@@ -113,7 +113,7 @@ fn a_wider_band_reads_the_same_when_clamped() {
 
 #[test]
 fn measuring_stops_when_cancelled() {
-    let session = session(icosphere(20.0, 3), 0.65);
+    let session = session(sphere(20.0, 3), 0.65);
     let token = crate::control::CancelToken::new();
     token.cancel();
     let result = WallDistances::measure(&session, 8.0, None, Control::new(Some(&token), None));

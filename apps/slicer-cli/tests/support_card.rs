@@ -524,8 +524,8 @@ fn support_card() {
                     c.ball,
                     c.tip_radius_mm,
                     c.neck,
-                    c.socket,
-                    c.socket_radius_mm,
+                    c.tip_base,
+                    c.tip_base_radius_mm,
                 )
             })
             .collect();

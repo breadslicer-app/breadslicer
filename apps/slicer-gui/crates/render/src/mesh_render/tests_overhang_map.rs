@@ -26,8 +26,7 @@ const BV: BuildVolume = NO_PRINTER_BUILD_VOLUME;
 const SIZE: u32 = 64;
 /// Where the test faces stand: well inside the volume, above the plate.
 const CENTRE: [f64; 3] = [0.0, 0.0, 60.0];
-/// Under the 150 mm² from which the engine also takes a steep flat as a topple
-/// lever: here only the angle decides.
+/// A face's side, mm: big enough to cover many pixels of the test picture.
 const QUAD_SIDE: f32 = 10.0;
 
 fn renderer() -> Option<Renderer> {

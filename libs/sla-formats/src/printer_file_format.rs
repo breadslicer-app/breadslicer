@@ -451,8 +451,8 @@ impl fmt::Display for UnresolvedBinding {
                 FormatKind::Goo
                 | FormatKind::Ctb
                 | FormatKind::Cxdlp
-                | FormatKind::Azf
-                | FormatKind::Aff
+                | FormatKind::AnycubicZip
+                | FormatKind::AnycubicBinary
                 | FormatKind::Sl1,
                 Some(version),
             ) => {
@@ -462,8 +462,8 @@ impl fmt::Display for UnresolvedBinding {
                 FormatKind::Goo
                 | FormatKind::Ctb
                 | FormatKind::Cxdlp
-                | FormatKind::Azf
-                | FormatKind::Aff
+                | FormatKind::AnycubicZip
+                | FormatKind::AnycubicBinary
                 | FormatKind::Sl1,
                 None,
             ) => {
@@ -577,16 +577,20 @@ impl PrinterFileFormat {
             (FormatKind::Ctb, Some("v5enc")) => Ok(Self::Ctb(CtbVariant::EncryptedV5)),
             (FormatKind::Cxdlp, Some("v2")) => Ok(Self::Cxdlp(CxdlpVersion::V2)),
             (FormatKind::Cxdlp, Some("v3")) => Ok(Self::Cxdlp(CxdlpVersion::V3)),
-            (FormatKind::Azf, Some(extension)) => AnycubicZipVariant::from_extension(extension)
-                .map(Self::AnycubicZip)
-                .ok_or_else(|| UnresolvedBinding {
-                    binding: binding.clone(),
-                }),
-            (FormatKind::Aff, Some(extension)) => AnycubicBinaryVariant::from_extension(extension)
-                .map(Self::AnycubicBinary)
-                .ok_or_else(|| UnresolvedBinding {
-                    binding: binding.clone(),
-                }),
+            (FormatKind::AnycubicZip, Some(extension)) => {
+                AnycubicZipVariant::from_extension(extension)
+                    .map(Self::AnycubicZip)
+                    .ok_or_else(|| UnresolvedBinding {
+                        binding: binding.clone(),
+                    })
+            }
+            (FormatKind::AnycubicBinary, Some(extension)) => {
+                AnycubicBinaryVariant::from_extension(extension)
+                    .map(Self::AnycubicBinary)
+                    .ok_or_else(|| UnresolvedBinding {
+                        binding: binding.clone(),
+                    })
+            }
             (FormatKind::Sl1, Some(extension)) => Sl1Variant::from_extension(extension)
                 .map(Self::Sl1)
                 .ok_or_else(|| UnresolvedBinding {
@@ -616,8 +620,8 @@ impl PrinterFileFormat {
             Self::Ctb(CtbVariant::EncryptedV5) => (FormatKind::Ctb, "v5enc"),
             Self::Cxdlp(CxdlpVersion::V2) => (FormatKind::Cxdlp, "v2"),
             Self::Cxdlp(CxdlpVersion::V3) => (FormatKind::Cxdlp, "v3"),
-            Self::AnycubicZip(variant) => (FormatKind::Azf, variant.extension()),
-            Self::AnycubicBinary(variant) => (FormatKind::Aff, variant.extension()),
+            Self::AnycubicZip(variant) => (FormatKind::AnycubicZip, variant.extension()),
+            Self::AnycubicBinary(variant) => (FormatKind::AnycubicBinary, variant.extension()),
             Self::Sl1(variant) => (FormatKind::Sl1, variant.extension()),
             Self::Other(other) => {
                 let (family, version) = other.declared();
@@ -750,8 +754,12 @@ pub fn printer_file_family_from_path(path: &Path) -> Option<FormatKind> {
         "goo" => Some(FormatKind::Goo),
         "ctb" => Some(FormatKind::Ctb),
         "cxdlp" => Some(FormatKind::Cxdlp),
-        other if AnycubicZipVariant::from_extension(other).is_some() => Some(FormatKind::Azf),
-        other if AnycubicBinaryVariant::from_extension(other).is_some() => Some(FormatKind::Aff),
+        other if AnycubicZipVariant::from_extension(other).is_some() => {
+            Some(FormatKind::AnycubicZip)
+        }
+        other if AnycubicBinaryVariant::from_extension(other).is_some() => {
+            Some(FormatKind::AnycubicBinary)
+        }
         other if Sl1Variant::from_extension(other).is_some() => Some(FormatKind::Sl1),
         other if OtherFormat::ALL.iter().any(|f| f.extension() == other) => {
             Some(FormatKind::Unknown(other.to_owned()))
@@ -1199,7 +1207,7 @@ mod printer_file_format_tests {
             let format = PrinterFileFormat::AnycubicZip(variant);
             let binding = format.binding();
 
-            assert_eq!(binding.format, FormatKind::Azf);
+            assert_eq!(binding.format, FormatKind::AnycubicZip);
             assert_eq!(
                 binding.version.as_ref().unwrap().as_str(),
                 format.extension()
@@ -1208,7 +1216,7 @@ mod printer_file_format_tests {
             let path = format!("plate.{}", format.extension());
             assert_eq!(
                 printer_file_family_from_path(Path::new(&path)),
-                Some(FormatKind::Azf),
+                Some(FormatKind::AnycubicZip),
             );
         }
     }
@@ -1219,7 +1227,7 @@ mod printer_file_format_tests {
             let format = PrinterFileFormat::AnycubicBinary(variant);
             let binding = format.binding();
 
-            assert_eq!(binding.format, FormatKind::Aff);
+            assert_eq!(binding.format, FormatKind::AnycubicBinary);
             assert_eq!(
                 binding.version.as_ref().unwrap().as_str(),
                 format.extension()
@@ -1228,17 +1236,17 @@ mod printer_file_format_tests {
             let path = format!("plate.{}", format.extension().to_uppercase());
             assert_eq!(
                 printer_file_family_from_path(Path::new(&path)),
-                Some(FormatKind::Aff),
+                Some(FormatKind::AnycubicBinary),
             );
         }
     }
 
     #[test]
     fn each_anycubic_family_names_only_its_own_extensions() {
-        assert!(resolve(FormatKind::Aff, Some("pwsz")).is_err());
-        assert!(resolve(FormatKind::Azf, Some("pwmx")).is_err());
+        assert!(resolve(FormatKind::AnycubicBinary, Some("pwsz")).is_err());
+        assert!(resolve(FormatKind::AnycubicZip, Some("pwmx")).is_err());
         assert_eq!(
-            resolve(FormatKind::Aff, Some("PWMX")),
+            resolve(FormatKind::AnycubicBinary, Some("PWMX")),
             Ok(PrinterFileFormat::AnycubicBinary(
                 AnycubicBinaryVariant::Pwmx
             )),
