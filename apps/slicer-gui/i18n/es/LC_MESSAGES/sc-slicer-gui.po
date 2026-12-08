@@ -4563,18 +4563,18 @@ msgstr "Enrejado"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Pillars"
-msgstr "Pilares"
+msgid "Columns"
+msgstr "Columnas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Cell size"
-msgstr "Tamaño de celda"
+msgid "Strut spacing"
+msgstr "Separación de los puntales"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Beam radius"
-msgstr "Radio de las barras"
+msgid "Strut radius"
+msgstr "Radio de los puntales"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
@@ -5423,11 +5423,6 @@ msgstr "Grosor"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Crenelated wall"
-msgstr "Pared almenada"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
 msgid "FROM BELOW"
 msgstr "DESDE ABAJO"
 
@@ -5468,8 +5463,8 @@ msgstr "Eliminar"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Built-in presets cannot be deleted. Presets are saved as TOML files in the app data folder."
-msgstr "Los presets incluidos no se pueden eliminar. Los presets se guardan como archivos TOML en la carpeta de datos de la app."
+msgid "The presets that ship stay; yours are kept as TOML files in the app data folder."
+msgstr "Los presets que vienen con la app quedan; los tuyos se guardan como archivos TOML en la carpeta de datos de la app."
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"

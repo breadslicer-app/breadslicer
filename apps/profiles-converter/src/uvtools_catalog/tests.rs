@@ -105,7 +105,7 @@ fn uvtools_own_profiles_drop_its_name() {
 fn ctb_takes_the_stated_revision_or_uvtools_default() {
     assert_eq!(format_of("FILEFORMAT_CTB\\nFILEVERSION_3"), "ctb@v3");
     assert_eq!(format_of("FILEFORMAT_CTB"), "ctb@v5");
-    assert_eq!(format_of("FILEFORMAT_ENCRYPTED.CTB"), "ctb@v5enc");
+    assert_eq!(format_of("FILEFORMAT_ENCRYPTED.CTB"), "ctb@v5-encrypted");
 }
 
 #[test]

@@ -8,7 +8,7 @@
 //! A printer profile declares each output format as an [`OutputFormatBinding`]:
 //! a format family plus a version string. Both halves are needed to reach a
 //! revision. `.goo` at `v5.1` shares an extension with `.goo` at `V3.0` and
-//! nothing else, and `ctb` at `v5enc` differs from `ctb` at `v5` in whether the
+//! nothing else, and `ctb` at `v5-encrypted` differs from `ctb` at `v5` in whether the
 //! settings block is encrypted.
 //!
 //! Some formats are named here but written by a writer crate installed at run
@@ -574,7 +574,7 @@ impl PrinterFileFormat {
             (FormatKind::Ctb, Some("v3")) => Ok(Self::Ctb(CtbVariant::V3)),
             (FormatKind::Ctb, Some("v4")) => Ok(Self::Ctb(CtbVariant::V4)),
             (FormatKind::Ctb, Some("v5")) => Ok(Self::Ctb(CtbVariant::PlainV5)),
-            (FormatKind::Ctb, Some("v5enc")) => Ok(Self::Ctb(CtbVariant::EncryptedV5)),
+            (FormatKind::Ctb, Some("v5-encrypted")) => Ok(Self::Ctb(CtbVariant::EncryptedV5)),
             (FormatKind::Cxdlp, Some("v2")) => Ok(Self::Cxdlp(CxdlpVersion::V2)),
             (FormatKind::Cxdlp, Some("v3")) => Ok(Self::Cxdlp(CxdlpVersion::V3)),
             (FormatKind::AnycubicZip, Some(extension)) => {
@@ -617,7 +617,7 @@ impl PrinterFileFormat {
             Self::Ctb(CtbVariant::V3) => (FormatKind::Ctb, "v3"),
             Self::Ctb(CtbVariant::V4) => (FormatKind::Ctb, "v4"),
             Self::Ctb(CtbVariant::PlainV5) => (FormatKind::Ctb, "v5"),
-            Self::Ctb(CtbVariant::EncryptedV5) => (FormatKind::Ctb, "v5enc"),
+            Self::Ctb(CtbVariant::EncryptedV5) => (FormatKind::Ctb, "v5-encrypted"),
             Self::Cxdlp(CxdlpVersion::V2) => (FormatKind::Cxdlp, "v2"),
             Self::Cxdlp(CxdlpVersion::V3) => (FormatKind::Cxdlp, "v3"),
             Self::AnycubicZip(variant) => (FormatKind::AnycubicZip, variant.extension()),
@@ -819,7 +819,7 @@ mod printer_file_format_tests {
             Ok(PrinterFileFormat::Goo(GooVersion::V3_0)),
         );
         assert_eq!(
-            resolve(FormatKind::Ctb, Some("V5ENC")),
+            resolve(FormatKind::Ctb, Some("V5-ENCRYPTED")),
             Ok(PrinterFileFormat::Ctb(CtbVariant::EncryptedV5)),
         );
     }
@@ -838,9 +838,9 @@ mod printer_file_format_tests {
     }
 
     #[test]
-    fn ctb_v5enc_is_the_encrypted_variant() {
+    fn ctb_v5_encrypted_is_the_encrypted_variant() {
         assert_eq!(
-            resolve(FormatKind::Ctb, Some("v5enc")),
+            resolve(FormatKind::Ctb, Some("v5-encrypted")),
             Ok(PrinterFileFormat::Ctb(CtbVariant::EncryptedV5)),
         );
     }
@@ -863,7 +863,7 @@ mod printer_file_format_tests {
             FormatKind::PngPerLayer,
             FormatKind::SvgPerLayer,
             FormatKind::SvgCombined,
-            FormatKind::Unknown("lumen".to_owned()),
+            FormatKind::Unknown("future_format".to_owned()),
         ] {
             let canonical = format.as_canonical().to_owned();
             let err = resolve(format, None).unwrap_err();
@@ -978,7 +978,10 @@ mod printer_file_format_tests {
             (PrinterFileFormat::Goo(GooVersion::V3_0), "goo@v3.0"),
             (PrinterFileFormat::Goo(GooVersion::V5_1), "goo@v5.1"),
             (PrinterFileFormat::Ctb(CtbVariant::PlainV5), "ctb@v5"),
-            (PrinterFileFormat::Ctb(CtbVariant::EncryptedV5), "ctb@v5enc"),
+            (
+                PrinterFileFormat::Ctb(CtbVariant::EncryptedV5),
+                "ctb@v5-encrypted",
+            ),
         ] {
             assert_eq!(format.to_string(), displayed);
             assert_eq!(format.binding().to_string(), displayed);
@@ -1147,7 +1150,7 @@ mod printer_file_format_tests {
 
     #[test]
     fn the_encrypted_ctb_wins_over_the_plain_one_in_either_order() {
-        for listed in [["v5", "v5enc"], ["v5enc", "v5"]] {
+        for listed in [["v5", "v5-encrypted"], ["v5-encrypted", "v5"]] {
             let declared = declared(&listed.map(|version| binding(FormatKind::Ctb, Some(version))));
 
             assert_eq!(
@@ -1161,7 +1164,7 @@ mod printer_file_format_tests {
     #[test]
     fn a_family_name_passes_over_the_other_families_listed() {
         let declared = declared(&[
-            binding(FormatKind::Ctb, Some("v5enc")),
+            binding(FormatKind::Ctb, Some("v5-encrypted")),
             binding(FormatKind::Goo, Some("v3.0")),
         ]);
 

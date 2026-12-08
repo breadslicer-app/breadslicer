@@ -31,10 +31,12 @@ use crate::vec3::P3;
 /// Who writes the supports of a project.
 pub const SUPPORT_GENERATOR: &str = "breadslicer";
 
-/// Whether supports written by `name` are this engine's to read.
-pub fn is_support_generator(name: &str) -> bool {
-    // The second is the name in projects saved before 2026-11-21.
-    name == SUPPORT_GENERATOR || name == "df"
+/// Whether supports written by `name` in a document of `version` are this
+/// engine's to read: its own, or any earlier document (only Breadslicer
+/// writes them, under the names it gave its generator then), which is made
+/// again from what it recorded.
+pub fn is_support_generator(name: &str, version: u32) -> bool {
+    name == SUPPORT_GENERATOR || version < SUPPORT_DOCUMENT_VERSION
 }
 
 /// The document version this engine writes.

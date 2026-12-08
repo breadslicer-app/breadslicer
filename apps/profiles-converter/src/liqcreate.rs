@@ -41,10 +41,7 @@ const PAGES: &[(&str, &str)] = &[
     ("3d-printing-parameters-elegoo-mars-3", "elegoo-mars-3"),
     ("3d-printing-parameters-elegoo-mars-4", "elegoo-mars-4"),
     ("anycubic-photon-m3-parameters", "anycubic-photon-m3"),
-    (
-        "anycubic-photon-m3-plus-resin",
-        "anycubic-photon-mono-x-6k-m3-plus",
-    ),
+    ("anycubic-photon-m3-plus-resin", "anycubic-photon-m3-plus"),
     (
         "anycubic-photon-m3-premium-resin",
         "anycubic-photon-m3-premium",
@@ -198,6 +195,10 @@ const PAGES: &[(&str, &str)] = &[
     (
         "settings-resin-anycubic-photon-monox",
         "anycubic-photon-mono-x",
+    ),
+    (
+        "settings-resin-anycubic-photon-monox6k",
+        "anycubic-photon-mono-x-6k",
     ),
     (
         "settings-resin-anycubic-photon-monox6ks",
@@ -769,7 +770,7 @@ More text.
         let ConvertedProfile::Material(m) = &reading.profiles[0] else {
             panic!("a material");
         };
-        let printer = PrinterId::new("anycubic-photon-mono-x-6k-m3-plus").unwrap();
+        let printer = PrinterId::new("anycubic-photon-m3-plus").unwrap();
         let block = m.per_printer[&CalibrationTarget::from_printer(&printer)];
         assert_eq!(block.wait_before_cure_sec.map(|s| s.value()), Some(1.0));
         assert_eq!(

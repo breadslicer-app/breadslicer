@@ -60,7 +60,7 @@ click **More info**, then **Run anyway**.
 
 **Supports**
 - Presets by model size (miniatures, figures, statues), each editable on a live drawing of the support.
-- One raft for all, line or solid rafts, kickstands and braces.
+- One raft for all, line or solid rafts, and braces sized by the forces on them.
 - Hand tools: add, line, area, move a tip, brace, and move any part of a support with the gizmo.
 - Pre-supported files are recognised: keep their supports, separate them or replace them.
 - Supports painted by the force on their tips as each layer peels, a structural check of the whole frame, and one click to reinforce the weak ones.

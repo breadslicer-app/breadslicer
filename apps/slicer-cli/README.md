@@ -35,7 +35,7 @@ sc-slicer-cli slice \
   --source model.stl \
   --target model.slices.3mf \
   --printer-profile elegoo-saturn-4-ultra \
-  --material-profile sirayatech-blu-saturn4
+  --material-profile testcorp-blu-saturn4
 ```
 
 A value that looks like a path (it starts with `/` or `./`) is read as a

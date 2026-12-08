@@ -54,7 +54,7 @@ light_intensity_mw_per_cm2 = 5.0
 
 const MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -79,7 +79,7 @@ retract_speed_mm_min = 150.0
 /// every shipped resin looks like on a machine it was never measured on.
 const UNCALIBRATED_MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"

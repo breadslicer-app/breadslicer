@@ -5,7 +5,7 @@
 
 //! A model standing lower than the top of the supports' raft (#131).
 //!
-//! The raft (its plate and crenelated wall) takes the first layers above the
+//! The raft (its plate and wall) takes the first layers above the
 //! build plate, and it is cleared around a model that stands in it: the
 //! model's first layers share the raft's, and the supports, which start on
 //! the raft, never reach what the model overhangs there. The Supports tab
@@ -201,7 +201,7 @@ mod raft_clash_tests {
             raft: RaftMode::Solid,
             ..Default::default()
         };
-        assert_eq!(raft_clash(&options, 0.05, Some(0.85)), None);
+        assert_eq!(raft_clash(&options, 0.05, Some(0.9)), None);
         assert_eq!(raft_clash(&options, 0.05, Some(5.0)), None);
         assert_eq!(raft_clash(&options, 0.05, None), None);
         let off = SupportSettings {
@@ -244,7 +244,7 @@ mod raft_clash_tests {
         let mut spatial = SceneSpatial::from_graph(scene);
         let lowest = lowest_model_mm(&spatial, None).expect("three models");
         assert!(lowest.abs() < 1e-6, "{lowest}");
-        let edit = lift_edit(&spatial, 0.85, 5.0, None).expect("models to lift");
+        let edit = lift_edit(&spatial, 0.9, 5.0, None).expect("models to lift");
         let SceneEdit::Compound(edits) = &edit else {
             panic!("two models lifted in one step: {edit:?}");
         };
@@ -260,7 +260,7 @@ mod raft_clash_tests {
         assert!((bottoms[1] - 5.0).abs() < 1e-5, "{bottoms:?}");
         assert!((bottoms[2] - 4.0).abs() < 1e-5, "{bottoms:?}");
         assert!(
-            lift_edit(&spatial, 0.85, 5.0, None).is_none(),
+            lift_edit(&spatial, 0.9, 5.0, None).is_none(),
             "nothing left to lift"
         );
     }

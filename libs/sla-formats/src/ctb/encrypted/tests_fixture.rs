@@ -20,7 +20,7 @@ use crate::ctb::page_address::PAGE_BYTES;
 use crate::ctb::{layer_xor, rle7};
 
 const FIXTURE: &[u8] = include_bytes!(
-    "../../../tests/fixtures/official/chitubox-ctb-v5enc/orientation-test-plate-z-asymmetric.ctb"
+    "../../../tests/fixtures/official/chitubox-ctb-encrypted/orientation-test-plate-z-asymmetric.ctb"
 );
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {

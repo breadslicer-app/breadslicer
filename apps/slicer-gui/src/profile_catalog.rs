@@ -28,7 +28,7 @@ use std::thread::JoinHandle;
 use sc_print_primitives::{BuildVolume, MaterialId, OutputFormatBindings, PrinterId};
 pub use sc_print_profiles::{CalibrationCoverage, ProfileSource};
 use sc_print_profiles::{
-    CalibrationTarget, MaterialProfile, PrinterProfile, ProfileLibraries, generic_printer_id,
+    CalibrationTarget, MaterialProfile, PrinterProfile, ProfileLibraries, any_printer_id,
     list_material_extension_ids, list_material_ids, list_printer_ids,
     load_material_extension_from_library, load_material_profile_from_library,
     load_printer_profile_from_library,
@@ -215,14 +215,14 @@ impl ProfileCatalog {
     }
 
     /// Returns the printer to treat as the default while the user has chosen
-    /// none (a fresh install with no persisted default): the Generic Machine
+    /// none (a fresh install with no persisted default): the any-printer profile
     /// when the catalog holds it, else the first printer in catalog order, else
     /// `None` for an empty catalog. It is a display and envelope default only;
     /// nothing writes it to the user's settings.
     pub fn first_run_default_printer(&self) -> Option<PrinterId> {
         self.printers
             .iter()
-            .find(|entry| &entry.id == generic_printer_id())
+            .find(|entry| &entry.id == any_printer_id())
             .or_else(|| self.printers.first())
             .map(|entry| entry.id.clone())
     }

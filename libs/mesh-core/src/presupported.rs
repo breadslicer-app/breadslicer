@@ -46,7 +46,7 @@ use rayon::prelude::*;
 
 use crate::indexed_mesh::{IndexedMesh, MeshMetadata, MeshRole};
 use crate::primitives::{IndexedTriangle, Vertex};
-use crate::shells::FaceShells;
+use crate::shells::{FRAGMENT_MAX_FACES, FRAGMENT_MAX_VOLUME_MM3, FaceShells};
 
 /// The name the mesh of the imported supports carries: what tells it from
 /// a model wherever models are told apart from supports.
@@ -841,7 +841,9 @@ fn sort(mesh: &IndexedMesh, shells: &FaceShells) -> Sorted {
         }
     }
     for i in 0..nb {
-        if cls[i] == Class::Unsorted && (m[i].faces < 4 || avol[i] < 1e-4) {
+        if cls[i] == Class::Unsorted
+            && (m[i].faces <= FRAGMENT_MAX_FACES || avol[i] < FRAGMENT_MAX_VOLUME_MM3)
+        {
             cls[i] = Class::Fragment;
         }
     }

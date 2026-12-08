@@ -314,7 +314,6 @@ export component MainWindow inherits Window {
     in property <bool> support-bracing: true;
     in property <int> support-raft-index: 0;
     in property <float> support-raft-thickness;
-    in property <bool> support-raft-wall: true;
     in property <bool> support-raft-pads;
     in property <float> support-raft-holes;
     in property <bool> support-raft-tabs;
@@ -650,7 +649,7 @@ export component MainWindow inherits Window {
     in property <float> hollow-wall: 2;
     // The wall the selected model's size calls for (HollowRun).
     in property <float> hollow-recommended-wall: 2;
-    in property <float> hollow-voxel: 0.65;
+    in property <float> hollow-voxel: 0.7;
     in property <float> hollow-min-width: 2;
     in property <int> hollow-fill-index: 0;
     in property <float> hollow-strut-spacing: 8;
@@ -3874,7 +3873,6 @@ export component MainWindow inherits Window {
                                     bracing: root.support-bracing;
                                     raft-index: root.support-raft-index;
                                     raft-thickness: root.support-raft-thickness;
-                                    raft-wall: root.support-raft-wall;
                                     raft-pads: root.support-raft-pads;
                                     raft-holes: root.support-raft-holes;
                                     raft-tabs: root.support-raft-tabs;

@@ -146,23 +146,23 @@ mod pw0_tests {
 
     #[test]
     fn a_long_black_run_splits_at_the_limit() {
-        let encoded = encode(&[run(0, 5000)]);
-        assert_eq!(encoded, [0x0f, 0xff, 0x03, 0x89]);
+        let encoded = encode(&[run(0, 6000)]);
+        assert_eq!(encoded, [0x0f, 0xff, 0x07, 0x71]);
     }
 
     #[test]
     fn white_runs_carry_the_white_code() {
-        assert_eq!(encode(&[run(255, 3)]), [0xf0, 0x03]);
+        assert_eq!(encode(&[run(255, 7)]), [0xf0, 0x07]);
     }
 
     #[test]
     fn greys_keep_their_high_nibble_in_runs_of_up_to_15() {
-        assert_eq!(encode(&[run(0x87, 20)]), [0x8f, 0x85]);
+        assert_eq!(encode(&[run(0x93, 22)]), [0x9f, 0x97]);
     }
 
     #[test]
     fn neighbouring_runs_with_one_nibble_merge() {
-        assert_eq!(encode(&[run(0x81, 2), run(0x8e, 3)]), [0x85]);
+        assert_eq!(encode(&[run(0xa2, 4), run(0xab, 6)]), [0xaa]);
     }
 
     /// #43: a PW0 image keeps each grey's high nibble, `(v >> 4) × 17`:

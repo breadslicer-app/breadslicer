@@ -1,10 +1,10 @@
 [identity]
-id = "anycubic-photon-mono-x-6k-m3-plus"
+id = "anycubic-photon-m3-plus"
 manufacturer = "Anycubic"
 family = "Photon"
-name = "Photon Mono X 6K / M3 Plus"
+name = "Photon M3 Plus"
 profile_version = "1.0.0"
-image_asset_path = "images/anycubic-photon-mono-x-6k-m3-plus.png"
+image_asset_path = "images/anycubic-photon-m3-plus.png"
 
 [hardware.build_volume]
 x_mm = 198.15

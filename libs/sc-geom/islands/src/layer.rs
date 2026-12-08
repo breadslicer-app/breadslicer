@@ -56,9 +56,8 @@ impl Layer {
 /// A full cell was measured too: it hides the one-layer ledges a flank
 /// leaning out at the rule's angle shows every few layers, but it also lets
 /// a ledge that does stick out past the hold distance go unseen on some
-/// layers, and it brought the island count of reference miniatures about
-/// 40 % under the scan this one replaces, where half a cell lands within
-/// about 10 %.
+/// layers, and on reference miniatures it lost real islands half a cell
+/// keeps.
 const HOLD_SLACK_CELLS: f64 = 0.5;
 
 /// The plan neighbourhood within which material of the layer below holds a

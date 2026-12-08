@@ -217,8 +217,7 @@ fn quantile(sorted: &[f32], q: f32) -> f32 {
 
 /// The preview's wall is the one asked for: the median within 0.01 mm, the
 /// thinnest within the interpolation between voxel centres (#265). The
-/// chamfer field gave a median of 2.29 mm here, and as little as 1.93 mm
-/// at a 0.3 mm voxel. The result's cavity is the preview's (#29).
+/// result's cavity is the preview's (#29).
 #[test]
 fn the_wall_is_the_requested_one() {
     let request = GridAsk {

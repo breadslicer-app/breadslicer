@@ -108,7 +108,7 @@ fn posed_soup(mesh: &IndexedMesh, pose: &AffineTransform3D) -> Vec<f32> {
 }
 
 fn engine_calls_it_an_overhang(soup: &[f32], angle_deg: f32) -> bool {
-    let corners: Vec<[f32; 3]> = soup.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let corners: Vec<[f32; 3]> = soup.as_chunks::<3>().0.to_vec();
     let triangles: Vec<[u32; 3]> = (0..corners.len() as u32 / 3)
         .map(|f| [3 * f, 3 * f + 1, 3 * f + 2])
         .collect();

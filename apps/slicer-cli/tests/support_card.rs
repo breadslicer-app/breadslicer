@@ -3,11 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-//! The support scorecard (#234) of Breadslicer's own engine: the same
-//! corpus, printer, slicing and review as `support_scorecard` (the earlier
-//! engine's), and the columns both have under the same names, so the two
-//! TSVs compare column by column. Ignored by default: the corpus is a local
-//! list of third-party files.
+//! The support scorecard (#234): a corpus of scenes, a printer, their
+//! slicing and review, one TSV row per scene, so two builds compare column
+//! by column. Ignored by default: the corpus is a local list of
+//! third-party files.
 //!
 //! ```text
 //! SUPPORT_CARD=<corpus.tsv> SUPPORT_CARD_OUT=<out.tsv> cargo test \
@@ -15,7 +14,7 @@
 //!     -- --ignored --nocapture
 //! ```
 //!
-//! - `SUPPORT_CARD`: the corpus, as `support_scorecard` reads it.
+//! - `SUPPORT_CARD`: the corpus, a TSV of scene name and file path.
 //! - `SUPPORT_CARD_OUT`: 1 TSV row per scene there.
 //! - `SUPPORT_CARD_ONLY`: comma-separated scene names to measure.
 //! - `SUPPORT_CARD_PRESET`: `minis` (the default), `figures70` or `figures`.

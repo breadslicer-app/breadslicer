@@ -550,7 +550,7 @@ fn a_requested_height_resolves_even_without_a_material_layer_height() {
 fn per_printer_calibrated_values_populate_picked_fields() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -598,7 +598,7 @@ retract_speed_mm_min = 150.0
 fn per_printer_wins_over_defaults_for_bottom_layer_count() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -631,7 +631,7 @@ bottom_layer_count = 8
 fn defaults_fill_bottom_layer_count_when_per_printer_does_not() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -667,7 +667,7 @@ normal_exposure_sec = 2.5
 fn defaults_fill_scale_compensation_without_emitting_record() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -704,7 +704,7 @@ scale_compensation_pct = { x = 0.5, y = 0.5, z = 0.0 }
 fn intent_target_layer_height_passes_through_with_derived_record_and_warning() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -738,7 +738,7 @@ target_layer_height_mm = 0.05
 fn intent_target_energy_density_derives_normal_exposure() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -772,7 +772,7 @@ target_energy_density_mj_per_cm2 = 15.0
 fn per_printer_normal_exposure_blocks_intent_derivation() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -806,7 +806,7 @@ normal_exposure_sec = 2.5
 fn bottom_exposure_is_not_derived_from_energy_density() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -826,7 +826,7 @@ target_energy_density_mj_per_cm2 = 15.0
 fn normal_exposure_derivation_skips_silently_without_light_intensity() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -857,7 +857,7 @@ target_energy_density_mj_per_cm2 = 15.0
 fn normal_exposure_derivation_skips_silently_without_target_energy_density() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -877,7 +877,7 @@ target_layer_height_mm = 0.05
 fn printer_not_in_per_printer_map_falls_through_to_defaults_and_intent_only() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -919,7 +919,7 @@ const GENERIC_PRINTER: &str = r#"
 id = "any-printer"
 manufacturer = "SoulCrafted"
 family = "Generic"
-name = "Generic Machine"
+name = "Any Printer"
 profile_version = "1.0.0"
 
 [hardware]
@@ -944,7 +944,7 @@ fn generic_printer() -> PrinterProfile {
 
 const GENERIC_CALIBRATED_MATERIAL: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -1001,7 +1001,7 @@ fn generic_block_applies_to_a_printer_without_its_own_block() {
 fn own_block_wins_over_the_generic_block() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -1046,7 +1046,7 @@ fn own_block_gaps_do_not_fall_to_the_generic_block() {
     // own block leaves unset.
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -1150,7 +1150,7 @@ fn resolve_layer_height_is_unchanged_by_a_generic_block() {
 fn empty_material_with_minimal_intent_produces_no_picked_values() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -1901,7 +1901,7 @@ fn override_on_layer_height_below_half_a_step_snaps_up_to_one_step() {
 
 const FULLY_CALIBRATED_MATERIAL: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2177,7 +2177,7 @@ fn a_declared_bottom_second_stage_records_each_of_its_numbers() {
 fn resolve_errors_with_missing_required_field_when_no_layer_present() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2199,7 +2199,7 @@ profile_version = "1.0.0"
 fn resolve_reports_first_missing_field_in_material_resolved_field_order() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2226,7 +2226,7 @@ profile_version = "1.0.0"
 fn resolve_collects_records_from_each_pipeline_layer() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2307,7 +2307,7 @@ lift_speed_range_mm_min = { min = 60.0, max = 300.0 }
 "#;
     let material_toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2390,7 +2390,7 @@ lift_speed_range_mm_min = { min = 60.0, max = 300.0 }
 fn resolve_returns_collected_warnings_in_assembled_config() {
     let toml = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2547,7 +2547,7 @@ fn material_at_light_pwm(pwm_percent: &str) -> EffectiveMaterial {
     material(&format!(
         r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -2593,7 +2593,7 @@ fn a_light_nobody_dialled_down_derives_at_full_power() {
         &material(
             r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"

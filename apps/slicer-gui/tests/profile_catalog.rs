@@ -914,9 +914,9 @@ fn indices_locate_entries_by_id() {
 }
 
 #[test]
-fn first_run_default_prefers_the_generic_machine() {
+fn first_run_default_prefers_the_any_printer_profile() {
     let bundled = tempfile::tempdir().unwrap();
-    // The generic machine sorts last by (manufacturer, name) here, so a
+    // The any-printer sorts last by (manufacturer, name) here, so a
     // preference for it cannot be a sort-order accident.
     write_printer(
         bundled.path(),
@@ -930,7 +930,7 @@ fn first_run_default_prefers_the_generic_machine() {
         bundled.path(),
         "any-printer",
         "Generic",
-        "Generic Machine",
+        "Any Printer",
         (120.0, 68.0, 130.0),
         None,
     );
@@ -984,7 +984,7 @@ fn effective_default_prefers_the_explicit_choice() {
         bundled.path(),
         "any-printer",
         "Generic",
-        "Generic Machine",
+        "Any Printer",
         (120.0, 68.0, 130.0),
         None,
     );
@@ -1012,7 +1012,7 @@ fn effective_default_falls_back_to_the_first_run_default_when_unset() {
         bundled.path(),
         "any-printer",
         "Generic",
-        "Generic Machine",
+        "Any Printer",
         (120.0, 68.0, 130.0),
         None,
     );

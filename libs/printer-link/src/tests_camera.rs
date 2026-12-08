@@ -253,8 +253,7 @@ fn rtsp_connection(
                  Content-Length: 0\r\n\r\n"
             ),
             "PLAY" => format!("RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 12345678\r\n\r\n"),
-            // As RTSP has it, a TEARDOWN is matched by its session id,
-            // whichever connection it comes on.
+            // A TEARDOWN names the session it ends (RFC 2326).
             "TEARDOWN" => {
                 let session = header("Session: ");
                 keep.lock().unwrap().torn_down.push(session.clone());

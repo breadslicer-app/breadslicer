@@ -189,8 +189,20 @@ fn the_lift_is_never_under_the_auto_lift() {
 fn legacy_names_and_generators_are_read() {
     assert!(is_support_mesh_name("Supports (earlier)"));
     assert!(is_support_mesh_name("Supports"));
-    assert!(is_support_generator("df"));
-    assert!(is_support_generator("breadslicer"));
+    // An earlier document comes back whatever its generator was called; a
+    // document of this version only from this engine.
+    assert!(is_support_generator(
+        "earlier",
+        SUPPORT_DOCUMENT_VERSION - 1
+    ));
+    assert!(is_support_generator(
+        "breadslicer",
+        SUPPORT_DOCUMENT_VERSION
+    ));
+    assert!(!is_support_generator(
+        "someone-else",
+        SUPPORT_DOCUMENT_VERSION
+    ));
     assert!(is_any_support_mesh_name("Raft"));
     assert!(is_any_support_mesh_name(IMPORTED_SUPPORTS_NAME));
     assert!(!is_any_support_mesh_name("Wolverine"));

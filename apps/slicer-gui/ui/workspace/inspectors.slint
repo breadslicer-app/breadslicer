@@ -2049,7 +2049,7 @@ export component HollowInspector inherits VerticalLayout {
             label: @tr("Inspector" => "Inside");
             Segmented {
                 width: 190px;
-                options: [@tr("Inspector" => "Empty"), @tr("Inspector" => "Lattice"), @tr("Inspector" => "Pillars")];
+                options: [@tr("Inspector" => "Empty"), @tr("Inspector" => "Lattice"), @tr("Inspector" => "Columns")];
                 current: root.fill-index;
                 picked(i) => {
                     root.option-changed(3, i);
@@ -2057,7 +2057,7 @@ export component HollowInspector inherits VerticalLayout {
             }
         }
         if root.fill-index != 0: NumberField {
-            label: @tr("Inspector" => "Cell size");
+            label: @tr("Inspector" => "Strut spacing");
             unit: "mm";
             value: root.strut-spacing;
             committed(v) => {
@@ -2065,7 +2065,7 @@ export component HollowInspector inherits VerticalLayout {
             }
         }
         if root.fill-index != 0: NumberField {
-            label: @tr("Inspector" => "Beam radius");
+            label: @tr("Inspector" => "Strut radius");
             unit: "mm";
             value: root.strut-radius;
             committed(v) => {
@@ -2284,7 +2284,6 @@ export component SupportsInspector inherits VerticalLayout {
     in property <bool> bracing;
     in property <int> raft-index;
     in property <float> raft-thickness;
-    in property <bool> raft-wall;
     // A solid raft's other shapes (#138, #99).
     in property <bool> raft-pads;
     in property <float> raft-holes;
@@ -3466,14 +3465,6 @@ export component SupportsInspector inherits VerticalLayout {
             }
         }
         CheckBox {
-            text: @tr("Inspector" => "Crenelated wall");
-            checked: root.raft-wall;
-            enabled: root.raft-index == 0;
-            toggled => {
-                root.option-changed(11, self.checked ? 1 : 0);
-            }
-        }
-        CheckBox {
             text: @tr("Inspector" => "A pad under each support");
             checked: root.raft-pads;
             enabled: root.raft-index == 0;
@@ -3540,7 +3531,7 @@ export component SupportsInspector inherits VerticalLayout {
             }
         }
         Note {
-            text: @tr("Inspector" => "Built-in presets cannot be deleted. Presets are saved as TOML files in the app data folder.");
+            text: @tr("Inspector" => "The presets that ship stay; yours are kept as TOML files in the app data folder.");
         }
     }
 

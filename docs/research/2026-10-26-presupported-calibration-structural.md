@@ -72,7 +72,7 @@ Three surveys Damian asked for. They are proposals to decide on. Each one has it
 **Per-layer forces:**
 - **Film peel:** the dominant one, and ~linear with area.
   - AmeraLabs with a load cell: ~12 kPa with ACF and 13–19 kPa with FEP depending on thickness. A 2000 mm² layer gives ~30 N.
-- **Suction** from undrained cups: can approach ~100 kPa over their area. The support engine already computes `cup_area_mm2`, but does not turn it into a force.
+- **Suction** from undrained cups: can approach ~100 kPa over their area. The review already measures the cups' area, but does not turn it into a force.
 - **Viscous drag:** treated as a calibrated multiplier.
 - **Gravity:** submerged it barely counts; out of the resin it is ~1 N per 100 g, and only matters through leverage.
 

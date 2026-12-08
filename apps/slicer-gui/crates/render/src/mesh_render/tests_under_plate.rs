@@ -25,9 +25,8 @@ use crate::under_plate::under_plate_fade;
 
 const BV: BuildVolume = NO_PRINTER_BUILD_VOLUME;
 const SIZE: u32 = 64;
-/// The rafts' top the tests hand the renderer: the default raft's plate and
-/// wall.
-const RAFT_TOP_MM: f32 = 0.85;
+/// The rafts' top the tests hand the renderer: a raft 0.9 mm tall.
+const RAFT_TOP_MM: f32 = 0.9;
 
 fn renderer() -> Option<Renderer> {
     let (device, queue) = shared_test_device()?;

@@ -8,9 +8,9 @@
 //! and decodes its pictures (H.264 with OpenH264, or JPEG), so nothing is
 //! downloaded or run besides the app.
 //!
-//! A printer streams to only a few viewers at once, and each connection it
-//! refuses costs it: a refusal is said, never retried in a loop, and the
-//! stream is torn down and turned off when the view closes.
+//! A refusal is said, never retried in a loop, and the stream is torn down
+//! and turned off when the view closes, so the camera is left as it was
+//! found.
 
 use std::fmt;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use crate::sdcp::{self, Printer};
 /// How long the printer may take to describe its stream.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 /// How long the first picture may take to come.
-const FIRST_PICTURE_TIMEOUT: Duration = Duration::from_secs(12);
+const FIRST_PICTURE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the first picture may take over UDP before TCP is tried: a
 /// firewall that drops the datagrams shows as nothing coming.
 const FIRST_UDP_PICTURE_TIMEOUT: Duration = Duration::from_secs(6);
@@ -39,8 +39,8 @@ const FIRST_UDP_PICTURE_TIMEOUT: Duration = Duration::from_secs(6);
 const QUIET_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the stream is looked at for a stop.
 const CANCEL_POLL: Duration = Duration::from_millis(200);
-/// How long a closing stream waits for its TEARDOWN: a printer serves few
-/// streams at once, so ending each one properly is worth the wait.
+/// How long a closing stream waits for its TEARDOWN, so the next view
+/// starts on a camera the last one has let go of.
 const TEARDOWN_WAIT: Duration = Duration::from_secs(5);
 /// Pictures handed on at most this often (about 15 a second): every one is
 /// decoded, since each H.264 picture builds on the ones before.
@@ -166,9 +166,10 @@ pub fn watch_stream(
         .build()
         .map_err(|err| CameraError::Stream(err.to_string()))?;
     let group = Arc::new(SessionGroup::default());
-    // UDP first: the printers' boards (Chitu) stream only that way, and answer
-    // a request for TCP without the channels to read it on. TCP once after,
-    // for a camera that serves only TCP or a network that drops datagrams.
+    // UDP first: the tester's Mars 5 Ultra streams only that way, and answered
+    // a request for TCP without the channels to read it on (#633). TCP once
+    // after, for a camera that serves only TCP or a network that drops
+    // datagrams.
     let mut udp_failure = None;
     for (transport, first_picture) in [
         (
@@ -185,8 +186,8 @@ pub fn watch_stream(
             cancel,
             on_event,
         ));
-        // The session sends its TEARDOWN as it drops: give it the time to go,
-        // so a printer with few streams has this one back before the next.
+        // The session sends its TEARDOWN as it drops: give it the time to go
+        // before the next attempt starts.
         let _ = runtime
             .block_on(async { tokio::time::timeout(TEARDOWN_WAIT, group.await_teardown()).await });
         match attempt {
@@ -258,8 +259,8 @@ async fn play(
     let options = SessionOptions::default()
         .user_agent("Breadslicer".to_owned())
         .session_group(group)
-        // Always, over TCP too: a session that failed after SETUP still
-        // counts against the printer's few streams until torn down.
+        // Always, over TCP too: a session that failed after SETUP is still
+        // open on the printer until it is torn down.
         .teardown(TeardownPolicy::Always)
         .receiver_reports(ReceiverReportPolicy::Always);
     let mut session = tokio::time::timeout(CONNECT_TIMEOUT, Session::describe(url, options))

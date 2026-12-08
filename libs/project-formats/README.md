@@ -84,7 +84,7 @@ use sc_project_formats::{EmbedProfiles, EmbeddedProfile, ProjectFileType, Projec
 
 let payload = ProjectPayload {
     printer: Some("elegoo-saturn-4-ultra".parse()?),
-    resin: Some("sirayatech-blu-saturn4".parse()?),
+    resin: Some("testcorp-blu-saturn4".parse()?),
     first_layer_height: None,
     embedded: vec![EmbeddedProfile::Printer {
         id: "elegoo-saturn-4-ultra".parse()?,

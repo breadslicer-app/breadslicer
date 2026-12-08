@@ -23,7 +23,7 @@ use crate::runs::Run;
 use crate::tip_plan::IslandPixels;
 
 /// One stretch of a support's tip, in printer-frame millimetres: a cone cut
-/// flat at both ends, from one circle to another. A tip with a break-point
+/// flat at both ends, from one circle to another. A tip with a
 /// neck is two: the neck and the cone above it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TipCone {

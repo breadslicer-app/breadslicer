@@ -683,7 +683,7 @@ pub(crate) fn restore_supports(
     let mut drawings = sc_geom::supports::Drawings::default();
     for document in documents {
         if document.version < SUPPORT_DOCUMENT_VERSION
-            && sc_geom::supports::is_support_generator(&document.generator)
+            && sc_geom::supports::is_support_generator(&document.generator, document.version)
         {
             match remake(scene, &document) {
                 Ok(made) => {
@@ -734,7 +734,7 @@ fn rebuild(
     document: &SupportDocument,
     drawings: &mut sc_geom::supports::Drawings,
 ) -> Result<Vec<RestoredSet>, String> {
-    if !sc_geom::supports::is_support_generator(&document.generator) {
+    if !sc_geom::supports::is_support_generator(&document.generator, document.version) {
         return Err(format!(
             "the supports were made by an unknown generator, \"{}\"",
             document.generator

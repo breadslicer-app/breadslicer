@@ -5,8 +5,8 @@
 
 use sc_print_primitives::PrinterId;
 
+use super::any_printer::any_printer_id;
 use super::calibration_target::CalibrationTarget;
-use super::generic_machine::generic_printer_id;
 use super::material_profile::MaterialProfile;
 
 fn printer_id(raw: &str) -> PrinterId {
@@ -16,7 +16,7 @@ fn printer_id(raw: &str) -> PrinterId {
 #[test]
 fn from_printer_maps_the_generic_id_to_generic() {
     assert_eq!(
-        CalibrationTarget::from_printer(generic_printer_id()),
+        CalibrationTarget::from_printer(any_printer_id()),
         CalibrationTarget::Generic,
     );
 }
@@ -47,10 +47,7 @@ fn printer_payload_is_never_the_generic_id() {
         CalibrationTarget::from(printer_id("any-printer")),
         CalibrationTarget::Generic,
     );
-    assert_eq!(
-        CalibrationTarget::Generic.printer_id(),
-        generic_printer_id()
-    );
+    assert_eq!(CalibrationTarget::Generic.printer_id(), any_printer_id());
 }
 
 #[test]

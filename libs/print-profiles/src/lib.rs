@@ -24,11 +24,11 @@
 //!   per-print overrides into a [`ResolvedPrintConfig`], with
 //!   per-value provenance and warnings.
 
+pub mod any_printer;
 pub mod calibration_coverage;
 mod calibration_notes;
 pub mod calibration_target;
 pub mod effective_material;
-pub mod generic_machine;
 pub mod image_asset_ref;
 pub mod import;
 pub mod library;
@@ -51,8 +51,8 @@ pub mod printer_hardware;
 pub mod printer_identity;
 pub mod printer_profile;
 pub mod printer_time_calibration;
-pub mod profile_origin;
 pub mod profile_libraries;
+pub mod profile_origin;
 pub mod resolve_error;
 pub mod resolve_warning;
 pub mod resolved_field;
@@ -63,10 +63,10 @@ pub mod second_travel_stage;
 pub mod value_source;
 pub mod writer;
 
+pub use any_printer::any_printer_id;
 pub use calibration_coverage::CalibrationCoverage;
 pub use calibration_target::{CalibrationTarget, SpecificPrinterId};
 pub use effective_material::{EffectiveMaterial, MaterialExtensionIssue};
-pub use generic_machine::generic_printer_id;
 pub use image_asset_ref::{ImageAssetRef, NonLibraryRelativeImageRefError};
 pub use library::{UserLibraryDirError, user_library_dir};
 pub use listing::{
@@ -100,15 +100,15 @@ pub use printer_hardware::{EnvelopeAxisMismatch, PrinterHardware};
 pub use printer_identity::PrinterIdentity;
 pub use printer_profile::{PrinterProfile, PrinterProfileReservedInstanceSection};
 pub use printer_time_calibration::PrinterTimeCalibration;
-pub use profile_origin::ProfileOrigin;
 pub use profile_libraries::{ProfileLibraries, ProfileSource};
+pub use profile_origin::ProfileOrigin;
 pub use resolve_error::ResolveError;
 pub use resolve_warning::{FallbackLevel, IntentSource, ResolveWarning, SnapReason};
 pub use resolved_field::ResolvedField;
 pub use resolved_print_config::ResolvedPrintConfig;
 pub use resolver::{
-    UNCALIBRATED_BOTTOM_LAYER_COUNT, UNCALIBRATED_TRANSITION_LAYER_COUNT, resolve, resolve_layer_height, resolve_scale_compensation,
-    snap_to_z_step,
+    UNCALIBRATED_BOTTOM_LAYER_COUNT, UNCALIBRATED_TRANSITION_LAYER_COUNT, resolve,
+    resolve_layer_height, resolve_scale_compensation, snap_to_z_step,
 };
 pub use scene_overrides::SceneOverrides;
 pub use second_travel_stage::SecondTravelStage;

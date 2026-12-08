@@ -42,7 +42,7 @@ z_step_mm = 0.01
 
 const VALID_MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 name = "Blu"
 family = "standard"
@@ -59,7 +59,7 @@ const EXTENSION_TOML: &str = r#"
 extension = true
 
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 name = "Blu"
 family = "standard"
@@ -96,7 +96,7 @@ fn printer_id() -> PrinterId {
 }
 
 fn material_id() -> MaterialId {
-    MaterialId::new("sirayatech-blu").unwrap()
+    MaterialId::new("testcorp-blu").unwrap()
 }
 
 /// A user root plus 2 bundled roots inside `dir`, all existing but
@@ -251,7 +251,7 @@ fn load_printer_by_id_with_no_roots_renders_an_explicit_not_found_message() {
 fn load_material_by_id_reaches_a_second_bundled_root() {
     let dir = tempfile::tempdir().unwrap();
     let (libraries, _user, _bundled_a, bundled_b) = three_roots(dir.path());
-    write_material(&bundled_b, "sirayatech-blu", VALID_MATERIAL_TOML);
+    write_material(&bundled_b, "testcorp-blu", VALID_MATERIAL_TOML);
 
     let profile = libraries.load_material_by_id(&material_id()).unwrap();
     assert_eq!(profile.identity.brand.as_str(), "Siraya Tech");
@@ -267,7 +267,7 @@ fn load_material_by_id_not_found_lists_every_attempted_path_in_order() {
         LoadMaterialProfileByIdError::NotFoundAnywhere { attempted } => {
             let expected: Vec<PathBuf> = [&user, &bundled_a, &bundled_b]
                 .into_iter()
-                .map(|root| root.join("materials").join("sirayatech-blu.toml"))
+                .map(|root| root.join("materials").join("testcorp-blu.toml"))
                 .collect();
             assert_eq!(attempted, &expected);
             let msg = format!("{err}");
@@ -294,8 +294,8 @@ fn load_material_by_id_with_no_roots_renders_an_explicit_not_found_message() {
 fn effective_material_by_id_composes_the_user_extension_over_a_bundled_base() {
     let dir = tempfile::tempdir().unwrap();
     let (libraries, user, bundled_a, _bundled_b) = three_roots(dir.path());
-    write_material(&bundled_a, "sirayatech-blu", VALID_MATERIAL_TOML);
-    write_extension(&user, "sirayatech-blu", EXTENSION_TOML);
+    write_material(&bundled_a, "testcorp-blu", VALID_MATERIAL_TOML);
+    write_extension(&user, "testcorp-blu", EXTENSION_TOML);
 
     let (effective, issues) = libraries.effective_material_by_id(&material_id()).unwrap();
     assert!(issues.is_empty(), "issues: {issues:?}");
@@ -314,7 +314,7 @@ fn effective_material_by_id_without_a_user_root_yields_the_base_with_no_issues()
     let dir = tempfile::tempdir().unwrap();
     let bundled = dir.path().join("bundled");
     fs::create_dir_all(&bundled).unwrap();
-    write_material(&bundled, "sirayatech-blu", VALID_MATERIAL_TOML);
+    write_material(&bundled, "testcorp-blu", VALID_MATERIAL_TOML);
     let libraries = ProfileLibraries::new(None, vec![bundled.clone()]);
 
     let (effective, issues) = libraries.effective_material_by_id(&material_id()).unwrap();
@@ -327,8 +327,8 @@ fn effective_material_by_id_without_a_user_root_yields_the_base_with_no_issues()
 fn effective_material_by_id_reports_an_unreadable_extension_and_degrades() {
     let dir = tempfile::tempdir().unwrap();
     let (libraries, user, bundled_a, _bundled_b) = three_roots(dir.path());
-    write_material(&bundled_a, "sirayatech-blu", VALID_MATERIAL_TOML);
-    write_extension(&user, "sirayatech-blu", "not valid toml [");
+    write_material(&bundled_a, "testcorp-blu", VALID_MATERIAL_TOML);
+    write_extension(&user, "testcorp-blu", "not valid toml [");
 
     let (effective, issues) = libraries.effective_material_by_id(&material_id()).unwrap();
     let base = libraries.load_material_by_id(&material_id()).unwrap();
@@ -336,7 +336,7 @@ fn effective_material_by_id_reports_an_unreadable_extension_and_degrades() {
     assert_eq!(issues.len(), 1, "issues: {issues:?}");
     match &issues[0] {
         MaterialExtensionIssue::ExtensionUnreadable { path, cause } => {
-            assert!(path.ends_with("materials/extensions/sirayatech-blu.toml"));
+            assert!(path.ends_with("materials/extensions/testcorp-blu.toml"));
             assert!(!cause.is_empty());
         }
         other => panic!("expected ExtensionUnreadable, got {other:?}"),
@@ -378,7 +378,7 @@ fn compose_with_extension_salvages_valid_pairs_next_to_an_overlap() {
         format!("{VALID_MATERIAL_TOML}\n[per_printer.\"printer-a\"]\nnormal_exposure_sec = 2.5\n");
     let extension_toml =
         format!("{EXTENSION_TOML}\n[per_printer.\"printer-a\"]\nnormal_exposure_sec = 9.0\n");
-    write_extension(dir.path(), "sirayatech-blu", &extension_toml);
+    write_extension(dir.path(), "testcorp-blu", &extension_toml);
     let libraries = ProfileLibraries::new(Some(dir.path().to_path_buf()), Vec::new());
     let base: super::material_profile::MaterialProfile =
         toml_edit::de::from_str(&base_toml).unwrap();

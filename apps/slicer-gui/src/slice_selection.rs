@@ -534,8 +534,8 @@ mod slice_panel_view_tests {
         binding(FormatKind::Ctb, Some("v5"))
     }
 
-    fn ctb_v5enc() -> OutputFormatBinding {
-        binding(FormatKind::Ctb, Some("v5enc"))
+    fn ctb_encrypted() -> OutputFormatBinding {
+        binding(FormatKind::Ctb, Some("v5-encrypted"))
     }
 
     fn goo_v3_0() -> OutputFormatBinding {
@@ -578,8 +578,12 @@ mod slice_panel_view_tests {
     fn catalog() -> ProfileCatalog {
         ProfileCatalog::from_entries(
             vec![
-                printer_entry(ctb_printer(), "Alpha", vec![ctb_v5(), ctb_v5enc()]),
-                printer_entry(two_family_printer(), "Bravo", vec![goo_v3_0(), ctb_v5enc()]),
+                printer_entry(ctb_printer(), "Alpha", vec![ctb_v5(), ctb_encrypted()]),
+                printer_entry(
+                    two_family_printer(),
+                    "Bravo",
+                    vec![goo_v3_0(), ctb_encrypted()],
+                ),
             ],
             vec![
                 resin_entry(resin_a(), "Alpha Resin"),
@@ -724,7 +728,10 @@ mod slice_panel_view_tests {
         .view();
 
         assert_eq!(selected_id(view.printer()), Some(&two_family_printer()));
-        assert_eq!(offered(view.print_format()), vec![goo_v3_0(), ctb_v5enc()]);
+        assert_eq!(
+            offered(view.print_format()),
+            vec![goo_v3_0(), ctb_encrypted()]
+        );
     }
 
     #[test]
@@ -762,7 +769,7 @@ mod slice_panel_view_tests {
                 output_format: Some(ctb_v5()),
                 ..PrintSelection::default()
             },
-            remembered: BTreeMap::from([(ctb_printer(), ctb_v5enc())]),
+            remembered: BTreeMap::from([(ctb_printer(), ctb_encrypted())]),
             ..Inputs::default()
         }
         .view();
@@ -835,7 +842,7 @@ mod slice_panel_view_tests {
         let view = Inputs {
             own: own_printer(two_family_printer()),
             defaults: default_printer(ctb_printer()),
-            remembered: BTreeMap::from([(ctb_printer(), ctb_v5enc())]),
+            remembered: BTreeMap::from([(ctb_printer(), ctb_encrypted())]),
             ..Inputs::default()
         }
         .view();

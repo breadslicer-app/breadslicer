@@ -58,7 +58,7 @@ pub(crate) fn restore_support_sets(
 ) -> Vec<SupportSet> {
     let mut sets = Vec::new();
     for document in documents {
-        let restored = if is_support_generator(&document.generator) {
+        let restored = if is_support_generator(&document.generator, document.version) {
             SupportSession::restore_sets_into(
                 scene,
                 document.leaf,

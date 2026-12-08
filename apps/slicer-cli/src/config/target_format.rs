@@ -354,7 +354,7 @@ mod target_format_tests {
             "goo@v3.0",
             "goo@v5.1",
             "ctb@v5",
-            "ctb@v5enc",
+            "ctb@v5-encrypted",
             "cxdlp@v2",
             "cxdlp@v3",
             "anycubic_zip@pwsz",
@@ -391,7 +391,7 @@ mod target_format_tests {
 
     #[test]
     fn a_family_this_build_has_no_container_for_is_refused() {
-        for name in ["lumen", "pwmx"] {
+        for name in ["future_format", "pwmx"] {
             assert!(TargetFormat::from_str(name).is_err(), "{name}");
         }
     }
@@ -410,7 +410,10 @@ mod target_format_tests {
 
     #[test]
     fn a_printer_declaring_two_families_answers_for_the_one_asked_about() {
-        let declared = declared(&[binding("ctb", Some("v5enc")), binding("goo", Some("v3.0"))]);
+        let declared = declared(&[
+            binding("ctb", Some("v5-encrypted")),
+            binding("goo", Some("v3.0")),
+        ]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::from_str("goo").unwrap(), &declared),
@@ -434,7 +437,10 @@ mod target_format_tests {
 
     #[test]
     fn a_bare_ctb_takes_the_encrypted_revision_when_both_are_listed() {
-        let declared = declared(&[binding("ctb", Some("v5")), binding("ctb", Some("v5enc"))]);
+        let declared = declared(&[
+            binding("ctb", Some("v5")),
+            binding("ctb", Some("v5-encrypted")),
+        ]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::from_str("ctb").unwrap(), &declared),
@@ -474,7 +480,7 @@ mod target_format_tests {
 
     #[test]
     fn a_spelled_revision_overrides_what_the_printer_declares() {
-        let declared = declared(&[binding("ctb", Some("v5enc"))]);
+        let declared = declared(&[binding("ctb", Some("v5-encrypted"))]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::from_str("ctb@v5").unwrap(), &declared),
@@ -486,7 +492,7 @@ mod target_format_tests {
 
     #[test]
     fn a_slice_output_settles_to_itself_whatever_the_printer_declares() {
-        let declared = declared(&[binding("ctb", Some("v5enc"))]);
+        let declared = declared(&[binding("ctb", Some("v5-encrypted"))]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::Slices(Format::PngPerLayer), &declared),

@@ -94,16 +94,7 @@ const LEFT_OUT: [&str; 2] = ["creality-ct-005-pro", "uniz-ibee"];
 
 /// The printers UVtools names differently from the profile we ship for the
 /// machine: UVtools' name, and our id.
-const SHIPPED_UNDER_ANOTHER_NAME: [(&str, &str); 3] = [
-    // One machine sold under 2 names, as our profile's name says.
-    (
-        "Anycubic Photon M3 Plus",
-        "anycubic-photon-mono-x-6k-m3-plus",
-    ),
-    (
-        "Anycubic Photon Mono X 6K",
-        "anycubic-photon-mono-x-6k-m3-plus",
-    ),
+const SHIPPED_UNDER_ANOTHER_NAME: [(&str, &str); 1] = [
     // ELEGOO sells it as the Saturn 4 Ultra; the 12K tells it from the 16K.
     ("Elegoo Saturn 4 Ultra 12K", "elegoo-saturn-4-ultra"),
 ];
@@ -453,7 +444,10 @@ impl CatalogEntry {
             ),
             "encrypted.ctb" => binding(
                 FormatKind::Ctb,
-                Some(format!("v{}enc", version.unwrap_or(CTB_DEFAULT_VERSION))),
+                Some(format!(
+                    "v{}-encrypted",
+                    version.unwrap_or(CTB_DEFAULT_VERSION)
+                )),
             ),
             "goo" => {
                 let version = version.unwrap_or(GOO_DEFAULT_VERSION);

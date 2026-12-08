@@ -801,12 +801,12 @@ mod pick_object_tests {
             direction: Vec3::Z,
         };
 
-        let past = pick_face_past_rafts(&up, &spatial, |_| true, |_| true, 0.85).unwrap();
+        let past = pick_face_past_rafts(&up, &spatial, |_| true, |_| true, 0.9).unwrap();
         assert_eq!(past.leaf, above, "supports above the raft's top are hit");
         assert!((past.t - 30.0).abs() < 1e-4, "{}", past.t);
 
         // A model is never passed by, nor anything with no raft hidden.
-        let model = pick_face_past_rafts(&up, &spatial, |_| true, |_| false, 0.85).unwrap();
+        let model = pick_face_past_rafts(&up, &spatial, |_| true, |_| false, 0.9).unwrap();
         assert_eq!(model.leaf, raft);
         let shown = pick_face_past_rafts(&up, &spatial, |_| true, |_| true, 0.0).unwrap();
         assert_eq!(shown.leaf, raft);

@@ -217,8 +217,8 @@ fn slug_of(manufacturer: &str, name: &str) -> String {
 /// move for them, in the resin settings it hands its customers.
 ///
 /// Listed here because the converter that writes these profiles has
-/// no manufacturer data for the capability and defaults it to false,
-/// so a re-import would silently take it away again.
+/// no data for the capability and defaults it to false, so a re-import
+/// would silently take it away again.
 const ELEGOO_PRINTERS_THAT_SPLIT_THEIR_TRAVEL: [&str; 11] = [
     "elegoo-jupiter",
     "elegoo-jupiter-se",
@@ -281,9 +281,9 @@ fn bundled_printer(id: &str) -> PrinterProfile {
 
 /// The Mars 5's build height in millimetres, as ELEGOO publishes it.
 ///
-/// Pinned here because the catalogue the converter reads stated 165 as
-/// of 2026-09-10, which is the Mars 5 Ultra's figure, and a ceiling
-/// that high accepts scenes the machine cannot print.
+/// Pinned here because 165 is the Mars 5 Ultra's figure, easy to take for
+/// the Mars 5's, and a ceiling that high accepts scenes the machine
+/// cannot print.
 const MARS_5_BUILD_HEIGHT_MM: f64 = 150.0;
 
 #[test]
@@ -300,9 +300,8 @@ fn the_mars_5_builds_no_taller_than_elegoo_publishes() {
 /// Every format the Mars 5 Ultra takes, in the order its profile
 /// lists them: goo first, the format the printer is made for (#751).
 ///
-/// Pinned here because the catalogue the converter reads stated a
-/// single format per machine as of 2026-09-10, so a re-import would
-/// drop whichever it does not name.
+/// Pinned here because a printer list that names one format per machine
+/// would, on a re-import, drop the other.
 const MARS_5_ULTRA_OUTPUT_FORMATS: [&str; 2] = ["goo", "ctb"];
 
 #[test]
@@ -318,10 +317,9 @@ fn the_mars_5_ultra_keeps_every_format_we_bind_it_to() {
     assert_eq!(declared, MARS_5_ULTRA_OUTPUT_FORMATS);
 }
 
-/// Pinned because the catalogue the converter reads stated
-/// `mirrorX: false` for the Mars 2 Pro as of 2026-09-10, alone among
-/// the ELEGOO machines it describes, and a part that comes out
-/// mirrored is a failure nothing in the chain reports.
+/// Pinned because a part that comes out mirrored is a failure nothing in
+/// the chain reports, and the Mars 2 Pro is the ELEGOO machine most
+/// easily set apart from the others by mistake.
 #[test]
 fn every_elegoo_printer_mirrors_x_and_not_y() {
     for printer in bundled_printers() {
@@ -339,10 +337,9 @@ fn every_elegoo_printer_mirrors_x_and_not_y() {
     }
 }
 
-/// Pinned because the dataset the Anycubic profiles were first converted
-/// from stated no mirror for them, while UVtools' printer data mirrors every
-/// Anycubic machine in X and Photon Workshop's own M7 Pro file needs it (#142,
-/// #195): text printed from an unmirrored file reads backwards.
+/// Pinned because UVtools' printer data mirrors every Anycubic machine in X
+/// and Photon Workshop's own M7 Pro file needs it (#142, #195): text printed
+/// from an unmirrored file reads backwards.
 #[test]
 fn every_anycubic_printer_mirrors_x_and_not_y() {
     for printer in bundled_printers() {
@@ -514,11 +511,9 @@ fn every_bundled_printer_id_is_the_machine_it_names() {
 /// as UVtools' printer data states them and its Anycubic writers are
 /// validated against.
 ///
-/// Pinned here because the catalogue the converter reads stated a
-/// 126.48 mm deep M7 / M7 Pro plate (its own 24.8 µm pixel says
-/// 126.976), a 297.5 x 164 mm M7 Max and no mirror for the M7 as of
-/// 2026-10-27, and a mirrored or misscaled part is a failure nothing
-/// in the chain reports. For the M7 Pro both were checked against files
+/// Pinned here because the M7 / M7 Pro plate is easily given as 126.48 mm
+/// deep (its own 24.8 µm pixel says 126.976), and a mirrored or misscaled
+/// part is a failure nothing in the chain reports. For the M7 Pro both were checked against files
 /// that print correctly: Lychee rasterises it at 24.806 µm in Y (measured
 /// against its 50 µm Halot One file of the same scene, although its header
 /// says 126.48 mm), and Photon Workshop's `.pwsz` matches ours unmirrored

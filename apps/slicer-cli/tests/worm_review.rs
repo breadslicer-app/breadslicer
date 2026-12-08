@@ -5,7 +5,7 @@
 
 //! The review on a real heavy scene (#432), against what its printer file
 //! holds: a 171 mm hollowed model, 3536 layers of a 13312 x 5120 screen, with
-//! 3057 support tips, sticks and twigs among them.
+//! 3057 support tips, those from the model to the model among them.
 //!
 //! Ignored: it needs that project, named by `BREADSLICER_WORM`, and the
 //! release build to be quick.

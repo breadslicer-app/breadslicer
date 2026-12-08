@@ -1,6 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2026 SynrgStudio
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 //! A project whose supports the earlier engine made (#909): they are made
@@ -60,7 +60,7 @@ fn slab_scene() -> (Scene, sc_scene::NodeId, sc_scene::NodeId) {
 fn earlier_document(hand_log: &str) -> Vec<u8> {
     format!(
         r#"{{"recipe":{{"layerHeightMm":0.05,"pixelPitchMm":[0.035,0.035],"options":{{}}}},
-            "idPrefix":"df1","nextId":3,"handEdited":true,"handLog":{hand_log},
+            "idPrefix":"s1","nextId":3,"handEdited":true,"handLog":{hand_log},
             "models":[{{"id":"m0","vertices":8,"triangles":12,"min":[35.0,35.0,20.0],"max":[45.0,45.0,22.0]}}],
             "state":{{"whatever":"the earlier engine kept"}}}}"#
     )
@@ -78,7 +78,7 @@ fn supports_of_the_earlier_engine_are_made_again_with_their_hand_edits() {
         vec![SupportDocument {
             model: Some(model),
             leaf,
-            generator: "df".to_owned(),
+            generator: "earlier".to_owned(),
             version: 3,
             document: earlier_document(log),
         }],
@@ -114,7 +114,7 @@ fn supports_of_the_earlier_engine_on_models_since_changed_are_left_out() {
         vec![SupportDocument {
             model: Some(model),
             leaf,
-            generator: "df".to_owned(),
+            generator: "earlier".to_owned(),
             version: 2,
             document: bytes.into_bytes(),
         }],

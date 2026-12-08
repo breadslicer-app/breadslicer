@@ -8,8 +8,7 @@
 //!   cargo test --release -p bread-hollow-engine --test bench_real_model -- --ignored --nocapture
 //! ```
 //!
-//! The model is welded, centred and scaled to `SC_BENCH_HEIGHT` mm (as the
-//! parity test does). The drain goes in from below, straight up, under the
+//! The model is welded, centred and scaled to `SC_BENCH_HEIGHT` mm. The drain goes in from below, straight up, under the
 //! cavity's lowest point; then `SC_BENCH_MANY` (8) drains that open, spread
 //! over the model, are applied together. With `SC_BENCH_FILL` the hollow has that infill
 //! (`SC_BENCH_SPACING` mm apart, `SC_BENCH_RADIUS` mm radius). Applies run `SC_BENCH_REPEAT` times (the

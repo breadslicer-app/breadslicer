@@ -11,7 +11,7 @@
 //! resolved value: autosnap when a constraint snapped a value and
 //! the relative delta exceeded the warning threshold, derivation
 //! from material intent when no calibrated value was available, a
-//! material-default fallback, the use of the generic machine's
+//! material-default fallback, the use of the any-printer
 //! calibration block in place of one for the printer itself, and a
 //! calibrated value the printer cannot act on.
 
@@ -140,7 +140,7 @@ impl std::fmt::Display for ResolveWarning {
                 write!(f, "field '{field}' is uncalibrated; it came from {from}")
             }
             Self::GenericCalibrationUsed => f.write_str(
-                "no calibration block for this printer; the generic machine block was used",
+                "no calibration block for this printer; the block for any printer was used",
             ),
             Self::SecondTravelStageJoined => f.write_str(
                 "this printer lifts in one stage; the calibrated two stages were joined into one as far as both, at the slower speed",

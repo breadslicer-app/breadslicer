@@ -35,15 +35,9 @@ use crate::source_note::SourceNote;
 /// The brand every profile is filed under.
 const BRAND: &str = "Siraya Tech";
 
-/// Machines an export names otherwise than our profile does. We ship the
-/// Photon Mono X 6K and the M3 Plus, one machine, as one profile; Siraya
-/// Tech calibrates them apart, with different values, and the profile takes
-/// the Mono X 6K's. Phrozen's 12K upgrade kit of the Mighty 8K is our
-/// Mighty 12K Upgrade.
-const NAMED_OTHERWISE: [(&str, &str); 2] = [
-    ("photonmonox6k", "anycubic-photon-mono-x-6k-m3-plus"),
-    ("sonicmighty12k", "phrozen-sonic-mighty-12k-upgrade"),
-];
+/// Machines an export names otherwise than our profile does. Phrozen's 12K
+/// upgrade kit of the Mighty 8K is our Mighty 12K Upgrade.
+const NAMED_OTHERWISE: [(&str, &str); 1] = [("sonicmighty12k", "phrozen-sonic-mighty-12k-upgrade")];
 
 /// Reads Siraya Tech's CHITUBOX exports against the printers we ship.
 #[derive(Clone, Debug)]
@@ -181,10 +175,15 @@ pub(crate) fn profile_name(profile: &str) -> Option<ProfileName> {
 }
 
 /// Siraya's product lines, by the word a resin's name opens with, and the
-/// family each is sold as on Siraya's own pages. A longer opening wins over
-/// a shorter one ("Fast Tough" over "Fast").
+/// family the vendor's own product titles sell each as (the store's resin
+/// collection, <https://siraya.tech/collections/3d-printing-resins>, read
+/// on 2026-12-08): "Fast - ABS-Like", which takes in Fast Tough, "Blu -
+/// Tough", "Magna Durable", "Tenacious - Flexible", "Rebound 55A -
+/// Fast-Rebound", "Sculpt - High Temperature Resistant", "Build - Drillable
+/// Precision", "Cast - Castable", "Simple - Water washable". Craft, a
+/// creative resin, is a standard one.
 const LINES: [(&str, &str); 9] = [
-    ("fast tough", "tough"),
+    ("fast", "abs-like"),
     ("blu", "tough"),
     ("magna", "tough"),
     ("tenacious", "flexible"),
@@ -192,7 +191,7 @@ const LINES: [(&str, &str); 9] = [
     ("sculpt", "engineering"),
     ("build", "engineering"),
     ("cast", "castable"),
-    ("fast", "abs-like"),
+    ("simple", "water-washable"),
 ];
 
 /// The family of a resin, by the product line its name opens with; a line
@@ -431,12 +430,13 @@ mod tests {
 
     #[test]
     fn a_resin_s_line_gives_its_family() {
-        assert_eq!(family_of("Fast Tough (Grey)"), "tough");
+        assert_eq!(family_of("Fast Tough (Grey)"), "abs-like");
         assert_eq!(family_of("Fast (Navy Grey)"), "abs-like");
         assert_eq!(family_of("Blu Nylon Black"), "tough");
         assert_eq!(family_of("Cast (Purple)"), "castable");
         assert_eq!(family_of("Blu (Lava Black)"), "tough");
         assert_eq!(family_of("Rebound 55A Black"), "flexible");
-        assert_eq!(family_of("Simple V2 (Grey)"), "standard");
+        assert_eq!(family_of("Simple V2 (Grey)"), "water-washable");
+        assert_eq!(family_of("Craft (High Clear)"), "standard");
     }
 }

@@ -317,7 +317,7 @@ mod print_format_tests {
         let declared = declared(&[
             zcode(),
             goo_v3_0(),
-            binding(FormatKind::Unknown("lumen".to_owned()), Some("v1")),
+            binding(FormatKind::Unknown("future_format".to_owned()), Some("v1")),
         ]);
         let model = print_format_model(&declared, None);
 
@@ -326,7 +326,7 @@ mod print_format_tests {
             model.refusals,
             vec![
                 "zcode: this build cannot write it yet".to_owned(),
-                "lumen@v1: unknown format \"lumen\"".to_owned(),
+                "future_format@v1: unknown format \"future_format\"".to_owned(),
             ],
         );
     }
@@ -386,7 +386,7 @@ mod print_format_tests {
     fn a_family_with_2_revisions_offers_its_automatic_entry_first_and_selects_it() {
         let declared = declared(&[
             binding(FormatKind::Ctb, Some("v5")),
-            binding(FormatKind::Ctb, Some("v5enc")),
+            binding(FormatKind::Ctb, Some("v5-encrypted")),
         ]);
         let model = print_format_model(&declared, None);
 
@@ -402,7 +402,7 @@ mod print_format_tests {
 
     #[test]
     fn a_printer_offering_2_families_preselects_nothing() {
-        let declared = declared(&[binding(FormatKind::Ctb, Some("v5enc")), goo_v3_0()]);
+        let declared = declared(&[binding(FormatKind::Ctb, Some("v5-encrypted")), goo_v3_0()]);
         let model = print_format_model(&declared, None);
 
         assert_eq!(model.options.len(), 2);
@@ -413,7 +413,7 @@ mod print_format_tests {
     fn a_remembered_automatic_choice_restores_the_automatic_entry() {
         let declared = declared(&[
             binding(FormatKind::Ctb, Some("v5")),
-            binding(FormatKind::Ctb, Some("v5enc")),
+            binding(FormatKind::Ctb, Some("v5-encrypted")),
             goo_v3_0(),
         ]);
         let model = print_format_model(&declared, Some(&binding(FormatKind::Ctb, None)));
@@ -426,7 +426,7 @@ mod print_format_tests {
         let plain = binding(FormatKind::Ctb, Some("v5"));
         let declared = declared(&[
             plain.clone(),
-            binding(FormatKind::Ctb, Some("v5enc")),
+            binding(FormatKind::Ctb, Some("v5-encrypted")),
             goo_v3_0(),
         ]);
         let model = print_format_model(&declared, Some(&plain));
@@ -436,7 +436,7 @@ mod print_format_tests {
 
     #[test]
     fn a_remembered_choice_no_longer_offered_selects_nothing_between_2_families() {
-        let declared = declared(&[binding(FormatKind::Ctb, Some("v5enc")), goo_v3_0()]);
+        let declared = declared(&[binding(FormatKind::Ctb, Some("v5-encrypted")), goo_v3_0()]);
         let model = print_format_model(&declared, Some(&binding(FormatKind::Goo, Some("v5.1"))));
 
         assert_eq!(model.selected, -1);
@@ -458,7 +458,7 @@ mod print_format_tests {
         let declared = declared(&[
             binding(FormatKind::Ctb, Some("v5")),
             goo_v3_0(),
-            binding(FormatKind::Ctb, Some("v5enc")),
+            binding(FormatKind::Ctb, Some("v5-encrypted")),
         ]);
         let model = print_format_model(&declared, None);
 
@@ -467,7 +467,7 @@ mod print_format_tests {
             vec![
                 binding(FormatKind::Ctb, None),
                 binding(FormatKind::Ctb, Some("v5")),
-                binding(FormatKind::Ctb, Some("v5enc")),
+                binding(FormatKind::Ctb, Some("v5-encrypted")),
                 goo_v3_0(),
             ],
         );

@@ -37,7 +37,7 @@ use sc_print_profiles::{
 };
 
 let printer = load_printer_profile_from_path("elegoo-saturn-4-ultra.toml".as_ref())?;
-let resin = load_material_profile_from_path("sirayatech-blu.toml".as_ref())?;
+let resin = load_material_profile_from_path("testcorp-blu.toml".as_ref())?;
 let material = EffectiveMaterial::from(resin);
 
 let config = resolve(&printer, &material, &SceneOverrides::default())?;

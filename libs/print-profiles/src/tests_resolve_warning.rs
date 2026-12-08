@@ -97,7 +97,7 @@ fn default_used_display_names_field() {
 fn generic_calibration_used_display_names_the_fallback() {
     assert_eq!(
         format!("{}", ResolveWarning::GenericCalibrationUsed),
-        "no calibration block for this printer; the generic machine block was used",
+        "no calibration block for this printer; the block for any printer was used",
     );
 }
 

@@ -107,8 +107,10 @@ use crate::scene_document::SceneDocument;
 /// The hollower that writes these documents.
 pub(crate) const HOLLOWER: &str = "breadslicer";
 
-/// The hollower name projects saved before 2026-11-21 carry.
-const EARLIER_HOLLOWER: &str = "df";
+/// The first document version that always names [`HOLLOWER`]: an earlier
+/// document (only Breadslicer writes them) may carry the name it gave its
+/// hollower then.
+const NAMED_SINCE_VERSION: u32 = 7;
 
 /// The newest document version this build writes and reads.
 pub(crate) const HOLLOW_DOCUMENT_VERSION: u32 = 7;
@@ -166,7 +168,7 @@ pub(crate) fn restore_hollows(scene: &Scene, documents: Vec<HollowDocument>) -> 
 }
 
 fn restore(scene: &Scene, document: &HollowDocument) -> Result<Hollowed, String> {
-    if document.hollower != HOLLOWER && document.hollower != EARLIER_HOLLOWER {
+    if document.hollower != HOLLOWER && document.version >= NAMED_SINCE_VERSION {
         return Err(format!(
             "a hollow was made by an unknown hollower, \"{}\"",
             document.hollower
@@ -305,9 +307,8 @@ fn encode(hollowed: &Hollowed) -> (u32, Vec<u8>) {
     f32s(&mut out, &[o.wall_mm, o.voxel_mm]);
     out.push(o.fill);
     f32s(&mut out, &[o.strut_spacing_mm, o.strut_radius_mm]);
-    // The smoothing the tab had before #29: the cavity is the exact wall
-    // now. Written on, which a build before it reads as its own default
-    // (off would have it chamfer the cavity, which thins the wall).
+    // A byte older builds kept for a setting the tab no longer has (#29):
+    // always written 1, never read.
     out.push(1);
     f32s(&mut out, &[o.drain_radius_mm]);
     if shapes {

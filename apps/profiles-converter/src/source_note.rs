@@ -37,8 +37,8 @@ pub enum SourceNote {
         advice: String,
     },
     /// Our own curation and the source both state a field, and they
-    /// disagree. Ours is what the profile carries, because the source
-    /// curates as we do while our figure comes from the manufacturer.
+    /// disagree. Ours is what the profile carries: our figure comes from
+    /// the manufacturer's data sheet.
     CurationOverridesTheSource {
         material: MaterialId,
         field: &'static str,

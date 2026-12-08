@@ -3486,17 +3486,17 @@ msgstr ""
 
 #: ui/workspace/inspectors.slint:2052
 msgctxt "Inspector"
-msgid "Pillars"
+msgid "Columns"
 msgstr ""
 
 #: ui/workspace/inspectors.slint:2060
 msgctxt "Inspector"
-msgid "Cell size"
+msgid "Strut spacing"
 msgstr ""
 
 #: ui/workspace/inspectors.slint:2068
 msgctxt "Inspector"
-msgid "Beam radius"
+msgid "Strut radius"
 msgstr ""
 
 #: ui/workspace/inspectors.slint:2078
@@ -4400,11 +4400,6 @@ msgstr ""
 msgctxt "Inspector"
 msgid ""
 "One raft of lines under every model of the plate, drawn again as they move."
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3480
-msgctxt "Inspector"
-msgid "Crenelated wall"
 msgstr ""
 
 #: ui/workspace/inspectors.slint:3488

@@ -220,7 +220,7 @@ fn supports_come_back_on_their_model_with_an_empty_leaf() {
     let supports = [SupportDocument {
         model: Some(model),
         leaf,
-        generator: "df".into(),
+        generator: "breadslicer".into(),
         version: 2,
         document: b"{}".to_vec(),
     }];
@@ -262,7 +262,7 @@ fn supports_whose_model_is_gone_are_refused() {
     let supports = [SupportDocument {
         model: Some(gone),
         leaf,
-        generator: "df".into(),
+        generator: "breadslicer".into(),
         version: 2,
         document: Vec::new(),
     }];
@@ -283,7 +283,7 @@ fn a_hollow_comes_back_with_its_original() {
     let hollows = [HollowDocument {
         leaf: model,
         original: original.clone(),
-        hollower: "df".into(),
+        hollower: "breadslicer".into(),
         version: 3,
         document: b"settings and drains".to_vec(),
     }];
@@ -409,14 +409,14 @@ fn a_file_saved_before_211_opens_with_its_supports_and_hollows() {
         .chunk(
             bread_format::SUPPORTS_TAG,
             1,
-            &draft_payload(support_index, "df", 1, b"{}"),
+            &draft_payload(support_index, "breadslicer", 1, b"{}"),
         )
         .unwrap();
     writer
         .chunk(
             bread_format::HOLLOWS_TAG,
             1,
-            &draft_payload(0, "df", 3, &hollow),
+            &draft_payload(0, "breadslicer", 3, &hollow),
         )
         .unwrap();
     for mesh in &file.scene.meshes {
