@@ -52,7 +52,25 @@ pub struct KeepOut {
 }
 
 impl KeepOut {
-    fn holds(&self, p: [f64; 3]) -> bool {
+    /// The cylinder from `from` to `to`, `radius_mm` wide.
+    pub fn between(from: [f64; 3], to: [f64; 3], radius_mm: f64) -> Self {
+        let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let length_mm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let axis = if length_mm > 1e-12 {
+            d.map(|v| v / length_mm)
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        KeepOut {
+            at: from,
+            axis,
+            radius_mm,
+            length_mm,
+        }
+    }
+
+    /// Whether `p` lies in the cylinder.
+    pub fn holds(&self, p: [f64; 3]) -> bool {
         let d = [p[0] - self.at[0], p[1] - self.at[1], p[2] - self.at[2]];
         let along = d[0] * self.axis[0] + d[1] * self.axis[1] + d[2] * self.axis[2];
         if !(0.0..=self.length_mm).contains(&along) {

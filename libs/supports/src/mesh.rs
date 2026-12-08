@@ -59,7 +59,7 @@ impl SupportSet {
 }
 
 /// One support's solids; the raft's top is at `top`.
-fn support(s: &Support, top: f64) -> Builder {
+pub fn support(s: &Support, top: f64) -> Builder {
     let mut out = Builder::default();
     let p = &s.profile;
     let shaft = p.shaft_mm / 2.0;

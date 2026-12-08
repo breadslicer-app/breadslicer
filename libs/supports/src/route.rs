@@ -86,7 +86,22 @@ struct Span {
     support: u32,
 }
 
-struct Router<'a> {
+/// How a tip is routed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// As a run routes it.
+    #[default]
+    Auto,
+    /// Hung from a support, or not at all (a forced attach).
+    Hang,
+    /// On a way of its own: never hung from another.
+    Own,
+}
+
+/// Routes tips one at a time against what is placed already: a run's, or a
+/// hand edit's.
+#[derive(Debug)]
+pub struct Router<'a> {
     tree: &'a Tree,
     rules: &'a Rules,
     top: f64,
@@ -96,7 +111,64 @@ struct Router<'a> {
     used_nodes: std::collections::HashSet<(i64, i64)>,
 }
 
-impl Router<'_> {
+impl<'a> Router<'a> {
+    /// A router over the model in `tree` (its footprint on the plate
+    /// `[x0, y0, x1, y1]` sets the grid), with `set` placed already.
+    pub fn new(tree: &'a Tree, rules: &'a Rules, footprint: [f64; 4], set: &SupportSet) -> Self {
+        let grid = rules.grid_mm.filter(|g| *g > 0.0).map(|g| {
+            (
+                [
+                    (footprint[0] + footprint[2]) / 2.0,
+                    (footprint[1] + footprint[3]) / 2.0,
+                ],
+                g,
+            )
+        });
+        let mut router = Router {
+            tree,
+            rules,
+            top: set.raft.top_mm(),
+            spans: Vec::new(),
+            grid,
+            used_nodes: Default::default(),
+        };
+        for s in &set.supports {
+            router.record(s);
+            // A pillar's foot takes its node.
+            if let (Some((origin, g)), End::Plate) = (router.grid, s.end) {
+                let foot = *s.path.last().expect("a path");
+                let (i, j) = (
+                    ((foot[0] - origin[0]) / g).round() as i64,
+                    ((foot[1] - origin[1]) / g).round() as i64,
+                );
+                let (x, y) = (origin[0] + i as f64 * g, origin[1] + j as f64 * g);
+                if (foot[0] - x).hypot(foot[1] - y) < 1e-6 {
+                    router.used_nodes.insert((i, j));
+                }
+            }
+        }
+        router
+    }
+
+    /// Routes `contact` with `profile`, as `mode` says, against `set` (the
+    /// supports placed). The support is not added: [`Self::record`] it once
+    /// it is.
+    pub fn place(
+        &mut self,
+        set: &SupportSet,
+        contact: &Contact,
+        profile: &Profile,
+        mode: Mode,
+    ) -> Result<Support, Why> {
+        route_one(self, set, contact, profile, mode)
+    }
+
+    /// Whether a rod from `a` to `b` of `radius` stays clear of the model,
+    /// and of every support but `except`.
+    pub fn is_clear(&self, a: P3, b: P3, radius: f64, except: &[u32]) -> bool {
+        self.clear(a, b, radius, 0.0, except)
+    }
+
     /// Whether a rod from `a` to `b` of `radius` stays clear of the model,
     /// skipping its first `skip` mm (a tip's end, which touches it).
     fn clear_of_model(&self, a: P3, b: P3, radius: f64, skip: f64) -> bool {
@@ -183,7 +255,8 @@ impl Router<'_> {
         true
     }
 
-    fn record(&mut self, support: &Support) {
+    /// Takes `support` as placed: later spans keep clear of it.
+    pub fn record(&mut self, support: &Support) {
         let radius = support.profile.shaft_mm / 2.0;
         for w in support.path.windows(2) {
             self.spans.push(Span {
@@ -214,7 +287,7 @@ fn lean_toward(n: P3, toward: P3, max_deg: f64) -> P3 {
 }
 
 /// The least distance between segments `p0 p1` and `q0 q1`.
-fn segment_distance(p0: P3, p1: P3, q0: P3, q1: P3) -> f64 {
+pub fn segment_distance(p0: P3, p1: P3, q0: P3, q1: P3) -> f64 {
     let d1 = sub(p1, p0);
     let d2 = sub(q1, q0);
     let r = sub(p0, q0);
@@ -281,24 +354,7 @@ pub fn route(
         raft: rules.raft,
         ..SupportSet::default()
     };
-    let top = rules.raft.top_mm();
-    let grid = rules.grid_mm.filter(|g| *g > 0.0).map(|g| {
-        (
-            [
-                (footprint[0] + footprint[2]) / 2.0,
-                (footprint[1] + footprint[3]) / 2.0,
-            ],
-            g,
-        )
-    });
-    let mut router = Router {
-        tree,
-        rules,
-        top,
-        spans: Vec::new(),
-        grid,
-        used_nodes: Default::default(),
-    };
+    let mut router = Router::new(tree, rules, footprint, &set);
     let mut unplaced = Vec::new();
     // Highest first: the pillars rise for the tips above, and the tips
     // below hang from them.
@@ -315,7 +371,7 @@ pub fn route(
         }
         let c = &candidates[i];
         let profile = rules.profiles[c.profile];
-        match route_one(&mut router, &set, &c.contact, &profile) {
+        match route_one(&mut router, &set, &c.contact, &profile, Mode::Auto) {
             Ok(support) => {
                 let id = set.add(support);
                 let placed = set.get(id).expect("just added").clone();
@@ -335,6 +391,7 @@ fn route_one(
     set: &SupportSet,
     contact: &Contact,
     profile: &Profile,
+    mode: Mode,
 ) -> Result<Support, Why> {
     let Some((_axis, socket)) = r.tip(contact, profile) else {
         return Err(Why::TipBlocked);
@@ -356,7 +413,12 @@ fn route_one(
     // every support but that one and the ones hung from it (they all meet
     // it there).
     let mut best: Option<(f64, u32, P3)> = None;
-    for host in &set.supports {
+    let hosts: &[Support] = if mode == Mode::Own {
+        &[]
+    } else {
+        &set.supports
+    };
+    for host in hosts {
         let (lo, hi) = host
             .path
             .iter()
@@ -414,6 +476,9 @@ fn route_one(
     // the node is nearer, sideways, than the support it would hang from.
     // A pillar takes the pull straight to the plate; a long span at 45°
     // bends under it, and hanging span on span chains the bending.
+    if mode == Mode::Hang {
+        return hang.map(|(s, _)| s).ok_or(Why::NoWay);
+    }
     let hang_reach = hang.as_ref().map_or(f64::INFINITY, |(_, d)| *d);
     if let Some((origin, g)) = r.grid {
         let (ci, cj) = (
