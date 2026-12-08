@@ -566,7 +566,9 @@ fn write_bread_with_supports(path: &Path, support_offset: [f64; 3]) -> usize {
         .unwrap()
         .sets
         .remove(0);
-    let mesh = set.mesh.expect("supports for a lifted cube");
+    let sc_geom::supports::SetDrawing::Own(mesh) = set.drawing else {
+        panic!("supports for a lifted cube");
+    };
     let triangles = mesh.faces().len();
     let mut scene = cube_at(support_offset);
     let leaf = scene

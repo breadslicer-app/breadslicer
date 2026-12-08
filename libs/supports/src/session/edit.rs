@@ -8,11 +8,11 @@
 //! the supports placed; on a refusal the session is as it was.
 
 use crate::model::{Brace, Contact, End, Origin, Profile, Support};
-use crate::options::profile_of;
-use crate::presets::{SupportSize, support_sizes};
+use crate::preset_data::{SupportSize, shipped_sizes};
 use crate::route::{Mode, Router, Why};
 use crate::session::hand::{HandEdit, StoredHow};
 use crate::session::{SupportSession, World, line_distance, named, parse, sid};
+use crate::settings::profile_of;
 use crate::shapes::Builder;
 use crate::vec3::{P3, add, length, sub, unit};
 use sc_mesh_core::IndexedMesh;
@@ -279,12 +279,12 @@ impl SupportSession {
         if let Some(shape) = &how.shape {
             return profile_of(&shape.0);
         }
-        let zones = self.recipe.options.zone_preset();
+        let zones = self.recipe.settings.zone_preset();
         if let Some(id) = &how.size {
             if let Some(size) = zones.rules.sizes.iter().find(|s| &s.id == id) {
                 return profile_of(size);
             }
-            if let Some(size) = support_sizes().iter().find(|s| &s.id == id) {
+            if let Some(size) = shipped_sizes().iter().find(|s| &s.id == id) {
                 return profile_of(size);
             }
         }

@@ -254,7 +254,7 @@ impl SupportSession {
                 }
                 HandEdit::Reshaped { at, profile } => match out.tip_at(*at) {
                     Some(id) => {
-                        let size = crate::options::size_of(profile, "");
+                        let size = crate::settings::size_of(profile, "");
                         out.reshape(&sid(id), &size)
                     }
                     None => Err(EditError::NothingThere),
@@ -283,7 +283,7 @@ fn how_of(how: &StoredHow) -> AddOptions {
     AddOptions {
         attach: how.attach,
         size: None,
-        shape: Some(crate::session::HandShape(crate::options::size_of(
+        shape: Some(crate::session::HandShape(crate::settings::size_of(
             &how.profile,
             "",
         ))),

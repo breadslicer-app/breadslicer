@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use crate::model::SupportSet;
-use crate::options::SupportOptions;
 use crate::session::{AddOptions, Geometry, ModelInput, Recipe, SupportSession};
+use crate::settings::SupportSettings;
 
 /// A slab from `lo` to `hi` as a model.
 fn slab(lo: [f32; 3], hi: [f32; 3]) -> ModelInput {
@@ -27,14 +27,14 @@ fn slab(lo: [f32; 3], hi: [f32; 3]) -> ModelInput {
 }
 
 fn empty(model: ModelInput) -> SupportSession {
-    let options = SupportOptions::default();
+    let options = SupportSettings::default();
     let raft = options.raft_model();
     SupportSession::new(
         vec![model],
         Recipe {
             layer_height_mm: 0.05,
             pixel_pitch_mm: Some([0.035, 0.035]),
-            options,
+            settings: options,
         },
         SupportSet {
             raft,
@@ -63,15 +63,15 @@ fn a_click_on_an_underside_adds_a_support_that_holds_it() {
 #[test]
 fn a_click_among_supports_of_a_run_adds_one() {
     let model = slab([10.0, 20.0, 9.0], [30.0, 30.0, 11.0]);
-    let mut options = SupportOptions::default();
-    options.raft = crate::options::RaftMode::Solid;
-    if let Some(z) = options.zones.as_mut() {
+    let mut options = SupportSettings::default();
+    options.raft = crate::settings::RaftMode::Solid;
+    if let Some(z) = options.preset.as_mut() {
         z.grid_mm = None;
     }
     let recipe = Recipe {
         layer_height_mm: 0.05,
         pixel_pitch_mm: Some([0.035, 0.035]),
-        options,
+        settings: options,
     };
     let positions = model.world_positions();
     let made = crate::generate::generate(
@@ -115,7 +115,7 @@ fn the_frame_finds_every_tip_by_where_the_review_names_it() {
     let recipe = Recipe {
         layer_height_mm: 0.05,
         pixel_pitch_mm: None,
-        options: SupportOptions::default(),
+        settings: SupportSettings::default(),
     };
     let positions = model.world_positions();
     let made = crate::generate::generate(
@@ -165,15 +165,15 @@ fn the_frame_finds_every_tip_by_where_the_review_names_it() {
 #[ignore = "prints what a slab gets"]
 fn slab_trunks() {
     let model = slab([10.0, 20.0, 9.0], [30.0, 30.0, 11.0]);
-    let mut options = SupportOptions::default();
-    options.raft = crate::options::RaftMode::Solid;
-    if let Some(z) = options.zones.as_mut() {
+    let mut options = SupportSettings::default();
+    options.raft = crate::settings::RaftMode::Solid;
+    if let Some(z) = options.preset.as_mut() {
         z.grid_mm = None;
     }
     let recipe = Recipe {
         layer_height_mm: 0.05,
         pixel_pitch_mm: Some([0.035, 0.035]),
-        options,
+        settings: options,
     };
     let positions = model.world_positions();
     let made = crate::generate::generate(
@@ -207,11 +207,11 @@ fn slab_trunks() {
 #[ignore = "prints why braces between a slab's trunks go or not"]
 fn slab_braces() {
     let model = slab([10.0, 20.0, 25.0], [30.0, 30.0, 27.0]);
-    let mut options = SupportOptions::default();
-    options.raft = crate::options::RaftMode::Solid;
-    if let Some(z) = options.zones.as_mut() {
+    let mut options = SupportSettings::default();
+    options.raft = crate::settings::RaftMode::Solid;
+    if let Some(z) = options.preset.as_mut() {
         z.grid_mm = None;
-        z.bracing = crate::presets::bracing_presets()
+        z.bracing = crate::preset_data::bracing_presets()
             .into_iter()
             .find(|(n, _)| *n == "default")
             .unwrap()
@@ -220,7 +220,7 @@ fn slab_braces() {
     let recipe = Recipe {
         layer_height_mm: 0.05,
         pixel_pitch_mm: Some([0.035, 0.035]),
-        options,
+        settings: options,
     };
     let positions = model.world_positions();
     let made = crate::generate::generate(
@@ -288,7 +288,7 @@ fn a_set_moved_in_the_plane_draws_the_same_shifted() {
     let recipe = Recipe {
         layer_height_mm: 0.05,
         pixel_pitch_mm: Some([0.035, 0.035]),
-        options: SupportOptions::default(),
+        settings: SupportSettings::default(),
     };
     let positions = model.world_positions();
     let made = crate::generate::generate(

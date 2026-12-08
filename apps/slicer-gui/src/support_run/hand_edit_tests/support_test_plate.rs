@@ -15,7 +15,7 @@
 //! otherwise.
 
 use super::*;
-use sc_geom::supports::zone_presets::figures_150;
+use sc_geom::supports::zone_presets::statues;
 use sc_geom::supports::{SUPPORT_DOCUMENT_VERSION, SupportSession};
 use sc_mesh_core::transform::Transform3D;
 use serde_json::{Value, json};
@@ -194,9 +194,9 @@ fn support_test_plate() {
         let (graph, pieces) = plate();
         document.install_graph(graph.clone(), PathBuf::from("support-test.stl"));
         let run = SupportRun::install(&window, bus, document.clone(), ctrl.dialogs(), ctrl.clone());
-        let options = SupportOptions {
-            zones: Some(figures_150()),
-            ..SupportOptions::default()
+        let options = SupportSettings {
+            preset: Some(statues()),
+            ..SupportSettings::default()
         };
         run.generate_now(options);
         let sets = run.sets_in_force();

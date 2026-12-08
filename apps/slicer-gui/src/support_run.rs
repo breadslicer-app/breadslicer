@@ -24,7 +24,7 @@
 //!
 //! **Prescan (BS-66, BS-67, BS-68).** The island and overhang scans depend only on
 //! the geometry, its pose and the scan settings, so a second, lower-key job
-//! runs them ahead of time (`start_prescan`, in a pool of half the cores)
+//! runs them ahead of time (`start_warm_up`, in a pool of half the cores)
 //! and the next run starts from them. It starts when the Hollow or Supports
 //! tab is open (the pose is settled there), or, with the Preferences >
 //! Slicing switch, whenever the scene has been still for [`PRESCAN_SETTLE`].
@@ -44,14 +44,12 @@ use std::time::{Duration, Instant};
 
 use sc_geom::JobError;
 use sc_geom::JobHandle;
-use sc_geom::supports::zone_presets::{
-    ZonePreset, figures_70, figures_150, minis_30,
-};
+use sc_geom::supports::zone_presets::{ZonePreset, figures, miniatures, statues};
 use sc_geom::supports::{
-    AddNote, AddOptions, BraceEnd, SupportPrescan, SupportOptions, SupportOutcome, SupportRequest,
-    SupportSession, EditError, EditPreview, HandBraceRefusal, HandEditKind, ImportedPlan,
-    KeptEdits, LostEdit, LostWhy, PartSizes, RaftMode, ScanCache, scene_model_leaves,
-    start_prescan, start_settle, start_supports,
+    AddNote, AddOptions, BraceEnd, EditError, EditPreview, HandBraceRefusal, HandEditKind,
+    ImportedPlan, KeptEdits, LostEdit, LostWhy, PartSizes, RaftMode, SetDrawing, SupportOutcome,
+    SupportRequest, SupportSession, SupportSettings, WarmCache, WarmUp, scene_model_leaves,
+    start_settle, start_supports, start_warm_up,
 };
 use sc_mesh_core::presupported::ImportedRoute;
 use sc_mesh_core::transform::Transform3D;
@@ -156,7 +154,7 @@ struct Ahead {
 fn ahead_key(request: &SupportRequest, lift_on_plate: bool) -> String {
     format!(
         "{:?}|{:?}|{:?}|{:?}|{lift_on_plate}",
-        request.layer_height_mm, request.pixel_pitch_mm, request.options, request.models
+        request.layer_height_mm, request.pixel_pitch_mm, request.settings, request.models
     )
 }
 
@@ -171,9 +169,9 @@ type GridCount = (Option<(SceneRevision, Option<u64>)>, Vec<NodeId>);
 #[derive(Default)]
 struct Prescan {
     /// The job in flight, the scene it started on and when.
-    running: Option<(JobHandle<SupportPrescan>, SceneRevision, Instant)>,
+    running: Option<(JobHandle<WarmUp>, SceneRevision, Instant)>,
     /// The last finished prescan and the scene it ran on.
-    ready: Option<(SceneRevision, Arc<ScanCache>)>,
+    ready: Option<(SceneRevision, Arc<WarmCache>)>,
     /// A Generate press waiting for the running prescan: the run starts
     /// from its scans as soon as it finishes.
     run_waiting: bool,
@@ -237,7 +235,7 @@ pub(crate) struct SupportRun {
     selection_events: RefCell<Option<SceneSubscription>>,
     /// The options the next run uses (the Supports tab), saved across
     /// sessions.
-    options: RefCell<SupportOptions>,
+    options: RefCell<SupportSettings>,
     /// Built-in presets first, then the person's own.
     presets: RefCell<Vec<Preset>>,
     /// The shape panel (#564): where its support is seen from, the size it
@@ -274,7 +272,7 @@ pub(crate) struct SupportRun {
     /// The empty set a model with none would start, kept while the scene
     /// and the options stay as they were: Add previews on it before the
     /// first click (#564: a model with no supports showed no preview).
-    unborn_hover: RefCell<Option<(SceneRevision, NodeId, SupportOptions, DrawnSet)>>,
+    unborn_hover: RefCell<Option<(SceneRevision, NodeId, SupportSettings, DrawnSet)>>,
     /// The sizes the hand tools place (XS to L): the person's own, apart
     /// from every preset of Generate.
     hand: RefCell<ZonePreset>,
@@ -388,7 +386,7 @@ struct Redo {
     /// The options the set out of date was made with: it is made again with
     /// its own preset, not the one the tab has now (#490). `None` for a set
     /// that does not say, which takes the tab's.
-    options: Option<SupportOptions>,
+    options: Option<SupportSettings>,
 }
 
 /// Why no set in force takes a hand tool at a point.
@@ -662,11 +660,11 @@ fn refusal(err: &EditError) -> slint::SharedString {
 fn tip_mm(session: Option<&SupportSession>, id: &str) -> Option<f64> {
     session
         .and_then(|s| s.options())
-        .and_then(|o| o.zones.as_ref())
+        .and_then(|o| o.preset.as_ref())
         .and_then(|z| z.rules.sizes.iter().find(|s| s.id == id))
         .map(|s| s.tip_diameter_mm)
         .or_else(|| {
-            sc_geom::supports::zone_presets::support_sizes()
+            sc_geom::supports::zone_presets::shipped_sizes()
                 .into_iter()
                 .find(|s| s.id == id)
                 .map(|s| s.tip_diameter_mm)
@@ -1173,15 +1171,26 @@ fn plate_step(
         .into_iter()
         .filter_map(|set| {
             let leaf = sets.iter().find(|(_, m, _)| *m == set.model)?.0;
-            Some((leaf, set.model, Arc::new(set.mesh?), set.session))
+            let mesh = drawn_mesh(set.drawing, &set.session)?;
+            Some((leaf, set.model, Arc::new(mesh), set.session))
         })
         .collect();
     Some(PlateStep {
         revision,
         settled,
-        lost: outcome.plate.lost,
+        lost: outcome.neighbours_lost,
         neighboured,
     })
+}
+
+/// The mesh a set a run made shows drawn for itself: its own, or a copy's
+/// drawn from its own supports.
+fn drawn_mesh(drawing: SetDrawing, session: &SupportSession) -> Option<sc_mesh_core::IndexedMesh> {
+    match drawing {
+        SetDrawing::Own(mesh) => Some(mesh),
+        SetDrawing::Copy { .. } => session.mesh().ok().flatten(),
+        SetDrawing::Nothing => None,
+    }
 }
 
 /// A hand edit ready for the engine: the sets it edits and, in the same
@@ -2050,11 +2059,11 @@ impl HoverWorker {
 #[derive(Clone)]
 struct Preset {
     name: String,
-    options: SupportOptions,
+    options: SupportSettings,
     built_in: bool,
     /// For a built-in preset: its values as they ship. `options` holds the
     /// person's changes to it, kept apart for each of the three (#564).
-    factory: Option<SupportOptions>,
+    factory: Option<SupportSettings>,
 }
 
 /// The presets that ship: the three zone presets (#360, #479). The
@@ -2062,8 +2071,8 @@ struct Preset {
 /// still reopens with it, and a person's own presets still show.
 fn built_in_presets() -> Vec<Preset> {
     let zones = |name: slint::SharedString, zones: ZonePreset| {
-        let options = SupportOptions {
-            zones: Some(zones),
+        let options = SupportSettings {
+            preset: Some(zones),
             ..Default::default()
         };
         Preset {
@@ -2074,9 +2083,9 @@ fn built_in_presets() -> Vec<Preset> {
         }
     };
     vec![
-        zones(ctr!("Inspector", "Miniatures 20~65 mm"), minis_30()),
-        zones(ctr!("Inspector", "Figures 65~150 mm"), figures_70()),
-        zones(ctr!("Inspector", "Statues 150 mm+"), figures_150()),
+        zones(ctr!("Inspector", "Miniatures 20~65 mm"), miniatures()),
+        zones(ctr!("Inspector", "Figures 65~150 mm"), figures()),
+        zones(ctr!("Inspector", "Statues 150 mm+"), statues()),
     ]
 }
 
@@ -2256,8 +2265,8 @@ fn zone_texts(
 
 /// The Supports tab's summary of the zone preset of `options` (#360),
 /// empty without one.
-fn zone_summary(options: &SupportOptions) -> slint::SharedString {
-    let Some(zones) = &options.zones else {
+fn zone_summary(options: &SupportSettings) -> slint::SharedString {
+    let Some(zones) = &options.preset else {
         return slint::SharedString::default();
     };
     let rules = &zones.rules;
@@ -2311,9 +2320,9 @@ fn zone_summary(options: &SupportOptions) -> slint::SharedString {
 /// The grid spacing the built-in preset of `options` recommends, mm (#464):
 /// the preset with the same zones but for the grid. `None` when no built-in
 /// preset has those zones, or it leaves the grid off.
-fn recommended_grid_mm(options: &SupportOptions) -> Option<f64> {
-    let zones = options.zones.as_ref()?;
-    [minis_30(), figures_70(), figures_150()]
+fn recommended_grid_mm(options: &SupportSettings) -> Option<f64> {
+    let zones = options.preset.as_ref()?;
+    [miniatures(), figures(), statues()]
         .into_iter()
         .find(|preset| {
             ZonePreset {
@@ -2329,20 +2338,20 @@ fn recommended_grid_mm(options: &SupportOptions) -> Option<f64> {
 /// The pillar grid the supports of `options` stand on, as its spacing's
 /// bits (#576): none without a zone preset's grid, nor under one raft for
 /// all, where the supports drop next to their model.
-fn grid_in_use(options: &SupportOptions) -> Option<u64> {
+fn grid_in_use(options: &SupportSettings) -> Option<u64> {
     if options.one_raft {
         return None;
     }
     options
-        .zones
+        .preset
         .as_ref()
         .and_then(|z| z.grid_mm)
         .map(f64::to_bits)
 }
 
-fn shown_grid_mm(options: &SupportOptions) -> f64 {
+fn shown_grid_mm(options: &SupportSettings) -> f64 {
     options
-        .zones
+        .preset
         .as_ref()
         .and_then(|z| z.grid_mm)
         .or_else(|| recommended_grid_mm(options))
@@ -2354,7 +2363,7 @@ const DEFAULT_GRID_MM: f64 = 7.0;
 
 /// The Supports tab's line on the spacing the preset recommends, empty when
 /// no built-in preset does.
-fn grid_hint(options: &SupportOptions) -> slint::SharedString {
+fn grid_hint(options: &SupportSettings) -> slint::SharedString {
     recommended_grid_mm(options).map_or_else(slint::SharedString::default, |mm| {
         ctr!(
             "Inspector",
@@ -2380,12 +2389,12 @@ fn support_data_dir() -> Option<std::path::PathBuf> {
 /// The options the Supports tab starts with: the ones it was left with,
 /// when they carry a zone preset; else Miniatures 20~65 mm (#490), the first of
 /// the presets that ship.
-pub(crate) fn load_saved_options() -> SupportOptions {
+pub(crate) fn load_saved_options() -> SupportSettings {
     support_data_dir()
         .and_then(|d| std::fs::read_to_string(d.join("options.toml")).ok())
-        .and_then(|text| toml::from_str::<SupportOptions>(&text).ok())
+        .and_then(|text| toml::from_str::<SupportSettings>(&text).ok())
         .map(|o| o.clamped())
-        .filter(|o| o.zones.is_some())
+        .filter(|o| o.preset.is_some())
         .unwrap_or_else(starting_options)
 }
 
@@ -2420,8 +2429,8 @@ fn save_hand_sizes(hand: &ZonePreset) {
 
 /// `options` as a preset holds them: without one raft for all, which is how
 /// the plate prints (#556).
-fn preset_part(options: &SupportOptions) -> SupportOptions {
-    SupportOptions {
+fn preset_part(options: &SupportSettings) -> SupportSettings {
+    SupportSettings {
         one_raft: false,
         ..options.clone()
     }
@@ -2473,9 +2482,9 @@ fn save_by_height(on: bool) {
 }
 
 /// Miniatures 20~65 mm (#490): what the Supports tab starts with.
-fn starting_options() -> SupportOptions {
-    SupportOptions {
-        zones: Some(minis_30()),
+fn starting_options() -> SupportSettings {
+    SupportSettings {
+        preset: Some(miniatures()),
         ..Default::default()
     }
 }
@@ -2490,7 +2499,7 @@ fn card_file(index: usize) -> Option<std::path::PathBuf> {
 }
 
 /// Keeps built-in preset `index` as `options`; as it ships, nothing is kept.
-fn save_card(index: usize, options: &SupportOptions, factory: &SupportOptions) {
+fn save_card(index: usize, options: &SupportSettings, factory: &SupportSettings) {
     let Some(path) = card_file(index) else {
         return;
     };
@@ -2517,7 +2526,7 @@ fn load_user_presets() -> Vec<Preset> {
         .filter_map(|e| {
             let name = e.path().file_stem()?.to_string_lossy().into_owned();
             let text = std::fs::read_to_string(e.path()).ok()?;
-            let options = toml::from_str::<SupportOptions>(&text).ok()?.clamped();
+            let options = toml::from_str::<SupportSettings>(&text).ok()?.clamped();
             Some(Preset {
                 name,
                 options,
@@ -3255,7 +3264,7 @@ impl SupportRun {
         if let Some(redo) = self.redo.borrow_mut().take() {
             request.models = Some(vec![redo.model]);
             if let Some(options) = redo.options {
-                request.options = options;
+                request.settings = options;
             }
             request.keep_edits = redo
                 .keep
@@ -3277,7 +3286,7 @@ impl SupportRun {
         if !self.bus.snapshot().lift_models_on_plate {
             return None;
         }
-        let lift_to = support_lift_mm(&request.options, request.layer_height_mm);
+        let lift_to = support_lift_mm(&request.settings, request.layer_height_mm);
         self.document
             .with_scene(|spatial| resting_lift_edit(spatial, lift_to, request.models.as_deref()))
             .flatten()
@@ -3318,7 +3327,7 @@ impl SupportRun {
             if let Some((revision, scans)) = &prescan.ready
                 && !self.document.slice_geometry_changed(*revision)
             {
-                request.prescanned = Some(scans.clone());
+                request.warm = Some(scans.clone());
             }
         }
         match start_supports(&scene, request) {
@@ -3395,7 +3404,7 @@ impl SupportRun {
                 finished.is_ok()
             ));
             if let Ok(done) = finished {
-                prescan.ready = Some((revision, done.scans));
+                prescan.ready = Some((revision, done.cache));
             }
             if prescan.run_waiting {
                 prescan.run_waiting = false;
@@ -3490,8 +3499,8 @@ impl SupportRun {
             return;
         };
         // Models the last prescan already scanned are taken from it.
-        request.prescanned = prescan.ready.as_ref().map(|(_, scans)| scans.clone());
-        let job = start_prescan(&scene, request);
+        request.warm = prescan.ready.as_ref().map(|(_, scans)| scans.clone());
+        let job = start_warm_up(&scene, request);
         crate::breadcrumbs::note("supports: prescan started");
         prescan.running = Some((job, self.document.scene_revision(), Instant::now()));
     }
@@ -3604,7 +3613,7 @@ impl SupportRun {
     /// when it moves or the Hollow tab gets busy (its previews come first),
     /// collects a finished run, and starts one once the scene has been still
     /// for [`SPECULATE_SETTLE`] with nothing matching yet.
-    fn generate_ahead(&self, ui: &MainWindow, scans: Option<Arc<ScanCache>>) {
+    fn generate_ahead(&self, ui: &MainWindow, scans: Option<Arc<WarmCache>>) {
         let mut ahead = self.ahead.borrow_mut();
         let hollow_busy = ui.get_hollow_busy();
         if let Some((job, revision, _, _)) = &ahead.running {
@@ -3641,7 +3650,7 @@ impl SupportRun {
         let Some(scene) = self.run_scene(lift.as_ref()) else {
             return;
         };
-        request.prescanned = scans;
+        request.warm = scans;
         if let Ok(job) = start_supports(&scene, request) {
             crate::breadcrumbs::note("supports: ahead started");
             ahead.running = Some((job, self.document.scene_revision(), key, lift));
@@ -4034,12 +4043,12 @@ impl SupportRun {
     /// load.
     fn request_for_selection(&self) -> SupportRequest {
         let mut request = self.request_for_printer();
-        request.options = self.options.borrow().clone();
+        request.settings = self.options.borrow().clone();
         request.models = self.target_models();
         // Each model the preset of its height (#723).
         if self.by_height.get() {
             let (options, picks) = self.options_by_height(request.models.as_deref());
-            request.model_options = options;
+            request.model_settings = options;
             *self.height_picks.borrow_mut() = picks;
         } else {
             *self.height_picks.borrow_mut() = None;
@@ -4054,7 +4063,7 @@ impl SupportRun {
         own.dedup();
         request.own_rafts = own
             .into_iter()
-            .map(|model| (model, self.raft_of(model).on(&request.options)))
+            .map(|model| (model, self.raft_of(model).on(&request.settings)))
             .collect();
         // A group is made as one structure, braced to itself (#475).
         request.together = self.document.groups();
@@ -4078,7 +4087,7 @@ impl SupportRun {
     fn options_by_height(
         &self,
         only: Option<&[NodeId]>,
-    ) -> (Vec<(NodeId, SupportOptions)>, Option<String>) {
+    ) -> (Vec<(NodeId, SupportSettings)>, Option<String>) {
         let heights: Vec<(NodeId, f64)> = self
             .document
             .with_scene(|spatial| {
@@ -4164,14 +4173,14 @@ impl SupportRun {
     /// it gets resting on the plate, and the top of one raft for all.
     pub(crate) fn forecast_ctx(&self) -> crate::support_forecast::ForecastCtx {
         let mut request = self.request_for_printer();
-        request.options = self.options.borrow().clone();
+        request.settings = self.options.borrow().clone();
         let lift_to_mm = self
             .bus
             .snapshot()
             .lift_models_on_plate
-            .then(|| support_lift_mm(&request.options, request.layer_height_mm));
-        let raft_top_mm = if request.options.one_raft {
-            request.options.raft_top_mm().unwrap_or(0.0)
+            .then(|| support_lift_mm(&request.settings, request.layer_height_mm));
+        let raft_top_mm = if request.settings.one_raft {
+            request.settings.raft_top_mm().unwrap_or(0.0)
         } else {
             0.0
         };
@@ -4279,11 +4288,11 @@ impl SupportRun {
         self.push_raft(ui);
         ui.set_arrange_one_raft(full.one_raft);
         ui.set_support_zone_summary(zone_summary(&o));
-        ui.set_support_grid_on(o.zones.as_ref().is_some_and(|z| z.grid_mm.is_some()));
-        ui.set_support_plate_only(o.zones.as_ref().is_some_and(|z| z.rules.plate_only));
-        ui.set_support_mini_supports(o.zones.as_ref().is_none_or(|z| !z.rules.keep_long_island_branches));
-        ui.set_support_adaptive_base(o.zones.as_ref().is_some_and(|z| z.rules.adaptive_base));
-        ui.set_support_braces_follow(o.zones.as_ref().is_some_and(|z| z.rules.braces_follow_trunks));
+        ui.set_support_grid_on(o.preset.as_ref().is_some_and(|z| z.grid_mm.is_some()));
+        ui.set_support_plate_only(o.preset.as_ref().is_some_and(|z| z.rules.plate_only));
+        ui.set_support_mini_supports(o.preset.as_ref().is_none_or(|z| !z.rules.keep_long_island_branches));
+        ui.set_support_adaptive_base(o.preset.as_ref().is_some_and(|z| z.rules.adaptive_base));
+        ui.set_support_braces_follow(o.preset.as_ref().is_some_and(|z| z.rules.braces_follow_trunks));
         ui.set_support_grid_spacing(shown_grid_mm(&o) as f32);
         ui.set_support_grid_hint(grid_hint(&o));
         ui.set_support_lift_on_plate_label(lift_on_plate_label(support_lift_mm(
@@ -4301,14 +4310,14 @@ impl SupportRun {
         if card.is_some() {
             self.based_on.set(card);
         } else if self.based_on.get().is_none()
-            && let Some(zones) = o.zones.as_ref()
+            && let Some(zones) = o.preset.as_ref()
         {
             // Not known (the app opened with a preset changed before):
             // the built-in one it shares the most with.
             let bases: Vec<(usize, &ZonePreset)> = presets[..built_in]
                 .iter()
                 .enumerate()
-                .filter_map(|(i, p)| p.factory.as_ref()?.zones.as_ref().map(|z| (i, z)))
+                .filter_map(|(i, p)| p.factory.as_ref()?.preset.as_ref().map(|z| (i, z)))
                 .collect();
             let refs: Vec<&ZonePreset> = bases.iter().map(|(_, z)| *z).collect();
             self.based_on
@@ -4540,7 +4549,7 @@ impl SupportRun {
             .filter(|p| p.built_in)
             .zip(preset_cards())
             .filter_map(|(p, (title, _))| {
-                Some((title.to_string(), p.factory.as_ref()?.zones.as_ref()?))
+                Some((title.to_string(), p.factory.as_ref()?.preset.as_ref()?))
             })
             .collect();
         let refs: Vec<&ZonePreset> = bases.iter().map(|(_, z)| *z).collect();
@@ -4612,7 +4621,7 @@ impl SupportRun {
                     Entry::Preset(p) => (
                         p.name.as_str().into(),
                         p.options
-                            .zones
+                            .preset
                             .as_ref()
                             .and_then(|z| crate::support_shape_edit::closest_base(&refs, z))
                             .map_or_else(
@@ -4830,7 +4839,7 @@ impl SupportRun {
     /// Pushes the shape panel (#564): the sizes, the numbers of the one
     /// shown, where each size goes, and the drawing. On the Manual page the
     /// sizes are the hand tools'.
-    fn push_shape(&self, ui: &MainWindow, o: &SupportOptions) {
+    fn push_shape(&self, ui: &MainWindow, o: &SupportSettings) {
         use crate::support_shape_edit as edit;
         let manual = Self::on_hand_page(ui);
         let hand = self.hand.borrow().clone();
@@ -4842,7 +4851,7 @@ impl SupportRun {
         let (zones, size) = if manual {
             (&hand, self.hand_size_index(ui))
         } else {
-            let Some(zones) = o.zones.as_ref() else {
+            let Some(zones) = o.preset.as_ref() else {
                 return;
             };
             (zones, self.shape_size_of(zones))
@@ -5010,7 +5019,7 @@ impl SupportRun {
         presets
             .get(self.based_on.get()?)
             .filter(|p| p.built_in)
-            .and_then(|p| p.factory.as_ref()?.zones.clone())
+            .and_then(|p| p.factory.as_ref()?.preset.clone())
     }
 
     /// Draws the shape panel's support again: after a turn or a part
@@ -5027,7 +5036,7 @@ impl SupportRun {
             return;
         }
         let o = self.options.borrow();
-        let Some(zones) = o.zones.as_ref() else {
+        let Some(zones) = o.preset.as_ref() else {
             return;
         };
         if let Some(size) = self.shape_size_of(zones) {
@@ -5131,7 +5140,7 @@ impl SupportRun {
         }
         let picked = {
             let o = self.options.borrow();
-            o.zones.as_ref().and_then(|z| {
+            o.preset.as_ref().and_then(|z| {
                 crate::support_shape_edit::shown_sizes(z)
                     .get(usize::try_from(chip).ok()?)
                     .copied()
@@ -5204,10 +5213,10 @@ impl SupportRun {
             return;
         }
         let mut o = self.options.borrow().clone();
-        let Some(size) = o.zones.as_ref().and_then(|z| self.shape_size_of(z)) else {
+        let Some(size) = o.preset.as_ref().and_then(|z| self.shape_size_of(z)) else {
             return;
         };
-        let (Some(zones), Ok(code)) = (o.zones.as_mut(), usize::try_from(code)) else {
+        let (Some(zones), Ok(code)) = (o.preset.as_mut(), usize::try_from(code)) else {
             return;
         };
         crate::support_shape_edit::set_value(zones, size, code, f64::from(value));
@@ -5222,7 +5231,7 @@ impl SupportRun {
             return;
         };
         let mut o = self.options.borrow().clone();
-        let Some(zones) = o.zones.as_mut() else {
+        let Some(zones) = o.preset.as_mut() else {
             return;
         };
         crate::support_shape_edit::set_choice(zones, code, value);
@@ -5232,7 +5241,7 @@ impl SupportRun {
     /// The zone of row `row` of the shape panel.
     fn zone_at(&self, row: i32) -> Option<crate::support_shape_edit::Zone> {
         let o = self.options.borrow();
-        crate::support_shape_edit::zones_of(o.zones.as_ref()?)
+        crate::support_shape_edit::zones_of(o.preset.as_ref()?)
             .get(usize::try_from(row).ok()?)
             .copied()
     }
@@ -5242,7 +5251,7 @@ impl SupportRun {
             return;
         };
         let mut o = self.options.borrow().clone();
-        let Some(zones) = o.zones.as_mut() else {
+        let Some(zones) = o.preset.as_mut() else {
             return;
         };
         let Some(id) = crate::support_shape_edit::shown_sizes(zones)
@@ -5260,7 +5269,7 @@ impl SupportRun {
             return;
         };
         let mut o = self.options.borrow().clone();
-        if let Some(zones) = o.zones.as_mut() {
+        if let Some(zones) = o.preset.as_mut() {
             crate::support_shape_edit::set_zone_spacing(zones, zone, f64::from(mm));
             self.set_options(o);
         }
@@ -5268,14 +5277,14 @@ impl SupportRun {
 
     fn on_zone_angle(&self, degrees: f32) {
         let mut o = self.options.borrow().clone();
-        if let Some(zones) = o.zones.as_mut() {
+        if let Some(zones) = o.preset.as_mut() {
             zones.rules.overhang.angle_deg = f64::from(degrees).clamp(15.0, 70.0);
             self.set_options(o);
         }
     }
 
     /// Replaces the options, saves them and shows them.
-    fn set_options(&self, options: SupportOptions) {
+    fn set_options(&self, options: SupportSettings) {
         let options = options.clamped();
         if let Some(dir) = support_data_dir()
             && std::fs::create_dir_all(&dir).is_ok()
@@ -5303,7 +5312,7 @@ impl SupportRun {
 
     /// Hands the overhang map the angle these options classify by (#91).
     fn push_overhang_limit(&self, ui: &MainWindow) {
-        let degrees = self.options.borrow().self_support_angle_deg();
+        let degrees = self.options.borrow().free_standing_angle_deg();
         self.ctrl.set_overhang_angle(degrees as f32);
         self.ctrl
             .set_tip_reach(self.options.borrow().tip_reach_mm());
@@ -5438,7 +5447,7 @@ impl SupportRun {
         // As the engine reads them (#422): a zone preset's own angle, and
         // the area around each tip its spacing holds.
         let o = self.options.borrow();
-        (o.self_support_angle_deg(), o.tip_reach_mm().powi(2))
+        (o.free_standing_angle_deg(), o.tip_reach_mm().powi(2))
     }
 
     /// Whether models wait for supports the last edit took away, or a run
@@ -5477,7 +5486,7 @@ impl SupportRun {
     /// The Generate button with `options` in the tab, waited for: the lift of
     /// the models on the plate (#389) and what follows (#606) as pressed.
     #[cfg(test)]
-    pub(crate) fn press_generate_and_wait(self: &Rc<Self>, options: SupportOptions) {
+    pub(crate) fn press_generate_and_wait(self: &Rc<Self>, options: SupportSettings) {
         self.set_options(options);
         self.start();
         let handle = self.handle.borrow_mut().take().expect("a run started");
@@ -5488,13 +5497,13 @@ impl SupportRun {
     }
 
     #[cfg(test)]
-    pub(crate) fn generate_now(&self, options: SupportOptions) {
+    pub(crate) fn generate_now(&self, options: SupportSettings) {
         let graph = self
             .document
             .with_scene(|spatial| spatial.graph().clone())
             .expect("a scene");
         let request = SupportRequest {
-            options,
+            settings: options,
             ..SupportRequest::default()
         };
         let outcome = start_supports(&graph, request)
@@ -5614,7 +5623,7 @@ impl SupportRun {
             14 => o.one_raft = on,
             // Supports only from the plate (#471).
             15 => {
-                let Some(zones) = o.zones.as_mut() else {
+                let Some(zones) = o.preset.as_mut() else {
                     return;
                 };
                 zones.rules.plate_only = on;
@@ -5622,7 +5631,7 @@ impl SupportRun {
             // Mini supports, an adaptive base, braces that follow their
             // trunks (#471).
             19..=21 => {
-                let Some(zones) = o.zones.as_mut() else {
+                let Some(zones) = o.preset.as_mut() else {
                     return;
                 };
                 match code {
@@ -5639,7 +5648,7 @@ impl SupportRun {
             18 => o.raft_tabs = on,
             12 | 13 => {
                 let shown = shown_grid_mm(&o);
-                let Some(zones) = o.zones.as_mut() else {
+                let Some(zones) = o.preset.as_mut() else {
                     return;
                 };
                 zones.grid_mm = match code {
@@ -5912,9 +5921,9 @@ impl SupportRun {
         for (i, preset) in presets.iter_mut().enumerate() {
             if let Some(options) = card_file(i)
                 .and_then(|path| std::fs::read_to_string(path).ok())
-                .and_then(|text| toml::from_str::<SupportOptions>(&text).ok())
+                .and_then(|text| toml::from_str::<SupportSettings>(&text).ok())
                 .map(|o| o.clamped())
-                .filter(|o| o.zones.is_some())
+                .filter(|o| o.preset.is_some())
             {
                 preset.options = options;
             }
@@ -5935,12 +5944,12 @@ impl SupportRun {
             self.editing.set((i < built_in).then_some(i));
             return;
         }
-        let Some(zones) = o.zones.as_ref() else {
+        let Some(zones) = o.preset.as_ref() else {
             return;
         };
         let bases: Vec<&ZonePreset> = presets[..built_in]
             .iter()
-            .filter_map(|p| p.factory.as_ref()?.zones.as_ref())
+            .filter_map(|p| p.factory.as_ref()?.preset.as_ref())
             .collect();
         if let Some(i) = crate::support_shape_edit::closest_base(&bases, zones) {
             presets[i].options = o.clone();
@@ -8452,7 +8461,7 @@ impl SupportRun {
     /// What a set born now is made with: the options the Supports tab has
     /// in force. A model with no set of its own takes them as they stand,
     /// nothing asked; the ones with a set keep theirs.
-    fn born_options_now(&self) -> SupportOptions {
+    fn born_options_now(&self) -> SupportSettings {
         self.options.borrow().clone()
     }
 
@@ -8460,8 +8469,8 @@ impl SupportRun {
     /// of a plate with no set plans with.
     pub(crate) fn born_tip_mm(&self) -> f64 {
         let mut request = self.request_for_printer();
-        request.options = self.born_options_now();
-        sc_geom::supports::tip_diameter_for(&request)
+        request.settings = self.born_options_now();
+        request.added_tip_diameter_mm()
     }
 
     /// The model at `point` when `tool` adds and no set of it exists, not
@@ -8495,15 +8504,15 @@ impl SupportRun {
     /// is where one would go, and it stays where it is.
     fn unborn_set(&self, model: NodeId) -> Option<DrawnSet> {
         let mut request = self.request_for_printer();
-        request.options = self.born_options_now();
+        request.settings = self.born_options_now();
         self.document
             .with_scene(|spatial| {
                 let rests = crate::raft_clash::model_bottoms(spatial)
                     .iter()
                     .any(|(id, z)| *id == model && *z < crate::raft_clash::RESTING_MM);
                 if rests {
-                    request.options.raft = RaftMode::Off;
-                    request.options.one_raft = false;
+                    request.settings.raft = RaftMode::Off;
+                    request.settings.one_raft = false;
                 }
                 let session =
                     sc_geom::supports::empty_session(spatial.graph(), model, &request)
@@ -8956,7 +8965,7 @@ impl SupportRun {
             let on_detail: usize = outcome
                 .sets
                 .iter()
-                .filter(|set| set.same_as.is_none())
+                .filter(|set| !matches!(set.drawing, SetDrawing::Copy { .. }))
                 .map(|set| {
                     let tips: Vec<[f64; 3]> =
                         set.session.tips().into_iter().map(|(_, p)| p).collect();
@@ -8988,8 +8997,6 @@ impl SupportRun {
             .iter()
             .filter_map(|set| set.kept.clone())
             .collect();
-        let crowded = outcome.crowded.len();
-        let uncleared = outcome.rafts_uncleared.len();
         // One set per model it placed supports on (#197). A copy that took
         // another's supports (#561) shows that one's mesh, turned and moved
         // onto it by its leaf: one mesh for every copy.
@@ -9001,14 +9008,18 @@ impl SupportRun {
             SupportSession,
         )> = Vec::new();
         for set in outcome.sets {
-            let shared = set.same_as.and_then(|same| {
-                let mesh = drawn.get(same.set)?.clone()?;
-                Some((mesh, same.transform()))
-            });
-            let shown = match (shared, set.mesh) {
-                (Some(shared), Some(_)) => Some(shared),
-                (None, Some(mesh)) => Some((Arc::new(mesh), Transform3D::Identity)),
-                (_, None) => None,
+            let shared = match set.drawing {
+                SetDrawing::Copy { of, .. } => drawn
+                    .get(of)
+                    .cloned()
+                    .flatten()
+                    .zip(set.drawing.copy_transform()),
+                _ => None,
+            };
+            let shown = match shared {
+                Some(shared) => Some(shared),
+                None => drawn_mesh(set.drawing, &set.session)
+                    .map(|mesh| (Arc::new(mesh), Transform3D::Identity)),
             };
             drawn.push(
                 shown
@@ -9165,21 +9176,6 @@ impl SupportRun {
             self.edges_after_islands.set(false);
             self.tell_supports_past_plate();
         }
-        // Copies given the supports of one standing like them were placed
-        // without looking at their neighbours (#561): where they run into
-        // one, Generate says so and moves nothing; Arrange all spaces the
-        // models out (#556: it measures them with their supports).
-        if crowded > 0 {
-            self.dialogs.show_info(move || InfoTexts {
-                heading: ctr!("SupportDialog", "Supports run into a neighbour"),
-                message: ctr!(
-                    "SupportDialog",
-                    "{} copies took the supports of a copy standing like them, and they run into a model beside them. Press Arrange all to space the models out.",
-                    crowded
-                ),
-                details: Default::default(),
-            });
-        }
         if shut_drains > 0 {
             self.dialogs.show_info(move || InfoTexts {
                 heading: ctr!("SupportDialog", "The raft covers a drain"),
@@ -9187,19 +9183,6 @@ impl SupportRun {
                     "SupportDialog",
                     "The raft runs over {} drain hole(s) on the underside of a hollow model: the resin inside cannot get out there. Lift the model, move the drain, or set the raft to Off or to Lines.",
                     shut_drains
-                ),
-                details: Default::default(),
-            });
-        }
-        // A raft whose clearance around the models failed is drawn under
-        // them, rather than no supports at all (#467).
-        if uncleared > 0 {
-            self.dialogs.show_info(move || InfoTexts {
-                heading: ctr!("SupportDialog", "Raft drawn under the model"),
-                message: ctr!(
-                    "SupportDialog",
-                    "The raft of {} model(s) could not be cut clear of the models standing on the plate, and runs under them. Check it in the Slice tab before printing, or set the raft to Off or to Lines.",
-                    uncleared
                 ),
                 details: Default::default(),
             });
@@ -9241,7 +9224,7 @@ struct OwnRaft {
 }
 
 impl OwnRaft {
-    fn of(options: &SupportOptions) -> Self {
+    fn of(options: &SupportSettings) -> Self {
         Self {
             raft: options.raft,
             thickness_mm: options.raft_thickness_mm,
@@ -9254,8 +9237,8 @@ impl OwnRaft {
     }
 
     /// `options` with this raft.
-    fn on(&self, options: &SupportOptions) -> SupportOptions {
-        SupportOptions {
+    fn on(&self, options: &SupportSettings) -> SupportSettings {
+        SupportSettings {
             raft: self.raft,
             raft_thickness_mm: self.thickness_mm,
             raft_wall: self.wall,
@@ -9550,7 +9533,10 @@ impl SupportRun {
         let sets: Vec<(NodeId, Arc<sc_mesh_core::IndexedMesh>, SupportSession)> = outcome
             .sets
             .into_iter()
-            .filter_map(|set| Some((set.model, Arc::new(set.mesh?), set.session)))
+            .filter_map(|set| {
+                let mesh = drawn_mesh(set.drawing, &set.session)?;
+                Some((set.model, Arc::new(mesh), set.session))
+            })
             .collect();
         if sets.is_empty() {
             // The new pose needs none.
@@ -10966,7 +10952,7 @@ fn details_message(outcome: &SupportOutcome) -> String {
     let t = &outcome.timings;
     lines.push(String::new());
     lines.push(format!("Time: {:.0} ms", ms(t.total)));
-    if t.entries.iter().any(|e| e.label == "scan:prescanned") {
+    if t.entries.iter().any(|e| e.label == "scan:warm") {
         lines.push("  scans prepared in the background".to_owned());
     }
     for prefix in ["stage:", "auto:"] {
@@ -11381,7 +11367,7 @@ mod hand_edit_tests {
                     .expect("a scene")
             };
             // The first set: a plain Generate press.
-            run.set_options(SupportOptions::default());
+            run.set_options(SupportSettings::default());
             run.start();
             finish_run(&run);
             let first = sets();
@@ -11394,10 +11380,10 @@ mod hand_edit_tests {
             notices.push(window.get_status_notice().to_string());
             // A raft that takes the model's first layers: the warning holds
             // the press back, and "Generate anyway" runs it.
-            run.set_options(SupportOptions {
+            run.set_options(SupportSettings {
                 raft: RaftMode::Solid,
                 raft_thickness_mm: 3.0,
-                ..SupportOptions::default()
+                ..SupportSettings::default()
             });
             run.start();
             assert!(run.handle.borrow().is_none(), "held back by the warning");
@@ -11406,7 +11392,7 @@ mod hand_edit_tests {
             let anyway = sets();
             notices.push(window.get_status_notice().to_string());
             // A support added by hand, then Generate: a different set.
-            run.set_options(SupportOptions::default());
+            run.set_options(SupportSettings::default());
             let (added, _) = run.add_supports_at(&[[20.2, 20.2, 2.5]]);
             assert_eq!(added, HandEdit::Applied, "a support added by hand");
             run.start();
@@ -11473,7 +11459,7 @@ mod hand_edit_tests {
                 window.set_support_gen_in_progress(false);
                 run.finish(handle.join());
             };
-            run.set_options(SupportOptions::default());
+            run.set_options(SupportSettings::default());
             generate(&run);
             document.mark_saved();
             let revision = document.scene_revision();
@@ -11533,7 +11519,7 @@ mod hand_edit_tests {
                 window.set_support_gen_in_progress(false);
                 run.finish(handle.join());
             };
-            run.set_options(SupportOptions::default());
+            run.set_options(SupportSettings::default());
             generate(&run);
             let first = count.get();
             generate(&run);
@@ -11571,7 +11557,7 @@ mod hand_edit_tests {
                     ctrl.dialogs(),
                     ctrl.clone(),
                 );
-                run.set_options(SupportOptions::default());
+                run.set_options(SupportSettings::default());
                 assert!(
                     window.get_support_raft_clash_message().is_empty(),
                     "not before Generate"
@@ -13333,7 +13319,7 @@ mod hand_edit_tests {
             // Without the pillars' grid, whose pillars stand off the model
             // where the plate's grid has its nodes.
             let request = SupportRequest {
-                options: without_grid(SupportOptions::default()),
+                settings: without_grid(SupportSettings::default()),
                 ..SupportRequest::default()
             };
             let (ctrl, run, leaves) = supported_by(&window, &[[20.0, 20.0, 8.0]], request);
@@ -13685,8 +13671,8 @@ mod hand_edit_tests {
 
             // Another preset, so that a set made again is another set (the
             // same result changes nothing, #287).
-            run.set_options(SupportOptions {
-                zones: Some(figures_70()),
+            run.set_options(SupportSettings {
+                preset: Some(figures()),
                 ..Default::default()
             });
             document.set_selection(crate::selection::Selection::One(crate::selection::LeafId(
@@ -13752,25 +13738,25 @@ mod hand_edit_tests {
                 run.finish(handle.join());
             };
             // Made on Miniatures' 7 mm grid, as the tab's options stand.
-            run.set_options(SupportOptions::default());
+            run.set_options(SupportSettings::default());
             assert_eq!(
-                run.options.borrow().zones.as_ref().unwrap().grid_mm,
+                run.options.borrow().preset.as_ref().unwrap().grid_mm,
                 Some(7.0)
             );
             assert_eq!(count(&run), 0);
 
             // Without the grid: the sets were made on one.
-            let mut no_grid = SupportOptions::default();
+            let mut no_grid = SupportSettings::default();
             let mut zones = no_grid.zone_preset();
             zones.grid_mm = None;
-            no_grid.zones = Some(zones);
+            no_grid.preset = Some(zones);
             run.set_options(no_grid);
             assert_eq!(count(&run), 2);
             assert!(
                 run.handle.borrow().is_none(),
                 "nothing is made again on its own"
             );
-            run.set_options(SupportOptions::default());
+            run.set_options(SupportSettings::default());
             assert_eq!(count(&run), 0);
 
             // Another spacing: told again, not made again.
@@ -13839,7 +13825,7 @@ mod hand_edit_tests {
             ctrl.dialogs(),
             ctrl.clone(),
         );
-        run.set_options(SupportOptions::default());
+        run.set_options(SupportSettings::default());
         (document, run, bus, leaves)
     }
 
@@ -13957,8 +13943,8 @@ mod hand_edit_tests {
             assert_eq!(shown(), Some(52.0));
             assert_eq!(window.get_overhang_map_limit(), "52°");
 
-            run.set_options(SupportOptions {
-                zones: Some(minis_30()),
+            run.set_options(SupportSettings {
+                preset: Some(miniatures()),
                 ..Default::default()
             });
             assert_eq!(shown(), Some(52.0));
@@ -13966,11 +13952,11 @@ mod hand_edit_tests {
             // Orient scores by the angle the engine gets (#422), and by the
             // area each tip of the preset holds.
             let (angle, area) = run.overhang_terms();
-            assert_eq!(angle, run.options.borrow().self_support_angle_deg());
+            assert_eq!(angle, run.options.borrow().free_standing_angle_deg());
             assert_eq!(angle, 52.0);
             assert!((area - run.options.borrow().tip_reach_mm().powi(2)).abs() < 1e-9);
-            run.set_options(SupportOptions {
-                zones: Some(figures_70()),
+            run.set_options(SupportSettings {
+                preset: Some(figures()),
                 ..Default::default()
             });
             assert_eq!(shown(), Some(55.0));
@@ -14051,8 +14037,8 @@ mod hand_edit_tests {
                 ctrl.dialogs(),
                 ctrl.clone(),
             );
-            run.generate_now(SupportOptions {
-                zones: Some(minis_30()),
+            run.generate_now(SupportSettings {
+                preset: Some(miniatures()),
                 ..Default::default()
             });
             let sets = run.sets_in_force();
@@ -14062,8 +14048,8 @@ mod hand_edit_tests {
                 .filter(|piece| {
                     matches!(
                         piece.kind,
-                        sc_geom::supports::SupportPieceKind::Stick
-                            | sc_geom::supports::SupportPieceKind::Twig
+                        sc_geom::supports::PieceKind::OnModel
+                            | sc_geom::supports::PieceKind::ShortOnModel
                     )
                 })
                 .map(|piece| piece.contacts.len())
@@ -14125,8 +14111,8 @@ mod hand_edit_tests {
                     .unwrap();
                 graph.add_root(leaf).unwrap();
                 document.install_graph(graph, PathBuf::from("cube.stl"));
-                run.generate_now(SupportOptions {
-                    zones: Some(minis_30()),
+                run.generate_now(SupportSettings {
+                    preset: Some(miniatures()),
                     ..Default::default()
                 });
                 let told = ctrl
@@ -14149,8 +14135,8 @@ mod hand_edit_tests {
             let window = MainWindow::new().expect("the headless platform creates a main window");
             let (document, run, _, leaves) =
                 cubes_on(&window, &[[20.0, 20.0, 8.0], [40.0, 20.0, 8.0]]);
-            run.generate_now(SupportOptions {
-                zones: Some(minis_30()),
+            run.generate_now(SupportSettings {
+                preset: Some(miniatures()),
                 ..Default::default()
             });
             let reaches = || {
@@ -14189,8 +14175,8 @@ mod hand_edit_tests {
             document.set_selection(crate::selection::Selection::of(
                 [leaves[1]].map(crate::selection::LeafId),
             ));
-            run.set_options(SupportOptions {
-                zones: Some(figures_150()),
+            run.set_options(SupportSettings {
+                preset: Some(statues()),
                 ..Default::default()
             });
             window.invoke_generate_supports_requested();
@@ -14455,7 +14441,7 @@ mod hand_edit_tests {
     #[test]
     fn zone_preset_supports_saved_as_bread_reopen_editable() {
         let mut request = SupportRequest::default();
-        request.options.zones = Some(minis_30());
+        request.settings.preset = Some(miniatures());
         save_and_reopen(request);
     }
 
@@ -14464,7 +14450,7 @@ mod hand_edit_tests {
         let presets = on_fresh_slint_thread(built_in_presets);
         let zoned: Vec<&Preset> = presets
             .iter()
-            .filter(|p| p.options.zones.is_some())
+            .filter(|p| p.options.preset.is_some())
             .collect();
         assert_eq!(zoned.len(), 3);
         assert_eq!(zoned[0].name, "Miniatures 20~65 mm");
@@ -14472,7 +14458,7 @@ mod hand_edit_tests {
         assert_eq!(zoned[2].name, "Statues 150 mm+");
         for preset in zoned {
             let text = toml::to_string_pretty(&preset.options).expect("a preset saves");
-            let back: SupportOptions = toml::from_str(&text).expect("a preset reads back");
+            let back: SupportSettings = toml::from_str(&text).expect("a preset reads back");
             assert_eq!(back, preset.options);
             assert_eq!(back.clamped(), preset.options, "inside every bound");
             assert!(!on_fresh_slint_thread(move || zone_summary(&back)).is_empty());
@@ -14504,7 +14490,7 @@ mod hand_edit_tests {
                     ctrl.dialogs(),
                     ctrl.clone(),
                 );
-                let zones = request.options.zones.clone();
+                let zones = request.settings.preset.clone();
                 let outcome = start_supports(&graph, request).unwrap().join();
                 *run.started_on.borrow_mut() = Some(document.scene_revision());
                 run.finish(outcome);
@@ -14550,7 +14536,7 @@ mod hand_edit_tests {
                 crate::support_persist::install_sets(&document, restored.sets);
                 let reopened_session = in_force_session(&run).expect("editable");
                 assert_eq!(
-                    reopened_session.options().map(|o| o.zones.clone()),
+                    reopened_session.options().map(|o| o.preset.clone()),
                     Some(zones),
                     "the session keeps the options it ran with"
                 );
@@ -14651,11 +14637,11 @@ mod hand_edit_tests {
         on_fresh_slint_thread(|| {
             let window = MainWindow::new().expect("the headless platform creates a main window");
             let (_document, run, _) = supported(&window, &[[20.0, 20.0, 8.0]]);
-            let options = |zones| SupportOptions {
-                zones: Some(zones),
+            let options = |zones| SupportSettings {
+                preset: Some(zones),
                 ..Default::default()
             };
-            let mut thick = minis_30();
+            let mut thick = miniatures();
             thick.rules.sizes[1].trunk_diameter_mm = 2.0;
             let mut entries = vec![
                 Entry::Preset(Box::new(SharedPreset {
@@ -14664,7 +14650,7 @@ mod hand_edit_tests {
                 })),
                 Entry::Preset(Box::new(SharedPreset {
                     name: "Big statues".to_owned(),
-                    options: options(figures_150()),
+                    options: options(statues()),
                 })),
             ];
             let mut hand = crate::support_shape_edit::hand_factory().rules.sizes;
@@ -15534,10 +15520,10 @@ mod hand_edit_tests {
     }
 
     /// `options` with the pillars' grid off.
-    fn without_grid(mut options: SupportOptions) -> SupportOptions {
+    fn without_grid(mut options: SupportSettings) -> SupportSettings {
         let mut zones = options.zone_preset();
         zones.grid_mm = None;
-        options.zones = Some(zones);
+        options.preset = Some(zones);
         options
     }
 
@@ -15550,7 +15536,7 @@ mod hand_edit_tests {
     /// [`supported_slab`], its options changed by `change` first.
     fn supported_slab_with(
         window: &MainWindow,
-        change: impl FnOnce(&mut SupportOptions),
+        change: impl FnOnce(&mut SupportSettings),
     ) -> (Rc<SceneDocument>, Rc<SupportRun>) {
         supported_slab_at(window, 9.0, change)
     }
@@ -15559,7 +15545,7 @@ mod hand_edit_tests {
     fn supported_slab_at(
         window: &MainWindow,
         z: f64,
-        change: impl FnOnce(&mut SupportOptions),
+        change: impl FnOnce(&mut SupportSettings),
     ) -> (Rc<SceneDocument>, Rc<SupportRun>) {
         let bus = PreferencesBus::new(PreferencesSnapshot::for_tests());
         let ctrl = Rc::new(ViewportController::new_for_test());
@@ -15605,9 +15591,9 @@ mod hand_edit_tests {
         // braces laid by hand.
         // The printer's layer and pixel, as a press of Generate has them.
         let mut request = run.request_for_printer();
-        request.options.raft = RaftMode::Solid;
-        request.options = without_grid(request.options);
-        change(&mut request.options);
+        request.settings.raft = RaftMode::Solid;
+        request.settings = without_grid(request.settings);
+        change(&mut request.settings);
         let outcome = start_supports(&graph, request).unwrap().join();
         *run.started_on.borrow_mut() = Some(document.scene_revision());
         run.finish(outcome);
@@ -16150,7 +16136,14 @@ mod hand_edit_tests {
             let now = joined.tip_near(joiner_tip, 1e-6).expect("its tip stays");
             assert!(!joined.is_trunk(&now), "it hangs from the first");
             let count = |s: &SupportSession| s.tips().iter().filter(|(id, _)| s.is_trunk(id)).count();
-            assert_eq!(count(&joined) + 1, count(&generated));
+            // What hung from the joiner finds its way again: on a trunk of
+            // its own where no link to another support prints and holds.
+            let carried = generated.set().carried_by(joiner.parse().unwrap());
+            let now_trunks = carried
+                .iter()
+                .filter(|id| joined.is_trunk(&id.to_string()))
+                .count();
+            assert_eq!(count(&joined) + 1, count(&generated) + now_trunks);
             assert!(document.undo().unwrap(), "one undo");
             assert!(Arc::ptr_eq(&in_force_session(&run).unwrap(), &generated));
         });
@@ -16316,7 +16309,7 @@ mod hand_edit_tests {
         let run =
             SupportRun::install(window, bus, document.clone(), ctrl.dialogs(), ctrl.clone());
         let request = SupportRequest {
-            options: without_grid(SupportOptions::default()),
+            settings: without_grid(SupportSettings::default()),
             ..SupportRequest::default()
         };
         let outcome = start_supports(&graph, request).unwrap().join();
@@ -18073,24 +18066,24 @@ mod hand_edit_tests {
             document.install_graph(graph, PathBuf::from("boxes.stl"));
             let run =
                 SupportRun::install(&window, bus, document.clone(), ctrl.dialogs(), ctrl.clone());
-            assert!(run.request_for_selection().model_options.is_empty(), "off");
+            assert!(run.request_for_selection().model_settings.is_empty(), "off");
             run.set_by_height(true);
             assert!(window.get_support_by_height());
             let request = run.request_for_selection();
             let presets = run.presets.borrow().clone();
             for (k, leaf) in leaves.iter().enumerate() {
                 let (_, options) = request
-                    .model_options
+                    .model_settings
                     .iter()
                     .find(|(id, _)| id == leaf)
                     .expect("each model its options");
-                assert_eq!(options.zones, presets[k].options.zones, "model {k}");
+                assert_eq!(options.preset, presets[k].options.preset, "model {k}");
             }
             let line = run.height_picks.borrow().clone().expect("the line");
             assert!(line.contains(&presets[2].name), "{line}");
             run.on_preset_picked(1);
             assert!(!window.get_support_by_height(), "picked by hand");
-            assert!(run.request_for_selection().model_options.is_empty());
+            assert!(run.request_for_selection().model_settings.is_empty());
         });
     }
 

@@ -37,7 +37,7 @@ use bread_review::{
     SweepOptions, TipCone, check_regions,
 };
 use sc_geom::supports::{
-    End, SUPPORT_MESH_NAME, SupportOutcome, SupportRequest, is_support_mesh_name,
+    End, SUPPORT_MESH_NAME, SetDrawing, SupportOutcome, SupportRequest, is_support_mesh_name,
     recommended_lift_mm, scene_model_leaves, start_supports, zone_presets,
 };
 use sc_mesh_core::indexed_mesh::RepairPasses;
@@ -378,7 +378,7 @@ fn through_model(outcome: &SupportOutcome, tree: &Tree) -> usize {
     outcome
         .sets
         .iter()
-        .filter(|s| s.same_as.is_none())
+        .filter(|s| !matches!(s.drawing, SetDrawing::Copy { .. }))
         .flat_map(|s| s.session.set().supports.clone())
         .filter(|s| {
             let r = s.profile.shaft_mm / 2.0;
@@ -485,10 +485,10 @@ fn support_card() {
             pixel_pitch_mm: Some([pitch.x.value() / 1000.0, pitch.y.value() / 1000.0]),
             ..SupportRequest::default()
         };
-        request.options.zones = Some(match std::env::var("SUPPORT_CARD_PRESET").as_deref() {
-            Ok("figures70") => zone_presets::figures_70(),
-            Ok("figures") => zone_presets::figures_150(),
-            _ => zone_presets::minis_30(),
+        request.settings.preset = Some(match std::env::var("SUPPORT_CARD_PRESET").as_deref() {
+            Ok("figures70") => zone_presets::figures(),
+            Ok("figures") => zone_presets::statues(),
+            _ => zone_presets::miniatures(),
         });
         let t = Instant::now();
         let outcome = start_supports(&scene, request.clone())
@@ -498,9 +498,10 @@ fn support_card() {
         let made = t.elapsed();
         let mut plate_scene = scene.clone();
         for set in &outcome.sets {
-            let mesh = match set.same_as {
-                Some(_) => set.session.mesh().expect("drawn"),
-                None => set.mesh.clone(),
+            let mesh = match &set.drawing {
+                SetDrawing::Copy { .. } => set.session.mesh().expect("drawn"),
+                SetDrawing::Own(mesh) => Some(mesh.clone()),
+                SetDrawing::Nothing => None,
             };
             if let Some(mesh) = mesh {
                 add_mesh(&mut plate_scene, SUPPORT_MESH_NAME, mesh);
@@ -528,7 +529,7 @@ fn support_card() {
                 )
             })
             .collect();
-        let raft_top = request.options.raft_top_mm();
+        let raft_top = request.settings.raft_top_mm();
         let plate = slice_and_review(&plate_scene, &printer, &material, raft_top, cones);
         let roots: usize = outcome.sets.iter().map(|s| s.session.root_count()).sum();
         let braces: usize = outcome

@@ -13,23 +13,27 @@
 //!    leaning one bends. Its socket is a tip's length off. A cone that runs
 //!    into the model tries the normal (leaning at most [`MAX_TIP_TILT_DEG`]
 //!    from straight down), straight down, then round it.
-//! 2. Hang it from a support already placed (but see 3): a span down at 45° (or
-//!    steeper) from the socket to a point of that support's path, the
-//!    shortest it reaches clear of the model and of the other supports (it
-//!    may cross the ones hung from the same support: they all meet it
-//!    there). There is no limit to how many hang from one.
-//! 3. Or stand it on a node of the model's grid, the nearest free one it
-//!    reaches the same way: a pillar, which later tips hang from. A free
-//!    node nearer (sideways) than the support it would hang from wins: a
-//!    pillar takes the pull straight down, where a long span bends.
+//! 2. Hang it from a support already placed (but see 3): a link from the
+//!    socket down to a point of that support's path that prints on its own
+//!    (it leans from vertical no more than the preset's overhang angle, the
+//!    rule that decides which faces need tips) and is stiff enough for the
+//!    tip's share of the peel ([`hang_reach`]). The shortest such link clear
+//!    of the model and of the other supports wins (it may cross the ones
+//!    hung from the same support: they all meet it there). There is no limit
+//!    to how many hang from one.
+//! 3. Or stand it on a node of the model's grid, the nearest free one
+//!    within [`GRID_SEARCH_CELLS`] cells: a pillar, which later tips hang
+//!    from. A free node nearer (sideways) than the support it would hang
+//!    from wins: a pillar takes the pull straight down, where a long span
+//!    bends.
 //! 4. Or a trunk of its own, straight down or with one bend at 45°.
 //! 5. Or, last, stand it on the model below, within the search distance,
 //!    on its foot tip; never a stub shorter than [`MIN_STICK_FOOT_TIPS`]
 //!    foot tips.
 //! 6. What none of those fits is left out, and says why.
 //!
-//! Nothing here sends a long diagonal to the plate: a span at 45° goes at
-//! most to the nearest support or node it reaches.
+//! Nothing here sends a long diagonal to the plate: a link goes at most to
+//! the nearest support or node it reaches.
 
 use bread_geometry::{Edges, Tree};
 
@@ -47,10 +51,24 @@ pub const TIP_OFF_NORMAL_DEG: f64 = 45.0;
 pub const MODEL_GAP_MM: f64 = 0.2;
 /// How clear of another support a span stays, past both radii (mm).
 pub const SUPPORT_GAP_MM: f64 = 0.1;
-/// How far sideways a tip looks for a support to hang from, or a node.
-pub const REACH_MM: f64 = 12.0;
-/// How finely a support's path is tried for a span to hang on (mm).
-pub const HANG_STEP_MM: f64 = 0.5;
+/// How far sideways a trunk's one bend may take it (mm): about the reach of
+/// the stiffest links ([`hang_reach`] gives 6 to 17 mm for the shipped
+/// sizes), so a bent trunk never goes where no link would.
+pub const TRUNK_BEND_MM: f64 = 12.0;
+/// How near a neighbouring model must stand to be kept clear of (mm): past
+/// the farthest a trunk bends ([`TRUNK_BEND_MM`]) and the longest link the
+/// shipped sizes allow (17 mm), with room to spare.
+pub const NEIGHBOUR_REACH_MM: f64 = 20.0;
+/// A grid node is looked for within this many cells of a socket: 1.5 covers
+/// the ring of nodes round the nearest one.
+pub const GRID_SEARCH_CELLS: f64 = 1.5;
+/// The safety a link is held to: it bends to half the resin's strength.
+const LINK_SAFETY: f64 = 2.0;
+/// The longest a link may get, whatever its load (mm): a tip with next to
+/// no share of the peel is still not sent across the model.
+const LINK_LONGEST_MM: f64 = 50.0;
+/// The slack the closed-form search allows a constraint met exactly (mm).
+const ON_BOUNDARY_MM: f64 = 1e-7;
 /// A span hangs on a support's shaft at least this high above its base.
 pub const HANG_ABOVE_BASE_MM: f64 = 1.0;
 /// How far from the contact a tip's cone is first checked against the
@@ -207,7 +225,8 @@ impl<'a> Router<'a> {
         profile: &Profile,
         mode: Mode,
     ) -> Result<Support, Why> {
-        route_one(self, set, contact, profile, mode)
+        let spacing = zone_spacing(self.rules, contact, profile);
+        route_one(self, set, contact, profile, mode, spacing)
     }
 
     /// Whether a rod from `a` to `b` of `radius` stays clear of the model,
@@ -571,7 +590,14 @@ pub fn route(
         }
         let c = &candidates[i];
         let profile = rules.profiles[c.profile];
-        match route_one(&mut router, &set, &c.contact, &profile, Mode::Auto) {
+        match route_one(
+            &mut router,
+            &set,
+            &c.contact,
+            &profile,
+            Mode::Auto,
+            c.spacing_mm,
+        ) {
             Ok(support) => {
                 let id = set.add(support);
                 let placed = set.get(id).expect("just added").clone();
@@ -592,6 +618,7 @@ fn route_one(
     contact: &Contact,
     profile: &Profile,
     mode: Mode,
+    spacing_mm: f64,
 ) -> Result<Support, Why> {
     let Some((axis, socket)) = r.tip(contact, profile) else {
         // Its cone runs into the model whichever way: in a crevice, a
@@ -615,10 +642,12 @@ fn route_one(
         end,
         profile: *profile,
     };
-    // 2. Hang from a support: the nearest point of any support's path that
-    // a span down at 45° or steeper reaches, clear of the model and of
-    // every support but that one and the ones hung from it (they all meet
-    // it there).
+    // 2. Hang from a support: the nearest point of any support's path a
+    // link reaches that prints on its own and is stiff enough, clear of the
+    // model and of every support but that one and the ones hung from it
+    // (they all meet it there).
+    let reach = hang_reach(profile, spacing_mm, r.rules.layer_mm);
+    let lean = r.rules.overhang_deg.to_radians().tan();
     let mut best: Option<(f64, u32, P3)> = None;
     let hosts: &[Support] = if mode == Mode::Own {
         &[]
@@ -637,7 +666,7 @@ fn route_one(
             });
         let gap_x = (lo[0] - socket[0]).max(socket[0] - hi[0]).max(0.0);
         let gap_y = (lo[1] - socket[1]).max(socket[1] - hi[1]).max(0.0);
-        if (gap_x * gap_x + gap_y * gap_y).sqrt() > REACH_MM {
+        if gap_x.hypot(gap_y) > reach.sideways_mm.min(reach.length_mm) {
             continue;
         }
         let floor_of_host = match host.end {
@@ -649,24 +678,52 @@ fn route_one(
             }
             _ => f64::MIN,
         };
-        let total = host.path_length();
-        let mut along = 0.0;
-        while along <= total {
-            let join = host.point_at(along);
-            along += HANG_STEP_MM;
-            let d_h = ((socket[0] - join[0]).powi(2) + (socket[1] - join[1]).powi(2)).sqrt();
-            let drop = socket[2] - join[2];
-            if d_h > REACH_MM || drop < d_h || join[2] < floor_of_host {
+        let ask = HangAsk {
+            socket,
+            lean,
+            reach,
+            floor: floor_of_host,
+        };
+        let mut except = vec![host.id];
+        except.extend(set.carried_by(host.id));
+        let segments: Vec<(P3, P3)> = if host.path.len() == 1 {
+            vec![(host.path[0], host.path[0])]
+        } else {
+            host.path.windows(2).map(|w| (w[0], w[1])).collect()
+        };
+        // When the best point is blocked, the others are tried a quarter of
+        // the host's width apart: a join moves no farther than that from
+        // where it would best be.
+        let step = (host.profile.shaft_mm / 4.0).max(0.01);
+        for (a, b) in segments {
+            let Some(t) = ask.best_on(a, b) else {
                 continue;
-            }
-            let span = distance(socket, join);
+            };
+            let at = |t: f64| add(a, scale(sub(b, a), t));
+            let span = distance(socket, at(t));
             if best.is_some_and(|(d, ..)| d <= span) {
                 continue;
             }
-            let mut except = vec![host.id];
-            except.extend(set.carried_by(host.id));
-            if r.clear(socket, join, radius, 0.0, &except) {
-                best = Some((span, host.id, join));
+            if r.clear(socket, at(t), radius, 0.0, &except) {
+                best = Some((span, host.id, at(t)));
+                continue;
+            }
+            let len = distance(a, b);
+            let n = (len / step).ceil() as usize;
+            let mut tries: Vec<(f64, f64)> = (0..=n)
+                .map(|i| if n == 0 { 0.0 } else { i as f64 / n as f64 })
+                .filter(|&u| ask.holds(at(u)))
+                .map(|u| (distance(socket, at(u)), u))
+                .collect();
+            tries.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
+            for (span, u) in tries {
+                if best.is_some_and(|(d, ..)| d <= span) {
+                    break;
+                }
+                if r.clear(socket, at(u), radius, 0.0, &except) {
+                    best = Some((span, host.id, at(u)));
+                    break;
+                }
             }
         }
     }
@@ -693,7 +750,8 @@ fn route_one(
             ((socket[1] - origin[1]) / g).round() as i64,
         );
         let mut nodes: Vec<(f64, i64, i64)> = Vec::new();
-        let span = (REACH_MM / g).ceil() as i64;
+        let search = GRID_SEARCH_CELLS * g;
+        let span = (search / g).ceil() as i64;
         for i in ci - span..=ci + span {
             for j in cj - span..=cj + span {
                 if r.used_nodes.contains(&(i, j)) {
@@ -701,7 +759,7 @@ fn route_one(
                 }
                 let (x, y) = (origin[0] + i as f64 * g, origin[1] + j as f64 * g);
                 let d_h = ((socket[0] - x).powi(2) + (socket[1] - y).powi(2)).sqrt();
-                if d_h <= REACH_MM && d_h < hang_reach {
+                if d_h <= search && d_h < hang_reach {
                     nodes.push((d_h, i, j));
                 }
             }
@@ -740,7 +798,7 @@ fn route_one(
     // the model below holds it straight.
     let mut bent = None;
     let mut k = 1.0;
-    'out: while k <= REACH_MM {
+    'out: while k <= TRUNK_BEND_MM {
         let d = k;
         k += 1.0;
         for dir in 0..16 {
@@ -797,4 +855,157 @@ fn route_one(
         return Ok(stick);
     }
     Err(Why::NoWay)
+}
+
+/// How far a link from a tip to the support it hangs from may reach: what
+/// its strength allows sideways, and what its stiffness allows in length.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HangReach {
+    pub sideways_mm: f64,
+    pub length_mm: f64,
+}
+
+/// The reach of a link of `profile`'s shaft carrying a tip whose zone puts
+/// tips `spacing_mm` apart, for layers `layer_mm` thick.
+///
+/// The tip carries the peel of the square its spacing leaves it
+/// ([`crate::forces::PEEL_N_PER_MM2`], plus its sideways share
+/// [`crate::forces::SIDEWAYS`]). The link is a cantilever from its join:
+/// bent by that load across its sideways reach, it stays within half the
+/// resin's strength (section modulus π d³ / 32); and its end moves no more
+/// than one layer (δ = F L³ / 3 E I, green resin). For a Miniatures
+/// overhang tip (1.8 mm apart, about 0.05 N) on a 1.1 mm shaft that is
+/// about 20 mm sideways and 6 mm of link.
+pub fn hang_reach(profile: &Profile, spacing_mm: f64, layer_mm: f64) -> HangReach {
+    use crate::forces::{PEEL_N_PER_MM2, SIDEWAYS, STRENGTH_MPA};
+    let d = profile.shaft_mm.max(1e-3);
+    let force = spacing_mm * spacing_mm * PEEL_N_PER_MM2 * (1.0 + SIDEWAYS);
+    if force.is_nan() || force <= 0.0 {
+        return HangReach {
+            sideways_mm: LINK_LONGEST_MM,
+            length_mm: LINK_LONGEST_MM,
+        };
+    }
+    let modulus = std::f64::consts::PI * d.powi(3) / 32.0;
+    let sideways = STRENGTH_MPA / LINK_SAFETY * modulus / force;
+    let inertia = std::f64::consts::PI * d.powi(4) / 64.0;
+    let e = bread_structure::Material::GREEN_RESIN.e_mpa;
+    let length = (3.0 * e * inertia * layer_mm.max(1e-3) / force).cbrt();
+    HangReach {
+        sideways_mm: sideways.min(LINK_LONGEST_MM),
+        length_mm: length.min(LINK_LONGEST_MM),
+    }
+}
+
+/// The spacing of the zone a tip of `profile` placed for `contact` stands
+/// in: what share of the peel it carries. A tip by hand takes the
+/// overhang's.
+pub fn zone_spacing(rules: &Rules, contact: &Contact, profile: &Profile) -> f64 {
+    use crate::model::Origin;
+    let by_profile = |i: usize| rules.profiles.get(i) == Some(profile);
+    let overhang = rules.overhang.map(|z| z.spacing_mm);
+    let found = match contact.origin {
+        Origin::Overhang => overhang,
+        Origin::Stabilization => rules.stabilization.map(|z| z.spacing_mm),
+        Origin::Island(_) => rules
+            .island_bands
+            .iter()
+            .find(|b| by_profile(b.profile))
+            .map(|b| b.spacing_mm),
+        Origin::IslandReinforcement => rules
+            .reinforcement
+            .iter()
+            .find(|b| by_profile(b.profile))
+            .map(|b| b.spacing_mm),
+        Origin::Hand => None,
+    };
+    found
+        .or(overhang)
+        .or_else(|| rules.island_bands.first().map(|b| b.spacing_mm))
+        .unwrap_or(2.0)
+}
+
+/// What a link to a host's path must meet.
+struct HangAsk {
+    socket: P3,
+    /// The tangent of the steepest lean from vertical it may take.
+    lean: f64,
+    reach: HangReach,
+    /// The lowest a join may be on the host.
+    floor: f64,
+}
+
+impl HangAsk {
+    /// Whether a link from the socket to `p` qualifies.
+    fn holds(&self, p: P3) -> bool {
+        let e = ON_BOUNDARY_MM;
+        let drop = self.socket[2] - p[2];
+        let side = (self.socket[0] - p[0]).hypot(self.socket[1] - p[1]);
+        drop >= -e
+            && side <= self.lean * drop.max(0.0) + e
+            && side <= self.reach.sideways_mm + e
+            && distance(self.socket, p) <= self.reach.length_mm + e
+            && p[2] >= self.floor - e
+    }
+
+    /// Where on the segment `a b` the qualifying point nearest the socket
+    /// lies, as a fraction from `a`.
+    ///
+    /// Every constraint is a polynomial of at most second degree along the
+    /// segment, so the points that qualify make intervals whose ends are
+    /// roots of those polynomials (or the segment's ends); the distance is
+    /// convex along it, so the nearest qualifying point is the nearest point
+    /// overall when that one qualifies, or one of those ends.
+    fn best_on(&self, a: P3, b: P3) -> Option<f64> {
+        let v = sub(b, a);
+        let u = sub(self.socket, a);
+        let vv = dot(v, v);
+        let mut ts: Vec<f64> = vec![0.0, 1.0];
+        if vv > 1e-18 {
+            ts.push((dot(u, v) / vv).clamp(0.0, 1.0));
+            // The horizontal distance squared: ah t² + bh t + ch.
+            let ah = v[0] * v[0] + v[1] * v[1];
+            let bh = -2.0 * (u[0] * v[0] + u[1] * v[1]);
+            let ch = u[0] * u[0] + u[1] * u[1];
+            // The lean: h² = k² drop², the drop being u_z - t v_z.
+            let k2 = self.lean * self.lean;
+            roots(
+                ah - k2 * v[2] * v[2],
+                bh + 2.0 * k2 * u[2] * v[2],
+                ch - k2 * u[2] * u[2],
+                &mut ts,
+            );
+            // No drop left, and the floor.
+            roots(0.0, -v[2], u[2], &mut ts);
+            roots(0.0, v[2], a[2] - self.floor, &mut ts);
+            // The sideways reach, and the length.
+            let s = self.reach.sideways_mm;
+            roots(ah, bh, ch - s * s, &mut ts);
+            let l = self.reach.length_mm;
+            roots(vv, -2.0 * dot(u, v), dot(u, u) - l * l, &mut ts);
+        }
+        ts.into_iter()
+            .filter(|t| (0.0..=1.0).contains(t))
+            .filter(|&t| self.holds(add(a, scale(v, t))))
+            .map(|t| (distance(self.socket, add(a, scale(v, t))), t))
+            .min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)))
+            .map(|(_, t)| t)
+    }
+}
+
+/// Pushes the real roots of `a t² + b t + c` onto `out`.
+fn roots(a: f64, b: f64, c: f64, out: &mut Vec<f64>) {
+    if a.abs() < 1e-15 {
+        if b.abs() > 1e-15 {
+            out.push(-c / b);
+        }
+        return;
+    }
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 {
+        return;
+    }
+    let r = disc.sqrt();
+    out.push((-b - r) / (2.0 * a));
+    out.push((-b + r) / (2.0 * a));
 }

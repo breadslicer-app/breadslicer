@@ -317,3 +317,34 @@ fn regions_of(
     }
     (region, regions)
 }
+
+/// The `z` of a unit face normal at the overhang limit `overhang_deg` (from
+/// vertical): a face whose normal's `z` is below it is an overhang. A face
+/// leans `asin(-z)` from a wall (see [`lean_deg`]), so the limit is
+/// `-sin(overhang_deg)`.
+pub fn down_facing_normal_z(overhang_deg: f64) -> f64 {
+    -overhang_deg.to_radians().sin()
+}
+
+/// The overhang regions of an indexed mesh for `overhang_deg` (from
+/// vertical), read as a run reads them but with no least area and no
+/// resting on the model below: what the overhang map shows.
+pub fn down_facing_regions(
+    positions: &[[f32; 3]],
+    triangles: &[[u32; 3]],
+    overhang_deg: f64,
+) -> Vec<Region> {
+    let tree = Tree::new(positions, triangles);
+    let ask = SurfaceAsk {
+        overhang_deg,
+        overhang_min_area_mm2: 0.0,
+        stabilization: false,
+        stabilization_min_area_mm2: f64::INFINITY,
+        resting_mm: 0.0,
+    };
+    read(positions, triangles, &tree, &ask)
+        .regions
+        .into_iter()
+        .filter(|r| r.zone == Zone::Overhang)
+        .collect()
+}

@@ -5674,7 +5674,7 @@ mod window_wiring_tests {
             };
             let before = poses(&document);
             let t = Instant::now();
-            supports.generate_now(supports.forecast_ctx().request.options);
+            supports.generate_now(supports.forecast_ctx().request.settings);
             println!(
                 "generated: {:.2} s, {}, arranging {}",
                 t.elapsed().as_secs_f64(),
@@ -5977,8 +5977,8 @@ mod window_wiring_tests {
                     ._support_run
                     .clone();
                 let started = Instant::now();
-                run.generate_now(sc_geom::supports::SupportOptions {
-                    zones: Some(sc_geom::supports::zone_presets::minis_30()),
+                run.generate_now(sc_geom::supports::SupportSettings {
+                    preset: Some(sc_geom::supports::zone_presets::miniatures()),
                     ..Default::default()
                 });
                 println!(

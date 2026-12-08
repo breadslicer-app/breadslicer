@@ -38,7 +38,7 @@ fn rings_show_where_supports_go_and_a_tip_there_takes_its_ring_away() {
         let window = MainWindow::new().expect("the headless platform creates a main window");
         let (document, run) = supported_slab(&window);
         // The tab's preset is the one the slab's supports were made with.
-        *run.options.borrow_mut() = SupportRequest::default().options;
+        *run.options.borrow_mut() = SupportRequest::default().settings;
         window.set_workspace_section(WorkspaceSection::Supports);
 
         // No tool armed: nothing runs, nothing shows.

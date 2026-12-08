@@ -18,17 +18,17 @@ use bread_geometry::Tree;
 use sc_mesh_core::{IndexedMesh, MeshMetadata, MeshRole, Vertex};
 
 use crate::model::{End, Support, SupportSet};
-use crate::options::SupportOptions;
-use crate::presets::SupportSize;
+use crate::preset_data::SupportSize;
 use crate::rules::Rules;
+use crate::settings::SupportSettings;
 use crate::shapes::Builder;
 use crate::vec3::{P3, distance};
 
 mod edit;
 mod hand;
 mod parts;
-mod pieces;
-mod stored;
+mod readout;
+mod saved;
 
 pub use edit::{
     AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, EditError, EditPreview,
@@ -36,8 +36,8 @@ pub use edit::{
 };
 pub use hand::{HandEditKind, KeptEdits, LostEdit, LostWhy};
 pub use parts::{ImportedPlan, PartSizes, SupportParts};
-pub use pieces::{SupportContact, SupportJoint, SupportPiece, SupportPieceKind};
-pub use stored::{
+pub use readout::{PieceKind, SupportContact, SupportJoint, SupportPiece};
+pub use saved::{
     Drawings, RemadeSets, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
     is_support_generator,
 };
@@ -222,7 +222,9 @@ impl World {
 pub(crate) struct Recipe {
     pub(crate) layer_height_mm: f64,
     pub(crate) pixel_pitch_mm: Option<[f64; 2]>,
-    pub(crate) options: SupportOptions,
+    /// Saved under the key the first documents used.
+    #[serde(rename = "options")]
+    pub(crate) settings: SupportSettings,
 }
 
 impl Recipe {
@@ -231,7 +233,7 @@ impl Recipe {
             .pixel_pitch_mm
             .map_or(0.035, |[x, y]| x.min(y))
             .max(0.001);
-        let mut rules = self.options.rules(self.layer_height_mm, pixel);
+        let mut rules = self.settings.rules(self.layer_height_mm, pixel);
         // No tip thinner than the printer's screen draws (#724).
         if let Some(pitch) = self.pixel_pitch_mm {
             let least = narrowest_tip_mm(pitch);
@@ -363,24 +365,24 @@ impl SupportSession {
         &self.set
     }
 
-    /// The options the run was made with.
-    pub fn options(&self) -> Option<&SupportOptions> {
-        Some(&self.recipe.options)
+    /// The settings the run was made with.
+    pub fn options(&self) -> Option<&SupportSettings> {
+        Some(&self.recipe.settings)
     }
 
     /// The session on the raft of `options` (#519): the supports stay where
     /// they are; only the raft under them changes. `None` when it is that
     /// raft already.
-    pub fn with_raft_of(&self, options: &SupportOptions) -> Option<Self> {
+    pub fn with_raft_of(&self, options: &SupportSettings) -> Option<Self> {
         let raft = options.raft_model();
         let mut recipe = self.recipe.clone();
-        recipe.options.raft = options.raft;
-        recipe.options.raft_thickness_mm = options.raft_thickness_mm;
-        recipe.options.raft_wall = options.raft_wall;
-        recipe.options.raft_holes_mm = options.raft_holes_mm;
-        recipe.options.raft_pads = options.raft_pads;
-        recipe.options.raft_tabs = options.raft_tabs;
-        recipe.options.one_raft = options.one_raft;
+        recipe.settings.raft = options.raft;
+        recipe.settings.raft_thickness_mm = options.raft_thickness_mm;
+        recipe.settings.raft_wall = options.raft_wall;
+        recipe.settings.raft_holes_mm = options.raft_holes_mm;
+        recipe.settings.raft_pads = options.raft_pads;
+        recipe.settings.raft_tabs = options.raft_tabs;
+        recipe.settings.one_raft = options.one_raft;
         if raft == self.set.raft && recipe == self.recipe {
             return None;
         }
@@ -407,12 +409,12 @@ impl SupportSession {
 
     /// The spacing of the pillars' grid (#576), `None` without one.
     pub fn grid_mm(&self) -> Option<f64> {
-        self.recipe.options.zone_preset().grid_mm
+        self.recipe.settings.zone_preset().grid_mm
     }
 
     /// The size a support added by hand takes when none is asked for.
     pub fn preset_hand_size(&self) -> Option<&str> {
-        let zones = self.recipe.options.zones.as_ref()?;
+        let zones = self.recipe.settings.preset.as_ref()?;
         let i = zones.rules.default_size_index()?;
         Some(zones.rules.sizes[i].id.as_str())
     }
@@ -658,7 +660,7 @@ impl SupportSession {
         if self.neighbours.is_empty() {
             return Vec::new();
         }
-        let reach = crate::route::REACH_MM;
+        let reach = crate::route::NEIGHBOUR_REACH_MM;
         let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for m in self.models.iter() {
             let [a, b] = m.bounds();
@@ -869,18 +871,18 @@ impl SupportSession {
         let s = self.support(id)?;
         let name = self
             .recipe
-            .options
-            .zones
+            .settings
+            .preset
             .as_ref()
             .and_then(|z| {
                 z.rules
                     .sizes
                     .iter()
-                    .find(|size| crate::options::profile_of(size) == s.profile)
+                    .find(|size| crate::settings::profile_of(size) == s.profile)
                     .map(|size| size.id.clone())
             })
             .unwrap_or_default();
-        Some(crate::options::size_of(&s.profile, &name))
+        Some(crate::settings::size_of(&s.profile, &name))
     }
 
     /// The contact diameter of a tip added without a size: its preset's.
@@ -910,7 +912,7 @@ impl SupportSession {
 
     /// Whether the set stands on one raft for all (#556).
     pub fn stands_on_one_raft(&self) -> bool {
-        self.recipe.options.one_raft
+        self.recipe.settings.one_raft
     }
 
     /// Where the roots stand, moved by `motion`, and how wide: what one
@@ -935,7 +937,7 @@ impl SupportSession {
 
     /// The raft one raft for all is drawn as.
     pub fn raft(&self) -> crate::model::Raft {
-        self.recipe.options.raft_model()
+        self.recipe.settings.raft_model()
     }
 
     /// The supports and their raft as one mesh, as a run hands them back;

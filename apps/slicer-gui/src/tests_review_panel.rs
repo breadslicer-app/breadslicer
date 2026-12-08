@@ -2192,15 +2192,13 @@ mod fix_all {
             ctrl.clone(),
         );
         if regenerate {
-            let mut options = sc_geom::supports::SupportOptions::default();
+            let mut options = sc_geom::supports::SupportSettings::default();
             match std::env::var("BREADSLICER_CYCLE_PRESET").as_deref() {
-                Ok("minis") => options.zones = Some(sc_geom::supports::zone_presets::minis_30()),
+                Ok("minis") => options.preset = Some(sc_geom::supports::zone_presets::miniatures()),
                 Ok("figures70") => {
-                    options.zones = Some(sc_geom::supports::zone_presets::figures_70())
+                    options.preset = Some(sc_geom::supports::zone_presets::figures())
                 }
-                Ok("figures") => {
-                    options.zones = Some(sc_geom::supports::zone_presets::figures_150())
-                }
+                Ok("figures") => options.preset = Some(sc_geom::supports::zone_presets::statues()),
                 Ok(other) => panic!("BREADSLICER_CYCLE_PRESET: unknown preset {other:?}"),
                 Err(_) => {}
             }
@@ -2743,15 +2741,15 @@ mod fix_all {
     /// Miniatures leaving islands under 1 mm² alone: no first-layer,
     /// overhang or stabilization tip on them, so the small cubes of
     /// [`island_plate`] are islands the review asks a support for.
-    pub(crate) fn islands_left_alone() -> sc_geom::supports::SupportOptions {
-        let mut options = sc_geom::supports::SupportOptions::default();
+    pub(crate) fn islands_left_alone() -> sc_geom::supports::SupportSettings {
+        let mut options = sc_geom::supports::SupportSettings::default();
         let mut zones = options.zone_preset();
         for band in &mut zones.rules.first_layer {
             band.enabled &= band.min_area_mm2 >= 1.0;
         }
         zones.rules.overhang.min_area_mm2 = zones.rules.overhang.min_area_mm2.max(1.0);
         zones.rules.stabilization.min_area_mm2 = zones.rules.stabilization.min_area_mm2.max(1.0);
-        options.zones = Some(zones);
+        options.preset = Some(zones);
         options
     }
 
@@ -3526,7 +3524,7 @@ mod fix_all {
     }
 
     /// The options each support set of the scene was made with.
-    fn set_options(w: &IslandWindow) -> Vec<sc_geom::supports::SupportOptions> {
+    fn set_options(w: &IslandWindow) -> Vec<sc_geom::supports::SupportSettings> {
         let sessions = w.document.support_sessions();
         w.document
             .with_scene(|spatial| {
@@ -3577,7 +3575,7 @@ mod fix_all {
         assert!(!born.is_empty(), "the tips started a set");
         assert!(
             born.iter()
-                .all(|o| o.zones == Some(sc_geom::supports::zone_presets::figures_70())),
+                .all(|o| o.preset == Some(sc_geom::supports::zone_presets::figures())),
             "with the tab's preset: {born:?}"
         );
         assert!(left.is_empty(), "{left:?}");
@@ -3984,7 +3982,7 @@ mod fix_all {
             if is_model {
                 // `BREADSLICER_FIX_ALL_RAFT=off` generates them without a raft.
                 let raft_off = std::env::var("BREADSLICER_FIX_ALL_RAFT").is_ok_and(|v| v == "off");
-                supports.generate_now(sc_geom::supports::SupportOptions {
+                supports.generate_now(sc_geom::supports::SupportSettings {
                     raft: if raft_off {
                         sc_geom::supports::RaftMode::Off
                     } else {

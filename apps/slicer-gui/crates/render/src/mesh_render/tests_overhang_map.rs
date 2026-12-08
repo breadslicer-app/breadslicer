@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sc_geom::supports::{SUPPORT_MESH_NAME, overhang_and_stability_from_soup};
+use sc_geom::supports::{SUPPORT_MESH_NAME, down_facing_regions};
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::MeshMetadata;
 use sc_mesh_core::primitives::{IndexedTriangle, Vertex};
@@ -109,8 +109,12 @@ fn posed_soup(mesh: &IndexedMesh, pose: &AffineTransform3D) -> Vec<f32> {
 }
 
 fn engine_calls_it_an_overhang(soup: &[f32], angle_deg: f32) -> bool {
-    let (regions, _) = overhang_and_stability_from_soup(soup, angle_deg, 0.25, false);
-    !regions.is_empty()
+    let corners: Vec<[f32; 3]> = soup.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let triangles: Vec<[u32; 3]> = (0..corners.len() as u32 / 3)
+        .map(|f| [3 * f, 3 * f + 1, 3 * f + 2])
+        .collect();
+    let (positions, triangles) = bread_geometry::weld(&corners, &triangles, 1e-5);
+    !down_facing_regions(&positions, &triangles, f64::from(90.0 - angle_deg)).is_empty()
 }
 
 /// A camera looking square at the first face of `soup`, from its front.
