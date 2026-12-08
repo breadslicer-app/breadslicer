@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 
 use bread_geometry::{Edges, Tree};
-use bread_islands::Island;
+use bread_islands::IslandStart;
 
 use crate::model::{Contact, Origin};
 use crate::rules::Rules;
@@ -92,7 +92,7 @@ pub struct PlaceInput<'a> {
     pub triangles: &'a [[u32; 3]],
     pub tree: &'a Tree,
     pub surface: &'a Surface,
-    pub islands: &'a [Island],
+    pub islands: &'a [IslandStart],
     /// Per face: painted as detail, to keep tips off.
     pub detail: Option<&'a [bool]>,
     pub keep_out: &'a [KeepOut],
@@ -134,25 +134,26 @@ fn island_candidates(input: &PlaceInput<'_>, rules: &Rules, out: &mut Vec<Candid
     for (n, island) in input.islands.iter().enumerate() {
         // A first layer leaning on what stands below is a ledge of it, an
         // overhang: the overhang rule holds it, by its angle.
-        if island.body.as_ref().is_some_and(|b| b.leaning) {
+        if island.hanging.attached_below {
             continue;
         }
-        if let (Some((volume, height)), Some(body)) = (rules.ignore_small_islands, &island.body)
-            && body.volume_mm3 < volume
-            && body.height_mm <= height + 1e-4
+        if let Some((volume, height)) = rules.ignore_small_islands
+            && island.hanging.volume_mm3 < volume
+            && island.hanging.rise_mm <= height + 1e-4
         {
             continue;
         }
-        let Some(band) = rules.island_band(f64::from(island.start_mm2)) else {
+        let Some(band) = rules.island_band(island.first_area_mm2) else {
             continue;
         };
         let profile = rules.profiles[band.profile];
         let radius = profile.tip.diameter_mm / 2.0;
-        let points: Vec<[f64; 2]> = match island.body.as_ref().map(|b| &b.first) {
-            Some(first) if !first.is_empty() => first.inner_points(band.spacing_mm, radius),
-            _ => vec![[f64::from(island.contact[0]), f64::from(island.contact[1])]],
+        let points: Vec<[f64; 2]> = if island.footprint.is_empty() {
+            vec![[island.anchor[0], island.anchor[1]]]
+        } else {
+            island.footprint.interior_points(band.spacing_mm, radius)
         };
-        let below = island.floor_z - rules.layer_mm;
+        let below = island.layer_bottom_mm - rules.layer_mm;
         for [x, y] in points {
             let Some((at, face)) = surface_above(input.tree, x, y, below, 3.0 * rules.layer_mm)
             else {
@@ -171,16 +172,16 @@ fn island_candidates(input: &PlaceInput<'_>, rules: &Rules, out: &mut Vec<Candid
             });
         }
         // Round the flank of what grows on it.
-        let Some(body) = &island.body else { continue };
+        let hanging = &island.hanging;
         for band in &rules.reinforcement {
-            if body.volume_mm3 < band.min_volume_mm3 {
+            if hanging.volume_mm3 < band.min_volume_mm3 {
                 continue;
             }
-            let Some(slice) = body.at(band.height_mm) else {
+            let Some(section) = hanging.section_at(band.height_mm) else {
                 continue;
             };
-            let z = island.floor_z + band.height_mm;
-            for [x, y] in slice.edge_points(band.spacing_mm) {
+            let z = island.layer_bottom_mm + band.height_mm;
+            for [x, y] in section.boundary_points(band.spacing_mm) {
                 let Some(near) = input.tree.nearest([x, y, z], band.spacing_mm) else {
                     continue;
                 };

@@ -192,37 +192,41 @@ fn generate_on_a_real_model() {
     let leaning = made
         .islands
         .iter()
-        .filter(|i| i.body.as_ref().is_some_and(|b| b.leaning))
+        .filter(|i| i.hanging.attached_below)
         .count();
-    let no_body = made.islands.iter().filter(|i| i.body.is_none()).count();
     let mut heights: Vec<f64> = made
         .islands
         .iter()
-        .filter_map(|i| i.body.as_ref())
-        .filter(|b| !b.leaning)
-        .map(|b| b.height_mm)
+        .filter(|i| !i.hanging.attached_below)
+        .map(|i| i.hanging.rise_mm)
         .collect();
     heights.sort_by(f64::total_cmp);
     let vols: Vec<f64> = made
         .islands
         .iter()
-        .filter_map(|i| i.body.as_ref())
-        .filter(|b| !b.leaning)
-        .map(|b| b.volume_mm3)
+        .filter(|i| !i.hanging.attached_below)
+        .map(|i| i.hanging.volume_mm3)
         .collect();
     println!(
-        "leaning {leaning}, no body {no_body}, not leaning {} heights p50 {:?} p90 {:?} vol>0.02 {}",
+        "leaning {leaning}, not leaning {} heights p50 {:?} p90 {:?} vol>0.02 {}",
         heights.len(),
         heights.get(heights.len() / 2),
         heights.get(heights.len() * 9 / 10),
         vols.iter().filter(|v| **v > 0.02).count()
     );
-    for limit in [0.0f32, 0.01, 0.02, 0.045, 0.1, 0.2, 0.5] {
-        let n = made.islands.iter().filter(|i| i.grown_mm2 >= limit).count();
+    for limit in [0.0, 0.01, 0.02, 0.045, 0.1, 0.2, 0.5] {
+        let n = made
+            .islands
+            .iter()
+            .filter(|i| i.growth_area_mm2 >= limit)
+            .count();
         let tall = made
             .islands
             .iter()
-            .filter(|i| i.grown_mm2 >= limit && i.body.as_ref().is_none_or(|b| b.height_mm >= 0.15))
+            .filter(|i| {
+                i.growth_area_mm2 >= limit
+                    && (i.hanging.attached_below || i.hanging.rise_mm >= 0.15)
+            })
             .count();
         println!("islands grown >= {limit}: {n} ({tall} at least 3 layers tall)");
     }
