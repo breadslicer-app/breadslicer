@@ -324,3 +324,25 @@ fn write_stl(path: &str, p: &[[f32; 3]], t: &[[u32; 3]], mesh: &sc_mesh_core::In
     }
     std::fs::write(path, out).unwrap();
 }
+
+#[test]
+fn a_face_buried_in_another_part_takes_no_stick() {
+    // A block, a box standing in it (its bottom face 2 mm deep in the
+    // block) and a small box inside the block under that face: the gap
+    // under the buried face is solid, not a crevice.
+    let (mut p, mut t) = (Vec::new(), Vec::new());
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
+    crate::tests_surface::boxy(&mut p, &mut t, [5.0, 5.0, 8.0], [15.0, 15.0, 14.0]);
+    crate::tests_surface::boxy(&mut p, &mut t, [8.0, 8.0, 2.0], [12.0, 12.0, 4.0]);
+    let tree = bread_geometry::Tree::new(&p, &t);
+    let rules = minis();
+    let set = crate::model::SupportSet::default();
+    let mut router = crate::route::Router::new(&tree, &rules, [0.0, 0.0, 20.0, 20.0], &set);
+    let contact = crate::model::Contact {
+        at: [10.0, 10.0, 8.0],
+        normal: [0.0, 0.0, -1.0],
+        origin: crate::model::Origin::Overhang,
+    };
+    let placed = router.place(&set, &contact, &rules.profiles[1], crate::route::Mode::Auto);
+    assert!(placed.is_err(), "{placed:?}");
+}

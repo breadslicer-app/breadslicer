@@ -471,6 +471,13 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
     let socket = [contact.at[0], contact.at[1], contact.at[2] - cone];
     let ground = [contact.at[0], contact.at[1], contact.at[2] - gap];
     let shaft_end = [ground[0], ground[1], ground[2] + cone];
+    // A face buried in another part of the model (parts that overlap) has
+    // solid under it, not a crevice: the checks below only see the surface
+    // near the shaft, so ask whether the gap is air.
+    let middle = [contact.at[0], contact.at[1], contact.at[2] - gap / 2.0];
+    if r.tree.inside(socket) || r.tree.inside(middle) || r.tree.inside(shaft_end) {
+        return None;
+    }
     // As thick as clears the model: near its ends the shaft is as far from
     // the surface as its cone is long, by how steeply the surface faces
     // down; never thinner than its tip.

@@ -21,6 +21,8 @@
 //! - `SUPPORT_CARD_PRESET`: `minis` (the default), `figures70` or `figures`.
 //! - `SUPPORT_CARD_DUMP`: a folder for each scene's model and supports as
 //!   one STL, to look at.
+//! - `SUPPORT_CARD_THROUGH`: each support that runs through a model, told
+//!   on stderr.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -390,6 +392,12 @@ fn through_model(outcome: &SupportOutcome, tree: &Tree) -> usize {
                 let p = s.point_at(t);
                 let deep = r - SHAFT_TOLERANCE_MM;
                 if tree.inside(p) || (deep > 0.0 && tree.nearest(p, deep).is_some()) {
+                    if std::env::var_os("SUPPORT_CARD_THROUGH").is_some() {
+                        eprintln!(
+                            "through: id {} end {:?} contact {:?} at t {t:.2} of {total:.2} p {p:?} inside {} shaft {}",
+                            s.id, s.end, s.contact, tree.inside(p), s.profile.shaft_mm
+                        );
+                    }
                     return true;
                 }
                 t += 0.25;
