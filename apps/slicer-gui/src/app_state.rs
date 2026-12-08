@@ -3642,7 +3642,7 @@ mod window_wiring_tests {
     }
 
     #[test]
-    fn a_dragonfruit_support_press_starts_a_cancelable_run() {
+    fn a_support_press_starts_a_cancelable_run() {
         let (before, held, warned, after, cancelable) = on_fresh_slint_thread(|| {
             let app = test_app(PreferencesSnapshot::for_tests());
             let (window, _pending_load, controller) = new_window(&app);

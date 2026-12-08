@@ -15745,8 +15745,7 @@ mod hand_edit_tests {
 
     /// #756: a press of Move tip on a support's own body, below its tip,
     /// grabs that support, through the drag too. (On dense minis the nearest
-    /// tip took a neighbour about half the time: `grabs_on_real_models` in
-    /// bread-support-session measures it.)
+    /// tip took a neighbour about half the time.)
     #[test]
     fn move_tip_grabs_the_support_under_the_press() {
         on_fresh_slint_thread(|| {

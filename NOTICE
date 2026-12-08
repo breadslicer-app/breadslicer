@@ -10,13 +10,6 @@ the source as their licenses require:
   libraries under Apache-2.0), which Breadslicer is based on.
   https://codeberg.org/SoulCrafted/Slicer
 
-- DragonFruit (Open Resin Alliance and contributors): the support system was
-  ported from it under AGPL-3.0-or-later and has since been reworked; it
-  remains derived from it (see libs/sc-geom/support-pipeline/NOTICE). The
-  surface analysis (libs/sc-geom/surface-analysis) derives from its
-  AGPL-3.0-or-later overhang analysis (see its NOTICE).
-  Files that derive from DragonFruit name their DragonFruit source at the top.
-
 - UVtools (Copyright 2020-2026 PTRTECH, Tiago Conceição (sn4k3) and UVtools
   contributors; AGPL-3.0-or-later): the Creality CXDLP printer-file writer,
   the ChiTuBox CTB writer for versions 2 to 4, and the Anycubic ZIP (.pwsz, .pm7, .pm7m, .pm4u, .pp1, .pp1m) and binary

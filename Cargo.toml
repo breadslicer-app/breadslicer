@@ -38,18 +38,10 @@ members = [
     "libs/supports",
     "libs/sc-geom",
     "libs/sc-geom/engine-base",
-    "libs/sc-geom/surface-analysis",
     "libs/sc-geom/islands",
     "libs/sc-geom/hollow-engine",
     "libs/sc-geom/hollow-session",
     "libs/sc-geom/sc-geom-transport-inprocess",
-    "libs/sc-geom/support-bracing",
-    "libs/sc-geom/support-geom",
-    "libs/sc-geom/support-mesh",
-    "libs/sc-geom/support-model",
-    "libs/sc-geom/support-pipeline",
-    "libs/sc-geom/support-placement",
-    "libs/sc-geom/support-session",
 ]
 
 exclude = ["libs/vendor/retina"]
@@ -118,7 +110,6 @@ bread-structure = { path = "libs/structure", version = "0.1.0" }
 
 sc-geom = { path = "libs/sc-geom", version = "0.0.2" }
 bread-engine-base = { path = "libs/sc-geom/engine-base", version = "0.1.0" }
-bread-surface-analysis = { path = "libs/sc-geom/surface-analysis", version = "0.1.0" }
 bread-islands = { path = "libs/sc-geom/islands", version = "0.1.0" }
 
 # The GUI's own crates, split from `apps/slicer-gui` so that an edit rebuilds

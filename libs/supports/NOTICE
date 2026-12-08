@@ -1,0 +1,15 @@
+Breadslicer support engine
+==========================
+
+Supports for a posed model: where their tips go, their ways down to the
+plate or the model, the braces and the raft, and the document a project
+keeps them in.
+
+Written for Breadslicer by SynrgStudio. It replaces an earlier support
+engine that was ported from DragonFruit (Open Resin Alliance and
+contributors, AGPL-3.0-or-later,
+https://github.com/Open-Resin-Alliance/DragonFruit) and later reworked; no
+code of that engine is kept here. Projects saved by it open here with their
+supports made again from the options and hand edits they recorded.
+
+Licensed AGPL-3.0-or-later (see COPYING), like the rest of Breadslicer.
