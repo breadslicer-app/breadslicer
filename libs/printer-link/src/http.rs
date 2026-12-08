@@ -110,7 +110,7 @@ impl Connection {
         fields: &[Field<'_>],
         file: &FilePart<'_>,
     ) -> io::Result<Response> {
-        let boundary = format!("----breadslicer{:016x}", crate::sdcp::random_u64());
+        let boundary = format!("----breadslicer{:016x}", random_u64());
         let body = multipart_body(&boundary, fields, file);
         let head = format!(
             "POST {path} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Breadslicer\r\nAccept: */*\r\n\
@@ -277,4 +277,18 @@ fn dechunk(mut rest: &[u8]) -> Vec<u8> {
         rest = rest.get(size + 2..).unwrap_or(&[]);
     }
     body
+}
+
+/// A random 64-bit number, for ids and form boundaries: the standard
+/// library's randomly keyed hasher over the time and a counter.
+pub(crate) fn random_u64() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(COUNT.fetch_add(1, Ordering::Relaxed));
+    if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        hasher.write_u128(now.as_nanos());
+    }
+    hasher.finish()
 }
