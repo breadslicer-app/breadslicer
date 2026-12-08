@@ -14,7 +14,7 @@ use std::time::Instant;
 use bread_hollow_engine::mesh::{IndexedMesh, Vec3};
 use bread_hollow_engine::shapes::read_binary_stl;
 use bread_hollow_engine::surface::Surface;
-use bread_hollow_engine::{Control, GridRequest, HollowSettings, Session};
+use bread_hollow_engine::{CavityPlan, Control, GridAsk, HollowModel};
 
 fn posed(mut mesh: IndexedMesh, height: f32) -> IndexedMesh {
     let bbox = mesh.bbox();
@@ -59,7 +59,7 @@ fn hollow_quality() {
             .to_string_lossy()
             .into_owned();
         let t = Instant::now();
-        let session = match Session::build(mesh, &GridRequest::default(), None, Control::none()) {
+        let session = match HollowModel::prepare(mesh, &GridAsk::default(), None, Control::none()) {
             Ok(s) => s,
             Err(e) => {
                 println!("{name}\tsession failed: {e}");
@@ -67,20 +67,20 @@ fn hollow_quality() {
             }
         };
         let session_ms = t.elapsed().as_secs_f64() * 1e3;
-        let settings = HollowSettings {
-            wall_thickness_mm: wall,
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            wall_mm: wall,
+            ..CavityPlan::default()
         };
         let t = Instant::now();
-        let preview = session.preview(&settings, Control::none()).unwrap();
+        let preview = session.show(&settings, Control::none()).unwrap();
         let preview_ms = t.elapsed().as_secs_f64() * 1e3;
         let t = Instant::now();
-        let applied = session.apply(&settings, &[], Control::none());
+        let applied = session.carve(&settings, &[], Control::none());
         let apply_ms = t.elapsed().as_secs_f64() * 1e3;
-        let source = session.source_mesh();
+        let source = session.source();
         let tree = Surface::new(source);
         let mut thickness: Vec<f32> = preview
-            .cavity
+            .wall
             .positions
             .iter()
             .filter_map(|&p| tree.nearest(p, 1e9))
@@ -92,12 +92,12 @@ fn hollow_quality() {
             * 100.0;
         println!(
             "{name}\t{:.4}\t{session_ms:.0}\t{preview_ms:.0}\t{apply_ms:.0}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{under:.2}\t{}\t{}",
-            session.grid().voxel_mm,
-            -preview.cavity.signed_volume() / 1000.0,
+            session.grid().cell_mm,
+            -preview.wall.signed_volume() / 1000.0,
             at(0.0),
             at(0.01),
             at(0.5),
-            preview.cavity.triangle_count(),
+            preview.wall.triangle_count(),
             applied.is_ok(),
         );
     }

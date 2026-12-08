@@ -18,7 +18,7 @@
 use rayon::prelude::*;
 
 use crate::control::{Cancelled, Control, Stage};
-use crate::grid::GridSpec;
+use crate::grid::VoxelGrid;
 use crate::mesh::{Aabb, IndexedMesh};
 use crate::surface::Surface;
 use bread_geometry::squared_distances;
@@ -34,7 +34,7 @@ pub struct Volume {
     mesh: IndexedMesh,
     tree: Surface,
     bbox: Aabb,
-    grid: GridSpec,
+    grid: VoxelGrid,
     solid: Vec<bool>,
     /// Distance from each cube's centre to the nearest cube holding the
     /// surface, in voxels.
@@ -59,7 +59,7 @@ impl Volume {
     /// Voxelizes `mesh` (closed, facing out) on cubes of `voxel_mm`.
     pub fn build(mesh: IndexedMesh, voxel_mm: f32, ctl: Control<'_>) -> Result<Self, Cancelled> {
         let bbox = mesh.bbox();
-        let grid = GridSpec::for_bbox_with_voxel(&bbox, voxel_mm);
+        let grid = VoxelGrid::around(&bbox, voxel_mm);
         ctl.stage(Stage::Crossings)?;
         let (crossings, tree) = rayon::join(|| crossings(&mesh, &grid), || Surface::new(&mesh));
         ctl.check()?;
@@ -80,7 +80,7 @@ impl Volume {
         })
     }
 
-    pub fn grid(&self) -> GridSpec {
+    pub fn grid(&self) -> VoxelGrid {
         self.grid
     }
 
@@ -136,11 +136,11 @@ fn owns_edge(u: [f64; 2], v: [f64; 2]) -> bool {
 
 /// Every crossing of the grid's vertical lines (through the cubes' centres)
 /// with the triangles, sorted by column and height.
-fn crossings(mesh: &IndexedMesh, grid: &GridSpec) -> Vec<Crossing> {
+fn crossings(mesh: &IndexedMesh, grid: &VoxelGrid) -> Vec<Crossing> {
     let (x0, y0, v) = (
-        f64::from(grid.min.x),
-        f64::from(grid.min.y),
-        f64::from(grid.voxel_mm),
+        f64::from(grid.origin.x),
+        f64::from(grid.origin.y),
+        f64::from(grid.cell_mm),
     );
     let centre = |n: isize, from: f64| from + (n as f64 + 0.5) * v;
     let mut all: Vec<Crossing> = mesh
@@ -176,8 +176,8 @@ fn crossings(mesh: &IndexedMesh, grid: &GridSpec) -> Vec<Crossing> {
             let last = |hi: f64, from: f64, n: usize| {
                 (((hi - from) / v - 0.5).floor() as isize).min(n as isize - 1)
             };
-            for gy in first(ya, y0)..=last(yb, y0, grid.ny) {
-                for gx in first(xa, x0)..=last(xb, x0, grid.nx) {
+            for gy in first(ya, y0)..=last(yb, y0, grid.dims[1]) {
+                for gx in first(xa, x0)..=last(xb, x0, grid.dims[0]) {
                     let c = [centre(gx, x0), centre(gy, y0)];
                     let mut weights = [0.0f64; 3];
                     let mut inside = true;
@@ -198,7 +198,11 @@ fn crossings(mesh: &IndexedMesh, grid: &GridSpec) -> Vec<Crossing> {
                         + weights[1] * heights[1]
                         + weights[2] * heights[2])
                         / total;
-                    out.push(((gy as usize * grid.nx + gx as usize) as u32, z as f32, step));
+                    out.push((
+                        (gy as usize * grid.dims[0] + gx as usize) as u32,
+                        z as f32,
+                        step,
+                    ));
                 }
             }
             out
@@ -210,7 +214,7 @@ fn crossings(mesh: &IndexedMesh, grid: &GridSpec) -> Vec<Crossing> {
 
 /// The cubes whose centres the crossings put inside: wound more than zero
 /// times from below.
-fn fill(grid: &GridSpec, crossings: &[Crossing]) -> Vec<bool> {
+fn fill(grid: &VoxelGrid, crossings: &[Crossing]) -> Vec<bool> {
     let runs: Vec<(u32, Vec<(usize, usize)>)> = crossings
         .par_chunk_by(|a, b| a.0 == b.0)
         .map(|column| {
@@ -221,8 +225,9 @@ fn fill(grid: &GridSpec, crossings: &[Crossing]) -> Vec<bool> {
                 let was = winding > 0;
                 winding += i32::from(step);
                 // The first cube whose centre is above this crossing.
-                let k = (((z - grid.min.z) / grid.voxel_mm - 0.5).floor() + 1.0).max(0.0) as usize;
-                let k = k.min(grid.nz);
+                let k =
+                    (((z - grid.origin.z) / grid.cell_mm - 0.5).floor() + 1.0).max(0.0) as usize;
+                let k = k.min(grid.dims[2]);
                 match (was, winding > 0) {
                     (false, true) => from = k,
                     (true, false) if k > from => spans.push((from, k)),
@@ -232,8 +237,8 @@ fn fill(grid: &GridSpec, crossings: &[Crossing]) -> Vec<bool> {
             (column[0].0, spans)
         })
         .collect();
-    let mut solid = vec![false; grid.cell_count()];
-    let plane = grid.nx * grid.ny;
+    let mut solid = vec![false; grid.len()];
+    let plane = grid.dims[0] * grid.dims[1];
     for (column, spans) in runs {
         for (a, b) in spans {
             for z in a..b {
@@ -248,16 +253,14 @@ fn fill(grid: &GridSpec, crossings: &[Crossing]) -> Vec<bool> {
 /// the surface, the surface sampled no farther apart than half a voxel.
 fn seed_distances(
     mesh: &IndexedMesh,
-    grid: &GridSpec,
+    grid: &VoxelGrid,
     ctl: Control<'_>,
 ) -> Result<Vec<f32>, Cancelled> {
     use std::sync::atomic::{AtomicBool, Ordering};
-    let spacing = grid.voxel_mm * 0.5;
-    let seeded: Vec<AtomicBool> = (0..grid.cell_count())
-        .map(|_| AtomicBool::new(false))
-        .collect();
+    let spacing = grid.cell_mm * 0.5;
+    let seeded: Vec<AtomicBool> = (0..grid.len()).map(|_| AtomicBool::new(false)).collect();
     let mark = |p| {
-        if let Some(cell) = grid.cell_at(p) {
+        if let Some(cell) = grid.cell_of(p) {
             seeded[cell].store(true, Ordering::Relaxed);
         }
     };
@@ -283,7 +286,7 @@ fn seed_distances(
         .into_par_iter()
         .map(|s| if s.into_inner() { 0.0 } else { f32::INFINITY })
         .collect();
-    squared_distances([grid.nx, grid.ny, grid.nz], &mut field);
+    squared_distances([grid.dims[0], grid.dims[1], grid.dims[2]], &mut field);
     field.par_iter_mut().for_each(|d| *d = d.sqrt());
     Ok(field)
 }
@@ -307,9 +310,9 @@ mod tests {
             let grid = volume.grid();
             let tree = Surface::new(&mesh);
             let mut wrong = 0;
-            for i in 0..grid.cell_count() {
+            for i in 0..grid.len() {
                 let (x, y, z) = grid.coords(i);
-                let p = grid.center_world(x, y, z);
+                let p = grid.center(x, y, z);
                 if volume.is_solid(i) != tree.contains(p) {
                     wrong += 1;
                 }
@@ -325,15 +328,15 @@ mod tests {
         let pair = merged(&[cube(0.0, 4.0, false), cube(2.0, 6.0, false)]);
         let volume = Volume::build(pair, 0.5, Control::none()).unwrap();
         let grid = volume.grid();
-        let at = |p: Vec3| volume.is_solid(grid.cell_at(p).unwrap());
+        let at = |p: Vec3| volume.is_solid(grid.cell_of(p).unwrap());
         assert!(at(Vec3::new(3.0, 3.0, 3.0)));
         assert!(at(Vec3::new(1.0, 1.0, 1.0)) && at(Vec3::new(5.0, 5.0, 5.0)));
 
         let pocket = merged(&[cube(0.0, 8.0, false), cube(3.0, 5.0, true)]);
         let volume = Volume::build(pocket.clone(), 0.5, Control::none()).unwrap();
         let grid = volume.grid();
-        assert!(!volume.is_solid(grid.cell_at(Vec3::new(4.1, 4.1, 4.1)).unwrap()));
-        assert!(volume.is_solid(grid.cell_at(Vec3::new(1.1, 1.1, 1.1)).unwrap()));
+        assert!(!volume.is_solid(grid.cell_of(Vec3::new(4.1, 4.1, 4.1)).unwrap()));
+        assert!(volume.is_solid(grid.cell_of(Vec3::new(1.1, 1.1, 1.1)).unwrap()));
         assert!(!inside_by_rays(&pocket, Vec3::new(4.1, 4.1, 4.1)));
     }
 
@@ -344,10 +347,10 @@ mod tests {
         let volume = Volume::build(mesh.clone(), 0.4, Control::none()).unwrap();
         let grid = volume.grid();
         let tree = volume.source_surface();
-        for i in (0..grid.cell_count()).step_by(7) {
+        for i in (0..grid.len()).step_by(7) {
             let (x, y, z) = grid.coords(i);
-            let p = grid.center_world(x, y, z);
-            let d = tree.nearest(p, 1e9).unwrap() / grid.voxel_mm;
+            let p = grid.center(x, y, z);
+            let d = tree.nearest(p, 1e9).unwrap() / grid.cell_mm;
             let e = volume.near()[i];
             assert!(
                 d >= e - SEED_SLACK - 1e-3 && d <= e + SEED_SLACK + 1e-3,

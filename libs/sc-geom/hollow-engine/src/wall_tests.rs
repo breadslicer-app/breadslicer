@@ -49,9 +49,9 @@ fn the_nearest_triangle_matches_a_full_scan() {
     let session = session(mesh.clone(), 0.65);
     let tree = session.source_surface();
     let grid = session.grid();
-    for i in (0..grid.cell_count()).step_by(97) {
+    for i in (0..grid.len()).step_by(97) {
         let (x, y, z) = grid.coords(i);
-        let p = grid.center_world(x, y, z);
+        let p = grid.center(x, y, z);
         let expected = brute_distance(&mesh, p);
         let found = tree.nearest(p, 1e6).unwrap();
         assert!(
@@ -81,7 +81,7 @@ fn every_voxel_within_the_band_is_exact() {
         let mut exact = 0;
         for (i, _) in solid.iter().enumerate().filter(|(_, s)| **s) {
             let (x, y, z) = grid.coords(i);
-            let truth = brute_distance(&mesh, grid.center_world(x, y, z)) / voxel;
+            let truth = brute_distance(&mesh, grid.center(x, y, z)) / voxel;
             let got = walls.dist[i];
             if truth <= band {
                 assert!(
