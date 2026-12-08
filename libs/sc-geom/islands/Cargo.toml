@@ -10,6 +10,5 @@ description = "Where a posed model starts in thin air, layer by layer, for placi
 workspace = true
 
 [dependencies]
+bread-geometry = { path = "../../geometry" }
 rayon = "1.12"
-serde = { version = "1", features = ["derive"] }
-

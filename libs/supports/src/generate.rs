@@ -7,7 +7,7 @@
 //! its islands found, the tips placed, and each tip's way down.
 
 use bread_geometry::Tree;
-use bread_islands::{Ask, BodyAsk, Island};
+use bread_islands::{HangingQuery, IslandStart, ScanControl, ScanSettings};
 
 use crate::model::SupportSet;
 use crate::place::{Candidate, KeepOut, PlaceInput, place};
@@ -22,7 +22,7 @@ pub struct Generated {
     /// The model's tree, for what is done on the set next.
     pub tree: std::sync::Arc<Tree>,
     pub unplaced: Vec<Unplaced>,
-    pub islands: Vec<Island>,
+    pub islands: Vec<IslandStart>,
     pub candidates: Vec<Candidate>,
     pub timings: Vec<(&'static str, std::time::Duration)>,
 }
@@ -126,7 +126,7 @@ fn read_surface(
 /// The islands, with the bodies the reinforcement bands ask about. A layer
 /// stands on the one below where it reaches past it no further than an
 /// overhang at the rule's angle does in one layer.
-fn find_islands(positions: &[[f32; 3]], triangles: &[[u32; 3]], rules: &Rules) -> Vec<Island> {
+fn find_islands(positions: &[[f32; 3]], triangles: &[[u32; 3]], rules: &Rules) -> Vec<IslandStart> {
     let heights: Vec<f64> = rules.reinforcement.iter().map(|r| r.height_mm).collect();
     let enough = rules
         .reinforcement
@@ -134,13 +134,15 @@ fn find_islands(positions: &[[f32; 3]], triangles: &[[u32; 3]], rules: &Rules) -
         .map(|r| r.min_volume_mm3)
         .chain(rules.ignore_small_islands.map(|(v, _)| v))
         .fold(0.0, f64::max);
-    let ask = Ask {
-        layer_mm: rules.layer_mm,
-        pixel_mm: rules.pixel_mm,
-        reach_mm: rules.layer_mm * rules.overhang_deg.to_radians().tan().min(4.0),
-        diagonal: true,
-        rings: 2,
-        bodies: Some(BodyAsk::new(&heights, enough.max(1.0))),
+    let settings = ScanSettings {
+        layer_height_mm: rules.layer_mm,
+        cell_mm: rules.pixel_mm,
+        hold_distance_mm: rules.layer_mm * rules.overhang_deg.to_radians().tan().min(4.0),
+        hanging: HangingQuery {
+            section_heights_mm: heights,
+            volume_enough_mm3: enough.max(1.0),
+        },
     };
-    bread_islands::find(positions, triangles, &ask).0
+    bread_islands::scan(positions, triangles, &settings, &ScanControl::default())
+        .unwrap_or_default()
 }
