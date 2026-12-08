@@ -24,7 +24,7 @@ Si algo falla
 
 Código fuente y licencias
 - Breadslicer es software libre bajo la licencia AGPL-3.0 (LICENSE.md). Incluye código de
-  SoulCrafted Slicer, DragonFruit y UVtools, entre otros; sus avisos están en los archivos NOTICE.
+  SoulCrafted Slicer y UVtools, entre otros; sus avisos están en los archivos NOTICE.
 - El código fuente de esta versión exacta:
   https://github.com/breadslicer-app/breadslicer/tree/v{version}
 - SHA256SUMS.txt tiene la suma de cada archivo de esta carpeta.
