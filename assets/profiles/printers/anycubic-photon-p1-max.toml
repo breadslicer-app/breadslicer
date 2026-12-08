@@ -1,7 +1,7 @@
 [identity]
 id = "anycubic-photon-p1-max"
 manufacturer = "Anycubic"
-family = "Photon P"
+family = "Photon"
 name = "Photon P1 Max"
 profile_version = "1.0.0"
 

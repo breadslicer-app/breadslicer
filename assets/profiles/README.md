@@ -28,7 +28,8 @@ none. The print values UVtools starts a file from (lift heights and speeds,
 waits, light power) are not taken: they belong to a resin, and the resin
 profiles carry them. UVtools states nothing about a 2 stage platform move,
 transition layers, a camera or a photo, so a printer that comes only from
-there declares none of them. Its family is the series its name opens with.
+there declares none of them. Its family is the series its name opens with, as it is for every printer
+here (the Photon Mono M7 Pro's is Photon).
 
 55 of these machines take a file nothing in Breadslicer writes yet (NanoDLP,
 SVGX, CWS, LGS, FDG, ZIP, ...), and so does the Jupiter 2 (GOO v5.1). Their
@@ -38,10 +39,17 @@ cannot export it.
 The Anycubic and ELEGOO printers take their panel, mirror, height and file
 from UVtools' catalog like every other, and what UVtools does not state from
 their makers: the 11 machines ELEGOO publishes a 2 stage platform move for
-declare it, and the ELEGOO machines that take files over Wi-Fi (the Mars 4
-Ultra, Mars 5 Ultra, Saturn 3 Ultra, Saturn 4 Ultra and Saturn 4 Ultra 16K)
-speak SDCP, the camera on the Mars 5 Ultra and both Saturn 4 Ultra machines
-included. Their photos are the makers' own (see `images/README.md`).
+declare it. ELEGOO publishes Wi-Fi file transfer for the Mars 4 Ultra and
+the Saturn 3 Ultra (<https://www.elegoo.com/blogs/3d-printer-user-guide/learn-more-about-new-products-2023>,
+and the Mars 4 Ultra and Saturn 3 Ultra product sheets), and Wi-Fi with a
+camera for the Mars 5 Ultra (<https://www.elegoo.com/pages/elegoo-mars-5-series>),
+the Saturn 4 Ultra (<https://www.elegoo.com/pages/elegoo-saturn-4-ultra>) and
+the Saturn 4 Ultra 16K
+(<https://www.elegoo.com/blogs/news/elegoo-unveils-saturn-4-ultra-16k-a-major-leap-in-accuracy-and-user-experience>).
+Those 5 declare SDCP, the protocol of the boards they run, published by
+CBD (<https://github.com/cbd-tech/SDCP-Smart-Device-Control-Protocol-V3.0.0>);
+a Mars 5 Ultra has taken files and started prints from Breadslicer over it.
+Their photos are the makers' own (see `images/README.md`).
 
 Against the first figures these profiles had, UVtools made every Anycubic machine
 mirror in X, laid the Photon S, Photon Zero, Photon Mono, Mono SE and
@@ -54,10 +62,9 @@ Mars 2 Pro (CTB v4), the Mars 4 Ultra, the Saturn 3 and the Saturn 3 Ultra
 machine, as 2 printers, and the Saturn 4 Ultra as the Saturn 4 Ultra 12K;
 each is the one profile we ship for it.
 
-The Jupiter SE, Mars 3 Pro and Saturn 2 14K are not in UVtools' catalog.
-The Jupiter SE's and Mars 3 Pro's panel and plate are the ones Siraya Tech's
-CHITUBOX exports for them state (below); the Saturn 2 14K's are those of
-the printer catalogs that list it (13320 x 5120 pixels of 16.8 x 24.8 µm).
+The Jupiter SE and Mars 3 Pro are not in UVtools' catalog. Their panel
+and plate are the ones Siraya Tech's CHITUBOX exports for them state
+(below).
 
 16 machines that are not in UVtools' catalog take their panel in pixels, pixel
 size, build volume and print file from what their makers publish: the Halot

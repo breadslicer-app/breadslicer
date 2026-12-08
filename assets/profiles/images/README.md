@@ -18,7 +18,7 @@ and product names are trademarks of their respective owners:
 
 - anycubic: `anycubic-photon`, `anycubic-photon-d2`, `anycubic-photon-m3`, `anycubic-photon-m3-max`, `anycubic-photon-m3-premium`, `anycubic-photon-mono`, `anycubic-photon-mono-2`, `anycubic-photon-mono-4k`, `anycubic-photon-mono-m5`, `anycubic-photon-mono-m5s`, `anycubic-photon-mono-m5s-pro`, `anycubic-photon-mono-se`, `anycubic-photon-mono-sq`, `anycubic-photon-mono-x`, `anycubic-photon-mono-x-6k-m3-plus`, `anycubic-photon-mono-x-6ks`, `anycubic-photon-mono-x2`, `anycubic-photon-s`, `anycubic-photon-ultra`, `anycubic-photon-x`, `anycubic-photon-zero`
 - creality: `creality-halot-lite`, `creality-halot-mage`, `creality-halot-mage-pro`, `creality-halot-max`, `creality-halot-one`, `creality-halot-one-plus`, `creality-halot-one-pro`, `creality-halot-ray`, `creality-halot-sky`, `creality-halot-sky-plus`, `creality-halot-x1`, `creality-halot-x1-max`, `creality-ld-002h`, `creality-ld-002r`, `creality-ld-006`
-- elegoo: `elegoo-jupiter`, `elegoo-jupiter-se`, `elegoo-mars`, `elegoo-mars-2`, `elegoo-mars-2-pro`, `elegoo-mars-3`, `elegoo-mars-3-pro`, `elegoo-mars-4`, `elegoo-mars-4-dlp`, `elegoo-mars-4-max`, `elegoo-mars-4-ultra`, `elegoo-mars-c`, `elegoo-mars-pro`, `elegoo-saturn`, `elegoo-saturn-2`, `elegoo-saturn-2-14k`, `elegoo-saturn-3`, `elegoo-saturn-3-ultra`, `elegoo-saturn-4-ultra`, `elegoo-saturn-4-ultra-16k`, `elegoo-saturn-8k`, `elegoo-saturn-s`
+- elegoo: `elegoo-jupiter`, `elegoo-jupiter-se`, `elegoo-mars`, `elegoo-mars-2`, `elegoo-mars-2-pro`, `elegoo-mars-3`, `elegoo-mars-3-pro`, `elegoo-mars-4`, `elegoo-mars-4-dlp`, `elegoo-mars-4-max`, `elegoo-mars-4-ultra`, `elegoo-mars-c`, `elegoo-mars-pro`, `elegoo-saturn`, `elegoo-saturn-2`, `elegoo-saturn-3`, `elegoo-saturn-3-ultra`, `elegoo-saturn-4-ultra`, `elegoo-saturn-4-ultra-16k`, `elegoo-saturn-8k`, `elegoo-saturn-s`
 - epax: `epax-e10-5k`, `epax-e10-8k`, `epax-e10-mono`, `epax-e6-mono`, `epax-x1`, `epax-x1-4ks`, `epax-x10`, `epax-x10-4k-mono`, `epax-x10-5k`, `epax-x133-4k-mono`, `epax-x133-6k`, `epax-x156-4k-color`, `epax-x1k-2k-mono`
 - flashforge: `flashforge-explorer-max`, `flashforge-foto-6-0`, `flashforge-foto-8-9`
 - kelant: `kelant-s400`
@@ -37,7 +37,6 @@ and product names are trademarks of their respective owners:
 A printer with no photo of its own shows a sibling with the same body:
 
 - `elegoo-mars-3-pro.png`: the Mars 3.
-- `elegoo-saturn-2-14k.png`: the 14K panel goes into the Saturn 2 body.
 - `elegoo-saturn-4-ultra-16k.png`: the Saturn 4 Ultra.
 - `phrozen-sonic-mighty-12k-upgrade.png`: the 12K upgrade kit goes into the Mighty 8K body.
 - `phrozen-sonic-mighty-revo-16k.png`: Phrozen sells the 16K screen as an upgrade kit for the Revo body.

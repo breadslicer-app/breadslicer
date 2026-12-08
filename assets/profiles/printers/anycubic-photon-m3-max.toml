@@ -1,7 +1,7 @@
 [identity]
 id = "anycubic-photon-m3-max"
 manufacturer = "Anycubic"
-family = "Photon M"
+family = "Photon"
 name = "Photon M3 Max"
 profile_version = "1.0.0"
 image_asset_path = "images/anycubic-photon-m3-max.png"

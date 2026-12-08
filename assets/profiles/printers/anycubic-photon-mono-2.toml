@@ -1,7 +1,7 @@
 [identity]
 id = "anycubic-photon-mono-2"
 manufacturer = "Anycubic"
-family = "Photon Mono"
+family = "Photon"
 name = "Photon Mono 2"
 profile_version = "1.0.0"
 image_asset_path = "images/anycubic-photon-mono-2.png"
