@@ -147,7 +147,9 @@ impl SupportSession {
         let rules = self.rules();
         let mut set = self.set.clone();
         set.supports.retain(|s| s.id != id);
-        let router = Router::new(&world.tree, &rules, world.footprint(), &set);
+        let router = Router::new(&world.tree, &rules, world.footprint(), &set)
+            .by_hand()
+            .with_obstacles(self.obstacles());
         let mut except: Vec<u32> = self.set.carried_by(id);
         except.push(id);
         if let End::Hung { from } = end {

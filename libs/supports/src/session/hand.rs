@@ -165,7 +165,22 @@ fn lost_why(e: &EditError) -> LostWhy {
     }
 }
 
+/// How far the surface may have moved from a tip put back (mm).
+const SURFACE_STILL_MM: f64 = 0.05;
+/// How far it may have turned (the cosine of 15°).
+const SURFACE_STILL_COS: f64 = 0.966;
+
 impl SupportSession {
+    /// Whether the model's surface still lies at `at`, facing `normal`.
+    fn surface_still_at(&self, at: P3, normal: P3) -> bool {
+        let world = self.world();
+        let Some(near) = world.tree.nearest(at, SURFACE_STILL_MM) else {
+            return false;
+        };
+        let now = SupportSession::surface_normal(&world, near.point, near.face);
+        crate::vec3::dot(now, normal) >= SURFACE_STILL_COS
+    }
+
     /// The support of this set whose tip is nearest `at`, within reach.
     fn tip_at(&self, at: P3) -> Option<u32> {
         self.set
@@ -193,8 +208,12 @@ impl SupportSession {
             }
             let result: Result<(), EditError> = match edit {
                 HandEdit::Added { at, normal, how } => {
-                    let how = how_of(how);
-                    out.add_contact(*at, *normal, &how)
+                    // Only where the surface still is, facing the same way.
+                    if out.surface_still_at(*at, *normal) {
+                        out.add_contact(*at, *normal, &how_of(how))
+                    } else {
+                        Err(EditError::NothingThere)
+                    }
                 }
                 HandEdit::Removed { at } => {
                     if let Some(id) = out.tip_at(*at) {
@@ -203,18 +222,28 @@ impl SupportSession {
                         Ok(())
                     }
                 }
-                HandEdit::Moved { from, to, how, .. } => match out.tip_at(*from) {
-                    Some(id) => out.move_tip(&sid(id), *to, &how_of(how)),
-                    None => out.add_at(*to, &how_of(how)),
-                },
+                HandEdit::Moved {
+                    from,
+                    to,
+                    normal,
+                    how,
+                } => {
+                    if !out.surface_still_at(*to, *normal) {
+                        Err(EditError::NothingThere)
+                    } else {
+                        match out.tip_at(*from) {
+                            Some(id) => out.move_tip(&sid(id), *to, &how_of(how)),
+                            None => out.add_at(*to, &how_of(how)),
+                        }
+                    }
+                }
                 HandEdit::Braced { a, b } => match out.brace_end_near(*a) {
                     Some(end) => out.add_brace(&end, *b),
                     None => Err(EditError::CannotBrace(HandBraceRefusal::NotAShaft)),
                 },
                 HandEdit::Unbraced { a, b } => {
                     let gone = out.set.braces.iter().find_map(|br| {
-                        let (x, y) = (out.set.get(br.a)?, out.set.get(br.b)?);
-                        let (p, q) = (x.point_at(br.a_at), y.point_at(br.b_at));
+                        let (p, q) = out.set.brace_ends(br)?;
                         (distance(p, *a) <= SAME_TIP_MM && distance(q, *b) <= SAME_TIP_MM)
                             .then_some(br.id)
                     });

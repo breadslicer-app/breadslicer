@@ -84,6 +84,7 @@ fn cube_set() -> (SupportSet, u32, u32) {
         b: trunk,
         b_at: 1.0,
         diameter_mm: 0.7,
+        b_point: None,
     });
     (set, pillar, trunk)
 }
@@ -229,4 +230,61 @@ fn a_set_comes_back_from_its_document() {
         SupportSet::from_document(older),
         Err(crate::document::DocumentError::Version(3))
     ));
+}
+
+/// The members of a group are tied by the pair of pillars nearest between
+/// them, once: the pattern braces each pillar to its nearest, its own
+/// member's, and leaves the members apart.
+#[test]
+fn a_group_s_members_are_tied_by_their_nearest_pillars_once() {
+    let mut set = SupportSet::default();
+    let top = set.raft.top_mm();
+    // Two members of two pillars 1 mm apart, the members 6 mm apart.
+    let mut owner = std::collections::HashMap::new();
+    for (k, x) in [0.0, 1.0, 7.0, 8.0].into_iter().enumerate() {
+        let id = set.add(support(
+            under(x, 0.0),
+            vec![[x, 0.0, 2.7], [x, 0.0, 20.0], [x, 0.0, top]],
+            End::Plate,
+        ));
+        owner.insert(id, k / 2);
+    }
+    let bracing = crate::forces::Bracing {
+        diameter_mm: 0.7,
+        start_mm: 1.0,
+        neighbours: 1,
+        reach_mm: 14.0,
+    };
+    let clear = |_: P3, _: P3, _: f64| true;
+    let across = |set: &SupportSet| {
+        set.braces
+            .iter()
+            .filter(|b| owner[&b.a] != owner[&b.b])
+            .count()
+    };
+    let mut patterned = set.clone();
+    crate::forces::pattern(&mut patterned, &bracing, &clear);
+    assert!(!patterned.braces.is_empty());
+    assert_eq!(across(&patterned), 0, "the pattern keeps to each member");
+    let member = |id: u32| owner[&id];
+    crate::forces::tie_members(&mut patterned, &bracing, &member, &clear);
+    let tied = across(&patterned);
+    assert!(tied > 0, "the members are tied");
+    // Between 1.0 and 7.0, the nearest pair across, and no other.
+    assert!(
+        patterned
+            .braces
+            .iter()
+            .filter(|b| owner[&b.a] != owner[&b.b])
+            .all(|b| {
+                let xs = [
+                    set.get(b.a).unwrap().path[0][0],
+                    set.get(b.b).unwrap().path[0][0],
+                ];
+                xs.contains(&1.0) && xs.contains(&7.0)
+            })
+    );
+    // Tied again, nothing more: they are one already.
+    crate::forces::tie_members(&mut patterned, &bracing, &member, &clear);
+    assert_eq!(across(&patterned), tied);
 }

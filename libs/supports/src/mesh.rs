@@ -44,8 +44,8 @@ impl SupportSet {
             .map(|s| support(s, self.raft.top_mm()))
             .chain(self.braces.par_iter().map(|b| {
                 let mut out = Builder::default();
-                if let (Some(a), Some(c)) = (self.get(b.a), self.get(b.b)) {
-                    out.rod(a.point_at(b.a_at), c.point_at(b.b_at), b.diameter_mm / 2.0);
+                if let Some((p, q)) = self.brace_ends(b) {
+                    out.rod(p, q, b.diameter_mm / 2.0);
                 }
                 out
             }))

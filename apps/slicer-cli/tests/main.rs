@@ -18,6 +18,7 @@ mod profiles_e2e;
 mod repair_corpus;
 mod review_e2e;
 mod slice_e2e;
+mod support_card;
 mod support_scorecard;
 mod worm_review;
 

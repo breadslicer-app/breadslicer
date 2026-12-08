@@ -90,7 +90,7 @@ pub fn generate(
     if let Some(bracing) = &rules.bracing
         && !stop()
     {
-        crate::forces::brace(&mut set, positions, triangles, bracing, &|a, b, r| {
+        crate::forces::brace(&mut set, positions, triangles, bracing, None, &|a, b, r| {
             crate::route::clear_of_model(&tree, a, b, r)
         });
         lap("braces", &mut timings);

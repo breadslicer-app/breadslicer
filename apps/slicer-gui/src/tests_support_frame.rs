@@ -66,10 +66,12 @@ fn the_frame_finds_every_tip_the_reviews_loads_name() {
         .session;
 
     // Each tip where the review's loads put it: the start of its first cone.
+    // The tips the layer reaches: those round the slab's flank stand over it.
     let contacts: Vec<_> = session
         .pieces()
         .into_iter()
         .flat_map(|piece| piece.contacts)
+        .filter(|c| c.named_at()[2] <= 25.5)
         .collect();
     assert!(
         contacts.iter().any(|c| c.ball.is_some()),

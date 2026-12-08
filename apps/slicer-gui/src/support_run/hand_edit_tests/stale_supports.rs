@@ -666,7 +666,7 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
         run.dialogs.attach(&window);
         close_messages(&window);
         let generated = in_force_session(&run).expect("editable");
-        // Two trunks 3 to 8 mm apart, low on their shafts, that a brace
+        // Two trunks 3 to 14 mm apart, low on their shafts, that a brace
         // joins, by the engine's own say.
         struct P {
             x: f64,
@@ -713,7 +713,7 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
             .flat_map(|a| trunks.iter().map(move |b| (a, b)))
             .filter(|(a, b)| {
                 let (p, q) = (root(a), root(b));
-                a != b && (3.0..=8.0).contains(&(p.x - q.x).hypot(p.y - q.y))
+                a != b && (3.0..=14.0).contains(&(p.x - q.x).hypot(p.y - q.y))
             })
             .map(|(a, b)| (axis(a, 2.0), axis(b, 2.0)))
             .find(|(f, t)| {

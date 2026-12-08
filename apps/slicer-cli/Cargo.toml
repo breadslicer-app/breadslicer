@@ -40,6 +40,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 sc-3mf.workspace = true
 sc-mesh-fixtures.workspace = true
+bread-geometry = { path = "../../libs/geometry" }
 # The support scorecard of the earlier engine reads its plan directly: the
 # yardstick the new engine is measured against, until the earlier one goes.
 bread-support-session = { path = "../../libs/sc-geom/support-session" }

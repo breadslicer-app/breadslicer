@@ -86,6 +86,34 @@ struct Span {
     support: u32,
 }
 
+/// Another model standing near the one being supported (#725): its tree in
+/// its own frame, turned by `turn` about Z and moved by `offset` into the
+/// world, and its box in the world.
+#[derive(Debug, Clone)]
+pub struct Obstacle {
+    pub tree: std::sync::Arc<Tree>,
+    pub turn: f64,
+    pub offset: P3,
+    pub lo: P3,
+    pub hi: P3,
+}
+
+impl Obstacle {
+    /// Whether the model is within `reach` of the world point `p`.
+    pub fn near(&self, p: P3, reach: f64) -> bool {
+        if (0..3).any(|k| p[k] < self.lo[k] - reach || p[k] > self.hi[k] + reach) {
+            return false;
+        }
+        let (s, c) = self.turn.sin_cos();
+        let (x, y) = (p[0] - self.offset[0], p[1] - self.offset[1]);
+        let q = [c * x + s * y, -s * x + c * y, p[2] - self.offset[2]];
+        self.tree.nearest(q, reach).is_some()
+    }
+}
+
+/// How far a support keeps from a neighbouring model, past its radius (mm).
+pub const NEIGHBOUR_CLEARANCE_MM: f64 = 0.2;
+
 /// How a tip is routed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -109,6 +137,11 @@ pub struct Router<'a> {
     /// The grid's origin and spacing, and the nodes in use.
     grid: Option<([f64; 2], f64)>,
     used_nodes: std::collections::HashSet<(i64, i64)>,
+    /// Spans may touch other supports: an edit by hand, where a support put
+    /// among others merges with them (the slicer takes the union).
+    lenient: bool,
+    /// The models standing near, kept clear of.
+    obstacles: Vec<Obstacle>,
 }
 
 impl<'a> Router<'a> {
@@ -131,6 +164,8 @@ impl<'a> Router<'a> {
             spans: Vec::new(),
             grid,
             used_nodes: Default::default(),
+            lenient: false,
+            obstacles: Vec::new(),
         };
         for s in &set.supports {
             router.record(s);
@@ -148,6 +183,18 @@ impl<'a> Router<'a> {
             }
         }
         router
+    }
+
+    /// The router keeping clear of `obstacles` too.
+    pub fn with_obstacles(mut self, obstacles: Vec<Obstacle>) -> Self {
+        self.obstacles = obstacles;
+        self
+    }
+
+    /// The router for an edit by hand: spans keep clear of the model only.
+    pub fn by_hand(mut self) -> Self {
+        self.lenient = true;
+        self
     }
 
     /// Routes `contact` with `profile`, as `mode` says, against `set` (the
@@ -181,6 +228,10 @@ impl<'a> Router<'a> {
             if self.tree.nearest(p, reach).is_some() {
                 return false;
             }
+            let wide = radius + NEIGHBOUR_CLEARANCE_MM;
+            if self.obstacles.iter().any(|o| o.near(p, wide)) {
+                return false;
+            }
             if t >= len {
                 return true;
             }
@@ -190,10 +241,11 @@ impl<'a> Router<'a> {
 
     /// Whether a rod stays clear of every support but `except`.
     fn clear_of_supports(&self, a: P3, b: P3, radius: f64, except: &[u32]) -> bool {
-        self.spans.iter().all(|s| {
-            except.contains(&s.support)
-                || segment_distance(a, b, s.a, s.b) >= radius + s.radius + SUPPORT_GAP_MM
-        })
+        self.lenient
+            || self.spans.iter().all(|s| {
+                except.contains(&s.support)
+                    || segment_distance(a, b, s.a, s.b) >= radius + s.radius + SUPPORT_GAP_MM
+            })
     }
 
     fn clear(&self, a: P3, b: P3, radius: f64, skip: f64, except: &[u32]) -> bool {
@@ -322,6 +374,45 @@ pub fn segment_distance(p0: P3, p1: P3, q0: P3, q1: P3) -> f64 {
     length(sub(add(p0, scale(d1, s)), add(q0, scale(d2, t))))
 }
 
+/// A tip too near the plate for a shaft of its whole length: its cone
+/// shortened to end just over its base, and straight down onto it. Too low
+/// even for a cone of [`SHORTEST_TIP_MM`] is [`Why::TooLow`].
+fn low_support(
+    r: &Router<'_>,
+    contact: &Contact,
+    profile: &Profile,
+    axis: P3,
+    floor: f64,
+) -> Result<Support, Why> {
+    let drop = -axis[2];
+    if drop <= 1e-6 {
+        return Err(Why::TooLow);
+    }
+    let length = ((contact.at[2] - floor - LOW_SOCKET_MM) / drop).min(profile.tip.length_mm);
+    if length < SHORTEST_TIP_MM {
+        return Err(Why::TooLow);
+    }
+    let socket = add(contact.at, scale(axis, length));
+    let foot = [socket[0], socket[1], r.top];
+    if !r.clear(socket, foot, profile.shaft_mm / 2.0, 0.0, &[]) {
+        return Err(Why::NoWay);
+    }
+    let mut profile = *profile;
+    profile.tip.length_mm = length;
+    Ok(Support {
+        id: 0,
+        contact: Some(*contact),
+        path: vec![socket, foot],
+        end: End::Plate,
+        profile,
+    })
+}
+
+/// The shortest a tip's cone may get for a support near the plate (mm).
+pub const SHORTEST_TIP_MM: f64 = 0.5;
+/// How far over its base's cone a low support's socket stands (mm).
+const LOW_SOCKET_MM: f64 = 0.05;
+
 /// Whether a rod from `a` to `b` of `radius` stays clear of the model in
 /// `tree`.
 pub fn clear_of_model(tree: &Tree, a: P3, b: P3, radius: f64) -> bool {
@@ -393,13 +484,13 @@ fn route_one(
     profile: &Profile,
     mode: Mode,
 ) -> Result<Support, Why> {
-    let Some((_axis, socket)) = r.tip(contact, profile) else {
+    let Some((axis, socket)) = r.tip(contact, profile) else {
         return Err(Why::TipBlocked);
     };
     let radius = profile.shaft_mm / 2.0;
     let floor = r.top + profile.base_thickness_mm + profile.join_cone_mm;
     if socket[2] <= floor + HANG_ABOVE_BASE_MM {
-        return Err(Why::TooLow);
+        return low_support(r, contact, profile, axis, floor);
     }
     let made = |path: Vec<P3>, end: End| Support {
         id: 0,

@@ -661,17 +661,29 @@ fn run(
             continue;
         }
         let p = piece_of[i];
-        if set_of_piece[p] != usize::MAX {
-            continue;
-        }
         let (session, found, left, _) = &made[p];
-        islands += found;
-        unplaced += left;
-        for (label, took) in made_timings(&made[p].3) {
-            timings.add(label, took);
+        // A group is made as one, then each member keeps its own supports,
+        // all on one raft (#475).
+        let mut session = if pieces[p].leaves.len() > 1 {
+            let k = pieces[p]
+                .leaves
+                .iter()
+                .position(|l| l == leaf)
+                .expect("a member");
+            let mut one = session.split_by_model().swap_remove(k);
+            one.recipe.options.one_raft = true;
+            one
+        } else {
+            session.clone()
+        };
+        if set_of_piece[p] == usize::MAX {
+            islands += found;
+            unplaced += left;
+            for (label, took) in made_timings(&made[p].3) {
+                timings.add(label, took);
+            }
         }
-        count(session, &mut placed);
-        let mut session = session.clone();
+        count(&session, &mut placed);
         let mut kept = None;
         if let Some((_, old)) = request.keep_edits.iter().find(|(m, _)| m == leaf)
             && let Some((with, k)) = session.with_hand_edits_of(old, &stop)
@@ -682,8 +694,9 @@ fn run(
         let mesh = session
             .mesh()
             .map_err(|e| JobError::Failed(e.to_string()))?;
-        set_of_piece[p] = sets.len();
-        let _ = &pieces[p].leaves;
+        if set_of_piece[p] == usize::MAX {
+            set_of_piece[p] = sets.len();
+        }
         sets.push(ModelSupportSet {
             model: *leaf,
             mesh,
@@ -692,6 +705,13 @@ fn run(
             same_as: None,
         });
     }
+    let plate = if request.clear_of_neighbours && models.len() > 1 {
+        let everyone: Vec<(NodeId, ModelInput)> = models.to_vec();
+        settle(&mut sets, &everyone, request, &stop)
+    } else {
+        PlateReport::default()
+    };
+    let unplaced = unplaced + plate.lost;
     let triangles = sets
         .iter()
         .filter(|s| s.same_as.is_none())
@@ -707,7 +727,7 @@ fn run(
         crowded: Vec::new(),
         rafts_uncleared: Vec::new(),
         unplaced,
-        plate: PlateReport::default(),
+        plate,
         timings: Timings {
             total: started.elapsed(),
             ..timings
@@ -757,46 +777,183 @@ fn make(
             _ => detail.extend(std::iter::repeat_n(false, model.geometry.triangles.len())),
         }
     }
-    let made = generate(
-        &positions,
-        &triangles,
-        None,
-        &rules,
-        any_detail.then_some(detail.as_slice()),
-        &request.keep_out,
-        stop,
-    );
-    let session = SupportSession::new(piece.models.clone(), recipe, made.set, Some(made.tree));
-    let timings = made
-        .timings
-        .iter()
-        .map(|(name, took)| (format!("stage:{name}"), *took))
-        .collect();
-    (session, made.islands.len(), made.unplaced.len(), timings)
+    if piece.models.len() == 1 {
+        let made = generate(
+            &positions,
+            &triangles,
+            None,
+            &rules,
+            any_detail.then_some(detail.as_slice()),
+            &request.keep_out,
+            stop,
+        );
+        let session = SupportSession::new(piece.models.clone(), recipe, made.set, Some(made.tree));
+        let timings = made
+            .timings
+            .iter()
+            .map(|(name, took)| (format!("stage:{name}"), *took))
+            .collect();
+        return (session, made.islands.len(), made.unplaced.len(), timings);
+    }
+    // A group (#475): each member's supports made on their own, then the
+    // braces of the preset laid across them all, as one structure.
+    let mut alone = rules.clone();
+    alone.bracing = None;
+    let mut set = crate::model::SupportSet {
+        raft: rules.raft,
+        ..Default::default()
+    };
+    let mut owners = std::collections::BTreeMap::new();
+    let (mut islands, mut unplaced) = (0, 0);
+    let mut timings = Vec::new();
+    let mut start = 0;
+    for (k, model) in piece.models.iter().enumerate() {
+        let count = model.geometry.triangles.len();
+        let own_positions = model.world_positions();
+        let own_detail = &detail[start..start + count];
+        start += count;
+        let made = generate(
+            &own_positions,
+            &model.geometry.triangles,
+            None,
+            &alone,
+            own_detail.contains(&true).then_some(own_detail),
+            &request.keep_out,
+            stop,
+        );
+        islands += made.islands.len();
+        unplaced += made.unplaced.len();
+        timings.extend(
+            made.timings
+                .iter()
+                .map(|(name, took)| (format!("stage:{name}"), *took)),
+        );
+        // Their ids, past the set's.
+        let base = set.next_id;
+        for mut support in made.set.supports {
+            support.id += base;
+            if let crate::model::End::Hung { from } = &mut support.end {
+                *from += base;
+            }
+            owners.insert(support.id, k);
+            set.supports.push(support);
+        }
+        set.next_id = base + made.set.next_id;
+    }
+    let tree = Arc::new(bread_geometry::Tree::new(&positions, &triangles));
+    if let Some(bracing) = &rules.bracing {
+        crate::forces::brace(
+            &mut set,
+            &positions,
+            &triangles,
+            bracing,
+            Some(&|id| owners[&id]),
+            &|a, b, r| crate::route::clear_of_model(&tree, a, b, r),
+        );
+    }
+    let mut session = SupportSession::new(piece.models.clone(), recipe, set, Some(tree));
+    session.owners = owners;
+    (session, islands, unplaced, timings)
 }
 
-/// Keeps the sets `sets` clear of the models standing near them (#725):
-/// for sets moved since that now crowd a neighbour. The sets stay as they
-/// are: none is made again.
+/// Keeps `sets` (by their model's leaf) clear of the models standing near
+/// them (#725), for sets moved since (Arrange, Fill bed) that now crowd a
+/// neighbour: their supports too near one are placed again round it. The
+/// outcome holds the sets it changed, drawn.
 pub fn start_settle(
-    _scene: &Scene,
-    _sets: Vec<(NodeId, SupportSession)>,
-    _request: SupportRequest,
+    scene: &Scene,
+    sets: Vec<(NodeId, SupportSession)>,
+    request: SupportRequest,
 ) -> JobHandle<SupportOutcome> {
-    JobHandle::spawn(move |_: &JobWorker<SupportOutcome>| {
+    let scene = scene.clone();
+    JobHandle::spawn(move |worker: &JobWorker<SupportOutcome>| {
+        let started = Instant::now();
+        let everyone =
+            scene_model_leaves(&scene, None).map_err(|e| JobError::Failed(e.to_string()))?;
+        let mut made: Vec<ModelSupportSet> = sets
+            .into_iter()
+            .map(|(model, session)| ModelSupportSet {
+                model,
+                mesh: None,
+                session,
+                kept: None,
+                same_as: None,
+            })
+            .collect();
+        let plate = settle(&mut made, &everyone, &request, &|| worker.is_cancelled());
+        if worker.is_cancelled() {
+            return Err(JobError::Cancelled);
+        }
+        let changed: Vec<ModelSupportSet> = made.into_iter().filter(|s| s.mesh.is_some()).collect();
         Ok(SupportOutcome {
-            sets: Vec::new(),
-            models: 0,
+            triangles: changed
+                .iter()
+                .filter_map(|s| s.mesh.as_ref())
+                .map(|m| m.faces().len())
+                .sum(),
+            models: changed.len(),
             islands: 0,
             placed: Vec::new(),
-            triangles: 0,
             crowded: Vec::new(),
             rafts_uncleared: Vec::new(),
-            unplaced: 0,
-            plate: PlateReport::default(),
-            timings: Timings::default(),
+            unplaced: plate.lost,
+            plate,
+            timings: Timings {
+                total: started.elapsed(),
+                entries: Vec::new(),
+            },
+            sets: changed,
         })
     })
+}
+
+/// Each set of `sets` kept clear of the models of `everyone` near it but
+/// its own and its group's (#725). A set changed gets its mesh drawn and
+/// loses what it shared with a copy; one left as it was keeps what it had.
+fn settle(
+    sets: &mut [ModelSupportSet],
+    everyone: &[(NodeId, ModelInput)],
+    request: &SupportRequest,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> PlateReport {
+    let together = |a: NodeId, b: NodeId| {
+        a == b
+            || request
+                .together
+                .iter()
+                .any(|g| g.contains(&a) && g.contains(&b))
+    };
+    let done: Vec<Option<(SupportSession, crate::session::Settled)>> = sets
+        .par_iter()
+        .map(|set| {
+            if stop() {
+                return None;
+            }
+            let others: Vec<ModelInput> = everyone
+                .iter()
+                .filter(|(leaf, _)| !together(*leaf, set.model))
+                .map(|(_, m)| m.clone())
+                .collect();
+            let mut session = set.session.clone();
+            session.set_neighbours(&others);
+            session.settled()
+        })
+        .collect();
+    let mut report = PlateReport::default();
+    for (set, done) in sets.iter_mut().zip(done) {
+        let Some((session, settled)) = done else {
+            continue;
+        };
+        report.sets += 1;
+        report.crowded += settled.crowded;
+        report.taken += settled.taken;
+        report.placed += settled.placed;
+        report.lost += settled.lost;
+        set.mesh = session.mesh().ok().flatten();
+        set.session = session;
+        set.same_as = None;
+    }
+    report
 }
 
 /// A session of `model` with no support on it yet, made as `request` says,

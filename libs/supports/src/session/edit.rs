@@ -14,7 +14,7 @@ use crate::route::{Mode, Router, Why};
 use crate::session::hand::{HandEdit, StoredHow};
 use crate::session::{SupportSession, World, line_distance, named, parse, sid};
 use crate::shapes::Builder;
-use crate::vec3::{P3, add, distance, length, sub, unit};
+use crate::vec3::{P3, add, length, sub, unit};
 use sc_mesh_core::IndexedMesh;
 
 /// How far round a point the surface a tip sits on is read (#491).
@@ -263,7 +263,9 @@ impl SupportSession {
         let rules = self.rules();
         let mut set = self.set.clone();
         set.supports.retain(|s| !without.contains(&s.id));
-        let mut router = Router::new(&world.tree, &rules, world.footprint(), &set);
+        let mut router = Router::new(&world.tree, &rules, world.footprint(), &set)
+            .by_hand()
+            .with_obstacles(self.obstacles());
         router.place(&set, contact, profile, mode)
     }
 
@@ -547,13 +549,10 @@ impl SupportSession {
         if !braces.is_empty() {
             let before = self.set.braces.len();
             for b in self.set.braces.iter().filter(|b| braces.contains(&b.id)) {
-                let (Some(x), Some(y)) = (self.set.get(b.a), self.set.get(b.b)) else {
+                let Some((p, q)) = self.set.brace_ends(b) else {
                     continue;
                 };
-                self.hand.push(HandEdit::Unbraced {
-                    a: x.point_at(b.a_at),
-                    b: y.point_at(b.b_at),
-                });
+                self.hand.push(HandEdit::Unbraced { a: p, b: q });
             }
             self.set.braces.retain(|b| !braces.contains(&b.id));
             went += before - self.set.braces.len();
@@ -567,7 +566,9 @@ impl SupportSession {
                 Err(EditError::NothingThere)
             };
         }
-        for id in &all {
+        // The supports asked for: what hangs from them goes with them, and
+        // goes again with them when the edit is put back.
+        for id in &ids {
             if let Some(c) = self.set.get(*id).and_then(|s| s.contact) {
                 self.hand.push(HandEdit::Removed { at: c.at });
             }
@@ -590,12 +591,8 @@ impl SupportSession {
             b.append(crate::mesh::support(s, self.set.raft.top_mm()));
         }
         for brace in self.set.braces.iter().filter(|x| braces.contains(&x.id)) {
-            if let (Some(x), Some(y)) = (self.set.get(brace.a), self.set.get(brace.b)) {
-                b.rod(
-                    x.point_at(brace.a_at),
-                    y.point_at(brace.b_at),
-                    brace.diameter_mm / 2.0,
-                );
+            if let Some((x, y)) = self.set.brace_ends(brace) {
+                b.rod(x, y, brace.diameter_mm / 2.0);
             }
         }
         let Some(mesh) = named(b) else {
@@ -625,8 +622,8 @@ impl SupportSession {
             (d, sid(s.id))
         });
         let brace = self.set.braces.iter().filter_map(|b| {
-            let (x, y) = (self.set.get(b.a)?, self.set.get(b.b)?);
-            let line = [x.point_at(b.a_at), y.point_at(b.b_at)];
+            let (p, q) = self.set.brace_ends(b)?;
+            let line = [p, q];
             Some((
                 line_distance(&line, point) - b.diameter_mm / 2.0,
                 format!("b{}", b.id),
@@ -799,9 +796,19 @@ impl SupportSession {
         let b = self.set.get(b_id).ok_or(HandBraceRefusal::NotAShaft)?;
         let rules = self.rules();
         let diameter = rules.bracing.map_or(0.7, |br| br.diameter_mm);
-        let reach = rules.bracing.map_or(14.0, |br| br.reach_mm) * 1.5;
+        let reach = rules.bracing.map_or(14.0, |br| br.reach_mm);
         let (a_at, _) = a.nearest_along(from.at);
         let start = a.point_at(a_at);
+        // Farther apart than the pattern braces supports: its reach is
+        // sideways.
+        let apart = b
+            .path
+            .iter()
+            .map(|q| ((q[0] - start[0]).powi(2) + (q[1] - start[1]).powi(2)).sqrt())
+            .fold(f64::INFINITY, f64::min);
+        if apart > reach {
+            return Err(HandBraceRefusal::TooLong);
+        }
         // Along the other support, the point a 45° brace from `start`
         // meets, going the way `to` lies.
         let up = to[2] >= start[2];
@@ -827,9 +834,7 @@ impl SupportSession {
         if flat < (a.profile.shaft_mm + b.profile.shaft_mm) / 2.0 {
             return Err(HandBraceRefusal::TooClose);
         }
-        if distance(start, end) > reach {
-            return Err(HandBraceRefusal::TooLong);
-        }
+
         let floor = self.set.raft.top_mm() + rules.bracing.map_or(0.0, |br| br.start_mm.min(1.0));
         if start[2] < floor || end[2] < floor {
             return Err(HandBraceRefusal::OffShaft);
@@ -845,6 +850,7 @@ impl SupportSession {
             b: b_id,
             b_at,
             diameter_mm: diameter,
+            b_point: None,
         })
     }
 

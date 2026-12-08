@@ -67,9 +67,9 @@ pub use session::{
     AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, Drawings, EditError,
     EditPreview, Geometry, HandBraceRefusal, HandEditKind, HandShape, ImportedPlan, KeptEdits,
     LostEdit, LostWhy, MIN_TIP_PIXELS, ModelInput, PartSizes, REVIEW_NUDGE_MM, RaftRoot,
-    RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR, SUPPORT_MESH_NAME,
-    SupportContact, SupportJoint, SupportParts, SupportPiece, SupportPieceKind, SupportSession,
-    is_support_generator, narrowest_tip_mm,
+    RemadeSets, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
+    SUPPORT_MESH_NAME, SupportContact, SupportJoint, SupportParts, SupportPiece, SupportPieceKind,
+    SupportSession, is_support_generator, narrowest_tip_mm,
 };
 
 /// The zone presets that ship, and their sizes and braces.
@@ -81,5 +81,7 @@ pub mod zone_presets {
 mod tests;
 #[cfg(test)]
 mod tests_generate;
+#[cfg(test)]
+mod tests_session;
 #[cfg(test)]
 mod tests_surface;

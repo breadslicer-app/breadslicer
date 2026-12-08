@@ -38,7 +38,7 @@ pub use hand::{HandEditKind, KeptEdits, LostEdit, LostWhy};
 pub use parts::{ImportedPlan, PartSizes, SupportParts};
 pub use pieces::{SupportContact, SupportJoint, SupportPiece, SupportPieceKind};
 pub use stored::{
-    Drawings, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
+    Drawings, RemadeSets, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
     is_support_generator,
 };
 
@@ -101,6 +101,61 @@ impl ModelInput {
         }
         [lo, hi]
     }
+}
+
+/// The trees of the geometries kept by some model, in their own frame:
+/// copies share one (#561).
+static TREES: Mutex<Vec<(std::sync::Weak<Geometry>, std::sync::Weak<Tree>)>> =
+    Mutex::new(Vec::new());
+
+/// `model` as an obstacle: its geometry's tree, shared with every copy.
+pub(crate) fn obstacle_of(model: &ModelInput) -> crate::route::Obstacle {
+    // Never built under the lock: building runs on rayon, which may take
+    // another task asking for the same lock on this very thread.
+    let found = {
+        let mut trees = TREES.lock().expect("not poisoned");
+        trees.retain(|(g, t)| g.strong_count() > 0 && t.strong_count() > 0);
+        trees.iter().find_map(|(g, t)| {
+            g.upgrade()
+                .filter(|g| Arc::ptr_eq(g, &model.geometry))
+                .and_then(|_| t.upgrade())
+        })
+    };
+    let tree = match found {
+        Some(tree) => tree,
+        None => {
+            let tree = Arc::new(Tree::new(
+                &model.geometry.positions,
+                &model.geometry.triangles,
+            ));
+            TREES
+                .lock()
+                .expect("not poisoned")
+                .push((Arc::downgrade(&model.geometry), Arc::downgrade(&tree)));
+            tree
+        }
+    };
+    let [lo, hi] = model.bounds();
+    crate::route::Obstacle {
+        tree,
+        turn: model.turn,
+        offset: model.offset,
+        lo,
+        hi,
+    }
+}
+
+/// What keeping a set clear of its neighbours did (#725).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Settled {
+    /// Supports found too near a neighbour.
+    pub(crate) crowded: usize,
+    /// Supports taken off with them (what hung from them too).
+    pub(crate) taken: usize,
+    /// Tips placed again clear of the neighbours.
+    pub(crate) placed: usize,
+    /// Tips left without a support.
+    pub(crate) lost: usize,
 }
 
 /// The session's models in world space, and their tree.
@@ -262,13 +317,13 @@ impl SupportSession {
 
     /// The models in world space, built on first use.
     pub(crate) fn world(&self) -> Arc<World> {
-        let mut slot = self.world.lock().expect("not poisoned");
-        if let Some(world) = slot.as_ref() {
+        if let Some(world) = self.world.lock().expect("not poisoned").as_ref() {
             return world.clone();
         }
+        // Built outside the lock: building runs on rayon (see `obstacle_of`).
         let world = Arc::new(World::of(&self.models, None));
-        *slot = Some(world.clone());
-        world
+        let mut slot = self.world.lock().expect("not poisoned");
+        slot.get_or_insert(world).clone()
     }
 
     /// Gives every support without an owner the model its tip, or what it
@@ -344,14 +399,10 @@ impl SupportSession {
         Some(out)
     }
 
-    /// Whether supports were added or removed by hand since the run.
+    /// Whether anything was done by hand since the run: a run made again
+    /// would not keep it.
     pub fn hand_edited(&self) -> bool {
-        self.hand.iter().any(|e| {
-            matches!(
-                e,
-                hand::HandEdit::Added { .. } | hand::HandEdit::Removed { .. }
-            )
-        })
+        !self.hand.is_empty()
     }
 
     /// The spacing of the pillars' grid (#576), `None` without one.
@@ -485,8 +536,21 @@ impl SupportSession {
                     .retain(|s| self.owners.get(&s.id).copied().unwrap_or(0) == m);
                 let kept: std::collections::BTreeSet<u32> =
                     set.supports.iter().map(|s| s.id).collect();
-                set.braces
-                    .retain(|b| kept.contains(&b.a) && kept.contains(&b.b));
+                // A brace to another model's support stays with its `a` end,
+                // its other end a point.
+                let whole = &self.set;
+                set.braces = whole
+                    .braces
+                    .iter()
+                    .filter(|b| kept.contains(&b.a))
+                    .filter_map(|b| {
+                        let mut b = *b;
+                        if !kept.contains(&b.b) && b.b_point.is_none() {
+                            b.b_point = Some(whole.get(b.b)?.point_at(b.b_at));
+                        }
+                        Some(b)
+                    })
+                    .collect();
                 let mut one = SupportSession::new(
                     vec![self.models[m].clone()],
                     self.recipe.clone(),
@@ -515,11 +579,8 @@ impl SupportSession {
             .map(|(d, _)| d)
             .into_iter()
             .chain(self.set.braces.iter().filter_map(|b| {
-                let (x, y) = (self.set.get(b.a)?, self.set.get(b.b)?);
-                Some(line_distance(
-                    &[x.point_at(b.a_at), y.point_at(b.b_at)],
-                    point,
-                ))
+                let (x, y) = self.set.brace_ends(b)?;
+                Some(line_distance(&[x, y], point))
             }))
             .filter(|d| *d <= CLICK_REACH_MM)
             .min_by(f64::total_cmp)
@@ -591,6 +652,120 @@ impl SupportSession {
         self.neighbours.len()
     }
 
+    /// The neighbours standing near enough to matter: within a support's
+    /// reach of the set's models.
+    pub(crate) fn obstacles(&self) -> Vec<crate::route::Obstacle> {
+        if self.neighbours.is_empty() {
+            return Vec::new();
+        }
+        let reach = crate::route::REACH_MM;
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for m in self.models.iter() {
+            let [a, b] = m.bounds();
+            for k in 0..3 {
+                lo[k] = lo[k].min(a[k]);
+                hi[k] = hi[k].max(b[k]);
+            }
+        }
+        self.neighbours
+            .iter()
+            .filter(|n| {
+                let [a, b] = n.bounds();
+                (0..2).all(|k| a[k] <= hi[k] + reach && b[k] >= lo[k] - reach) && a[2] <= hi[2]
+            })
+            .map(obstacle_of)
+            .collect()
+    }
+
+    /// The supports too near a neighbour: a point of their line within their
+    /// radius and [`crate::route::NEIGHBOUR_CLEARANCE_MM`] of one.
+    pub(crate) fn crowding(&self, obstacles: &[crate::route::Obstacle]) -> Vec<u32> {
+        if obstacles.is_empty() {
+            return Vec::new();
+        }
+        self.set
+            .supports
+            .iter()
+            .filter(|s| {
+                let r = s.profile.shaft_mm / 2.0 + crate::route::NEIGHBOUR_CLEARANCE_MM;
+                let line = line_of(s);
+                line.windows(2).any(|w| {
+                    let len = distance(w[0], w[1]);
+                    let n = ((len / 0.25).ceil() as usize).max(1);
+                    (0..=n).any(|i| {
+                        let t = i as f64 / n as f64;
+                        let p = [0, 1, 2].map(|k| w[0][k] + (w[1][k] - w[0][k]) * t);
+                        obstacles.iter().any(|o| o.near(p, r))
+                    })
+                })
+            })
+            .map(|s| s.id)
+            .collect()
+    }
+
+    /// The set kept clear of its neighbours (#725): the supports too near
+    /// one, and what hangs from them, are taken off and their tips placed
+    /// again round it. `None` when none is too near.
+    pub(crate) fn settled(&self) -> Option<(Self, Settled)> {
+        let obstacles = self.obstacles();
+        let crowded = self.crowding(&obstacles);
+        if crowded.is_empty() {
+            return None;
+        }
+        let mut out = self.clone();
+        let mut all = crowded.clone();
+        let mut k = 0;
+        while k < all.len() {
+            for m in out.set.carried_by(all[k]) {
+                if !all.contains(&m) {
+                    all.push(m);
+                }
+            }
+            k += 1;
+        }
+        let contacts: Vec<(crate::model::Contact, crate::model::Profile)> = all
+            .iter()
+            .filter_map(|id| {
+                let s = out.set.get(*id)?;
+                Some((s.contact?, s.profile))
+            })
+            .collect();
+        let before = out.set.supports.len();
+        out.set.supports.retain(|s| !all.contains(&s.id));
+        out.set
+            .braces
+            .retain(|b| !all.contains(&b.a) && !all.contains(&b.b));
+        let taken = before - out.set.supports.len();
+        let world = out.world();
+        let rules = out.rules();
+        let mut placed = 0;
+        let mut lost = 0;
+        // Highest first, as a run places them.
+        let mut contacts = contacts;
+        contacts.sort_by(|a, b| b.0.at[2].total_cmp(&a.0.at[2]));
+        for (contact, profile) in contacts {
+            let mut router =
+                crate::route::Router::new(&world.tree, &rules, world.footprint(), &out.set)
+                    .with_obstacles(obstacles.clone());
+            match router.place(&out.set, &contact, &profile, crate::route::Mode::Auto) {
+                Ok(support) => {
+                    out.add_routed(support);
+                    placed += 1;
+                }
+                Err(_) => lost += 1,
+            }
+        }
+        Some((
+            out,
+            Settled {
+                crowded: crowded.len(),
+                taken,
+                placed,
+                lost,
+            },
+        ))
+    }
+
     /// Every support's tip on the model, with its id.
     pub fn tips(&self) -> Vec<(String, [f64; 3])> {
         self.set
@@ -625,11 +800,9 @@ impl SupportSession {
             .braces
             .iter()
             .filter_map(|b| {
-                let (a, c) = (self.set.get(b.a)?, self.set.get(b.b)?);
-                Some((
-                    format!("b{}", b.id),
-                    vec![a.point_at(b.a_at), c.point_at(b.b_at)],
-                ))
+                // A brace across to another model's support ends at a point.
+                let (a, c) = self.set.brace_ends(b)?;
+                Some((format!("b{}", b.id), vec![a, c]))
             })
             .collect()
     }
@@ -671,7 +844,7 @@ impl SupportSession {
         self.set
             .supports
             .iter()
-            .map(|s| (line_distance(&s.path, point), s.id))
+            .map(|s| (line_distance(&line_of(s), point), s.id))
             .filter(|(d, _)| *d <= reach_mm)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(d, id)| (d, sid(id)))
@@ -784,8 +957,8 @@ impl SupportSession {
             if hidden.contains(&b.a) || hidden.contains(&b.b) {
                 continue;
             }
-            if let (Some(a), Some(c)) = (self.set.get(b.a), self.set.get(b.b)) {
-                builder.rod(a.point_at(b.a_at), c.point_at(b.b_at), b.diameter_mm / 2.0);
+            if let Some((p, q)) = self.set.brace_ends(b) {
+                builder.rod(p, q, b.diameter_mm / 2.0);
             }
         }
         if !self.stands_on_one_raft() {

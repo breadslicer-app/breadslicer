@@ -171,25 +171,25 @@ mod raft_clash_tests {
 
     #[test]
     fn a_model_on_the_plate_clashes_with_the_default_raft() {
-        // The default raft is of lines (#435): 0.6 mm, 12 layers of 0.05 mm.
+        // The default raft is of lines (#435): 0.5 mm, 10 layers of 0.05 mm.
         let lines = SupportOptions::default();
         let clash = raft_clash(&lines, 0.05, Some(0.0)).expect("in the raft");
-        assert_eq!(clash.layers, 12);
-        assert!((clash.raft_top_mm - 0.6).abs() < 1e-9);
-        // A solid one: plate 0.5 mm plus wall 0.35 mm, 17 layers of 0.05 mm,
-        // 9 of 0.1 mm.
+        assert_eq!(clash.layers, 10);
+        assert!((clash.raft_top_mm - 0.5).abs() < 1e-9);
+        // A solid one, 0.8 mm thick: 16 layers of 0.05 mm, 8 of 0.1 mm.
         let options = SupportOptions {
             raft: RaftMode::Solid,
+            raft_thickness_mm: 0.8,
             ..Default::default()
         };
         let clash = raft_clash(&options, 0.05, Some(0.0)).expect("in the raft");
-        assert_eq!(clash.layers, 17);
-        assert!((clash.raft_top_mm - 0.85).abs() < 1e-9);
+        assert_eq!(clash.layers, 16);
+        assert!((clash.raft_top_mm - 0.8).abs() < 1e-9);
         // Not just above the raft: the default support lift, room for the
         // supports under the model.
         assert_eq!(clash.lift_to_mm, DEFAULT_SUPPORT_LIFT_MM);
         let coarse = raft_clash(&options, 0.1, Some(0.3)).expect("still in the raft");
-        assert_eq!(coarse.layers, 9);
+        assert_eq!(coarse.layers, 8);
         assert_eq!(coarse.lift_to_mm, DEFAULT_SUPPORT_LIFT_MM);
         // Above the raft but below the support lift: no warning.
         assert_eq!(raft_clash(&options, 0.05, Some(2.0)), None);

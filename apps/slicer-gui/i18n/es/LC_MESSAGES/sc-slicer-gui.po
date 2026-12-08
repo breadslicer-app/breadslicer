@@ -12184,3 +12184,16 @@ msgid "Split into 1 object. Parts a line crosses went to the side their middle i
 msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
 msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
 msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."
+
+#: src/scene_loader.rs
+msgctxt "SupportDialog"
+msgid "Supports made again"
+msgstr "Soportes hechos de nuevo"
+
+#: src/scene_loader.rs
+#, rust-format
+msgctxt "SupportDialog"
+msgid "This project's supports were made by an earlier version of Breadslicer, so they were made again. One support you placed or edited by hand could not be put back: check it before printing."
+msgid_plural "This project's supports were made by an earlier version of Breadslicer, so they were made again. {n} supports you placed or edited by hand could not be put back: check them before printing."
+msgstr[0] "Los soportes de este proyecto se hicieron con una versión anterior de Breadslicer, así que se hicieron de nuevo. Un soporte que pusiste o editaste a mano no se pudo volver a poner: revisalo antes de imprimir."
+msgstr[1] "Los soportes de este proyecto se hicieron con una versión anterior de Breadslicer, así que se hicieron de nuevo. {n} soportes que pusiste o editaste a mano no se pudieron volver a poner: revisalos antes de imprimir."

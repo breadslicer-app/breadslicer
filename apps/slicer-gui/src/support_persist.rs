@@ -662,6 +662,10 @@ pub(crate) struct RestoredSupports {
     /// Why some supports could not be rebuilt, one line each. Their leaves
     /// were removed from the scene.
     pub(crate) failures: Vec<String>,
+    /// Supports of the earlier engine, made again (#909): how many sets,
+    /// and the hand edits that did not come along.
+    pub(crate) remade: usize,
+    pub(crate) hand_edits_lost: usize,
 }
 
 /// Rebuilds the supports `documents` describe on `scene`, off the UI thread:
@@ -678,6 +682,22 @@ pub(crate) fn restore_supports(
     // Copies whose sets were shown as one set's mesh come back so (#561).
     let mut drawings = sc_geom::supports::Drawings::default();
     for document in documents {
+        if document.version < SUPPORT_DOCUMENT_VERSION
+            && sc_geom::supports::is_support_generator(&document.generator)
+        {
+            match remake(scene, &document) {
+                Ok(made) => {
+                    restored.remade += made.sets.len();
+                    restored.hand_edits_lost += made.kept.lost.len() + made.not_kept;
+                    restored.sets.extend(made.sets);
+                }
+                Err(why) => {
+                    let _ = scene.remove_leaf(document.leaf);
+                    restored.failures.push(why);
+                }
+            }
+            continue;
+        }
         match rebuild(scene, &document, &mut drawings) {
             Ok(sets) => restored.sets.extend(sets),
             Err(why) => {
@@ -687,6 +707,26 @@ pub(crate) fn restore_supports(
         }
     }
     restored
+}
+
+/// Supports of the earlier engine, made again with this one on the models
+/// they stood on, with their options and what was done by hand (#909).
+fn remake(
+    scene: &mut Scene,
+    document: &SupportDocument,
+) -> Result<sc_geom::supports::RemadeSets, String> {
+    // The support engine on saved input: a panic in it is
+    // supports that could not be made again, not a failed open.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        SupportSession::remake_earlier_into(
+            scene,
+            document.leaf,
+            document.version,
+            &document.document,
+        )
+    }))
+    .map_err(|_| "the support engine failed while making them again".to_owned())?
+    .map_err(|e| e.to_string())
 }
 
 fn rebuild(

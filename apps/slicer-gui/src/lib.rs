@@ -171,6 +171,8 @@ mod tests_model_import;
 #[cfg(test)]
 mod tests_paint_timing;
 #[cfg(test)]
+mod tests_earlier_supports;
+#[cfg(test)]
 mod tests_paste_prep;
 #[cfg(test)]
 mod tests_paste_timing;

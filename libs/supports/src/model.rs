@@ -164,6 +164,10 @@ pub struct Brace {
     pub b: u32,
     pub b_at: f64,
     pub diameter_mm: f64,
+    /// Where its `b` end is, when that support is another set's: a brace
+    /// between 2 models of a group, kept with its `a` end's set (#475).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b_point: Option<P3>,
 }
 
 /// What lies under the supports that stand on the plate.
@@ -288,6 +292,16 @@ impl SupportSet {
         id
     }
 
+    /// Where `brace`'s ends are.
+    pub fn brace_ends(&self, brace: &Brace) -> Option<(P3, P3)> {
+        let a = self.get(brace.a)?.point_at(brace.a_at);
+        let b = match brace.b_point {
+            Some(p) => p,
+            None => self.get(brace.b)?.point_at(brace.b_at),
+        };
+        Some((a, b))
+    }
+
     /// Adds `brace` under a fresh id, which it returns.
     pub fn add_brace(&mut self, mut brace: Brace) -> u32 {
         let id = self.next_id;
@@ -385,7 +399,9 @@ impl SupportSet {
             }
         }
         for (i, brace) in self.braces.iter().enumerate() {
-            if !(by_id.contains_key(&brace.a) && by_id.contains_key(&brace.b)) {
+            if !(by_id.contains_key(&brace.a)
+                && (by_id.contains_key(&brace.b) || brace.b_point.is_some()))
+            {
                 return Err(SetError::BraceToNothing(i));
             }
         }

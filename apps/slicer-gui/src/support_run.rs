@@ -11343,8 +11343,9 @@ mod hand_edit_tests {
     /// brings back the set before, still editable by hand. The status bar
     /// says nothing of the first set, and of a set replaced whether the new
     /// one is the same (#188). The second plain press changes nothing
-    /// (#287); the thicker raft draws the same mesh on this cube, but under
-    /// other settings, so it still replaces the set in an undo step.
+    /// (#287); with a raft as thick as the cube stands high, the cube is in
+    /// the raft and takes no support: "Generate anyway" leaves the set as it
+    /// was.
     #[test]
     fn generating_again_replaces_the_supports() {
         let (plain, anyway, undone, editable, notices) = on_fresh_slint_thread(|| {
@@ -11414,7 +11415,6 @@ mod hand_edit_tests {
             // Back to the scene the test checks below.
             document.undo().expect("undo that Generate press");
             document.undo().expect("undo the support added by hand");
-            document.undo().expect("one undo");
             let undone = sets();
             let undone_is_plain = undone.0 == plain.0
                 && undone.1.len() == 1
@@ -11599,9 +11599,9 @@ mod hand_edit_tests {
                 let raft = run.options.borrow().raft;
                 (on_generate, label, after_lift, undone, after_off, raft)
             });
-        // The default raft of lines (#435) takes its first 12 layers.
+        // The default raft of lines (#435) takes its first 10 layers.
         assert!(
-            on_generate.contains("12 layers")
+            on_generate.contains("10 layers")
                 && on_generate.contains("to 5 mm")
                 && on_generate.contains("turn the raft off"),
             "{on_generate}"
@@ -14059,7 +14059,13 @@ mod hand_edit_tests {
             let ends: usize = sets
                 .iter()
                 .flat_map(|set| set.session.pieces())
-                .filter(|piece| piece.kind == sc_geom::supports::SupportPieceKind::Stick)
+                .filter(|piece| {
+                    matches!(
+                        piece.kind,
+                        sc_geom::supports::SupportPieceKind::Stick
+                            | sc_geom::supports::SupportPieceKind::Twig
+                    )
+                })
                 .map(|piece| piece.contacts.len())
                 .sum();
             let tips: usize = sets.iter().map(|set| set.session.tips().len()).sum();
@@ -14069,7 +14075,8 @@ mod hand_edit_tests {
                 .map(|p| p.map(|v| v as f32))
                 .collect();
             assert!(ends > 0, "the cavity's ceiling stands on sticks");
-            assert!(contacts.len() >= tips + ends, "{} contacts", contacts.len());
+            // Each tip, and the foot of each support from model to model.
+            assert_eq!(contacts.len(), tips + ends / 2, "{} contacts", contacts.len());
             let map: Vec<[f32; 3]> = run
                 .ctrl
                 .support_tips_for_test()
@@ -14098,12 +14105,11 @@ mod hand_edit_tests {
             );
             let edge = f64::from(ctrl.build_volume().width_mm()) / 2.0;
             let heading = "Supports past the plate edge";
-            // A 10 mm cube whose supports spread about 3 mm past it: centred, then
-            // with the cube inside the plate 0.5 mm from its edge; and where its
-            // raft alone reaches about 0.04 mm past (a raft's edge is cut and
-            // the print comes out the same).
+            // A 10 mm cube whose supports spread past it: centred, then with
+            // the cube inside the plate 0.5 mm from its edge, and well inside
+            // it.
             let mut expected = 0;
-            for (x, past) in [(0.0, false), (edge - 5.5, true), (edge - 7.42, false)] {
+            for (x, past) in [(0.0, false), (edge - 5.5, true), (edge - 20.0, false)] {
                 expected += usize::from(past);
                 let mut graph = Scene::new();
                 let cube = sc_mesh_fixtures::unit_cube_mesh();
@@ -17567,7 +17573,34 @@ mod hand_edit_tests {
                 .map(|(id, _)| id)
                 .collect()
         };
-        let behind = wholly(&|x| x < 18.5);
+        // Behind the wall, and hung from nothing in sight: removing a support
+        // takes what hangs from it.
+        let hidden = wholly(&|x| x < 18.5);
+        let host_of = |id: &str| {
+            generated
+                .set()
+                .supports
+                .iter()
+                .find(|s| s.id.to_string() == id)
+                .and_then(|s| match s.end {
+                    sc_geom::supports::End::Hung { from } => Some(from.to_string()),
+                    _ => None,
+                })
+        };
+        let behind: Vec<String> = hidden
+            .iter()
+            .filter(|id| {
+                let mut at = (*id).clone();
+                while let Some(host) = host_of(&at) {
+                    if !hidden.contains(&host) {
+                        return false;
+                    }
+                    at = host;
+                }
+                true
+            })
+            .cloned()
+            .collect();
         let beside = wholly(&|x| x > 20.5);
         assert!(
             !behind.is_empty() && !beside.is_empty(),

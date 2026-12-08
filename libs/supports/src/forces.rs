@@ -42,6 +42,8 @@ pub const STRENGTH_MPA: f64 = 16.0;
 const TIP_KT: f64 = 2.0;
 /// A brace carrying less than this share of the busiest brace's force goes.
 pub const IDLE_SHARE: f64 = 0.05;
+/// Under this force (N) a brace's share of the busiest says nothing.
+pub const MEANINGFUL_N: f64 = 0.01;
 /// A support is widened at most this many times.
 pub const MOST_WIDENED: f64 = 1.6;
 /// A widened tip stays at most this share of its shaft.
@@ -147,11 +149,12 @@ fn crossing(c: [[f64; 3]; 3], z: f64) -> Option<([f64; 2], [f64; 2])> {
     }
 }
 
-/// Adds the pattern's braces to `set`, the ones `clear` takes (clear of the
-/// model).
-pub fn pattern(set: &mut SupportSet, bracing: &Bracing, clear: &dyn Fn(P3, P3, f64) -> bool) {
-    let standing: Vec<(u32, P3, f64, f64)> = set
-        .supports
+/// A support standing on the plate, as the pattern braces it: its id, its
+/// foot, the height its vertical shaft rises to, and its path's length.
+type Standing = (u32, P3, f64, f64);
+
+fn standing_of(set: &SupportSet) -> Vec<Standing> {
+    set.supports
         .iter()
         .filter(|s| s.end == End::Plate && s.path.len() >= 2)
         .map(|s| {
@@ -159,8 +162,13 @@ pub fn pattern(set: &mut SupportSet, bracing: &Bracing, clear: &dyn Fn(P3, P3, f
             let top = s.path[s.path.len() - 2][2];
             (s.id, foot, top, s.path_length())
         })
-        .collect();
-    let floor = set.raft.top_mm() + bracing.start_mm;
+        .collect()
+}
+
+/// Adds the pattern's braces to `set`, the ones `clear` takes (clear of the
+/// model).
+pub fn pattern(set: &mut SupportSet, bracing: &Bracing, clear: &dyn Fn(P3, P3, f64) -> bool) {
+    let standing = standing_of(set);
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (i, a) in standing.iter().enumerate() {
         let mut near: Vec<(f64, usize)> = standing
@@ -179,30 +187,109 @@ pub fn pattern(set: &mut SupportSet, bracing: &Bracing, clear: &dyn Fn(P3, P3, f
         }
     }
     for (i, j) in pairs {
-        let (a, b) = (standing[i], standing[j]);
-        let d = flat(a.1, b.1);
-        let ceiling = a.2.min(b.2);
-        let mut z = floor;
-        let mut from_a = true;
-        while z + d <= ceiling && d > 0.0 {
-            // Along each path from its top: its vertical shaft runs from its
-            // last bend down to its foot.
-            let at = |s: &(u32, P3, f64, f64), z: f64| s.3 - (z - s.1[2]);
-            let (lo, hi) = if from_a { (a, b) } else { (b, a) };
-            let brace = Brace {
-                id: 0,
-                a: lo.0,
-                a_at: at(&lo, z),
-                b: hi.0,
-                b_at: at(&hi, z + d),
-                diameter_mm: bracing.diameter_mm,
-            };
-            let ends = ([lo.1[0], lo.1[1], z], [hi.1[0], hi.1[1], z + d]);
-            if clear(ends.0, ends.1, bracing.diameter_mm / 2.0) {
-                set.add_brace(brace);
+        lay(set, standing[i], standing[j], bracing, clear);
+    }
+}
+
+/// Lays the zigzag between `a` and `b`: from the pattern's floor up, each
+/// brace climbing at 45° from one shaft to the other, as high as the lower
+/// shaft rises.
+fn lay(
+    set: &mut SupportSet,
+    a: Standing,
+    b: Standing,
+    bracing: &Bracing,
+    clear: &dyn Fn(P3, P3, f64) -> bool,
+) -> usize {
+    let floor = set.raft.top_mm() + bracing.start_mm;
+    let d = flat(a.1, b.1);
+    let ceiling = a.2.min(b.2);
+    let mut z = floor;
+    let mut from_a = true;
+    let mut laid = 0;
+    while z + d <= ceiling && d > 0.0 {
+        // Along each path from its top: its vertical shaft runs from its
+        // last bend down to its foot.
+        let at = |s: &Standing, z: f64| s.3 - (z - s.1[2]);
+        let (lo, hi) = if from_a { (a, b) } else { (b, a) };
+        let brace = Brace {
+            id: 0,
+            a: lo.0,
+            a_at: at(&lo, z),
+            b: hi.0,
+            b_at: at(&hi, z + d),
+            diameter_mm: bracing.diameter_mm,
+            b_point: None,
+        };
+        let ends = ([lo.1[0], lo.1[1], z], [hi.1[0], hi.1[1], z + d]);
+        if clear(ends.0, ends.1, bracing.diameter_mm / 2.0) {
+            set.add_brace(brace);
+            laid += 1;
+        }
+        z += d;
+        from_a = !from_a;
+    }
+    laid
+}
+
+/// Braces the members of a group into one structure (#475): the pattern
+/// pairs each support with its nearest, which are its own model's, so the
+/// members are tied here, each to the nearest other member by the nearest
+/// pair of their supports that takes braces, members joined as a minimum
+/// spanning tree. `member` tells a support's member.
+pub fn tie_members(
+    set: &mut SupportSet,
+    bracing: &Bracing,
+    member: &dyn Fn(u32) -> usize,
+    clear: &dyn Fn(P3, P3, f64) -> bool,
+) {
+    let standing = standing_of(set);
+    let floor = set.raft.top_mm() + bracing.start_mm;
+    let mut members: Vec<usize> = standing.iter().map(|s| member(s.0)).collect();
+    members.sort_unstable();
+    members.dedup();
+    if members.len() < 2 {
+        return;
+    }
+    // The pairs that could take a brace, nearest first: within reach, and
+    // both shafts rising past the floor by their distance.
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, a) in standing.iter().enumerate() {
+        for (j, b) in standing.iter().enumerate().skip(i + 1) {
+            if member(a.0) == member(b.0) {
+                continue;
             }
-            z += d;
-            from_a = !from_a;
+            let d = flat(a.1, b.1);
+            if d > 0.0 && d <= bracing.reach_mm && floor + d <= a.2.min(b.2) {
+                pairs.push((d, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+    // Kruskal over the members.
+    let mut root: Vec<usize> = (0..=*members.last().expect("members")).collect();
+    fn find(root: &mut [usize], mut k: usize) -> usize {
+        while root[k] != k {
+            root[k] = root[root[k]];
+            k = root[k];
+        }
+        k
+    }
+    for (_, i, j) in pairs {
+        let (ra, rb) = (
+            find(&mut root, member(standing[i].0)),
+            find(&mut root, member(standing[j].0)),
+        );
+        if ra == rb {
+            continue;
+        }
+        let (a, b) = (standing[i].0, standing[j].0);
+        let braced = set
+            .braces
+            .iter()
+            .any(|x| (x.a, x.b) == (a, b) || (x.a, x.b) == (b, a));
+        if braced || lay(set, standing[i], standing[j], bracing, clear) > 0 {
+            root[ra] = rb;
         }
     }
 }
@@ -416,20 +503,31 @@ pub fn brace(
     positions: &[[f32; 3]],
     triangles: &[[u32; 3]],
     bracing: &Bracing,
+    member: Option<&dyn Fn(u32) -> usize>,
     clear: &dyn Fn(P3, P3, f64) -> bool,
 ) {
     let sections = sections(positions, triangles, 1.0);
     pattern(set, bracing, clear);
+    // A group's members tied into one, before the shares are read, and
+    // kept whatever they carry: the members stand as one structure.
+    let tied = set.braces.len();
+    if let Some(member) = member {
+        tie_members(set, bracing, member, clear);
+    }
+    let ties: Vec<u32> = set.braces[tied..].iter().map(|b| b.id).collect();
     if set.supports.is_empty() {
         return;
     }
     let before = carried(set, &sections);
     let busiest = before.braces.iter().cloned().fold(0.0, f64::max);
-    if busiest > 0.0 {
+    // When even the busiest brace carries next to nothing (a model this
+    // light), the shares say nothing: the preset's pattern stays.
+    if busiest > MEANINGFUL_N {
         let keep: Vec<bool> = before
             .braces
             .iter()
-            .map(|&n| n >= IDLE_SHARE * busiest)
+            .zip(&set.braces)
+            .map(|(&n, b)| n >= IDLE_SHARE * busiest || ties.contains(&b.id))
             .collect();
         let mut pruned = set.clone();
         let mut k = 0;
