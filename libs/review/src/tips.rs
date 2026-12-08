@@ -23,7 +23,7 @@ use crate::runs::Run;
 use crate::tip_plan::IslandPixels;
 
 /// One stretch of a support's tip, in printer-frame millimetres: a cone cut
-/// flat at both ends, from one circle to another. A tip with a break-point
+/// flat at both ends, from one circle to another. A tip with a
 /// neck is two: the neck and the cone above it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TipCone {
@@ -51,7 +51,7 @@ impl TipCone {
         tip_radius_mm: f64,
         neck_mm: Option<[f64; 3]>,
         socket_mm: [f64; 3],
-        socket_radius_mm: f64,
+        tip_base_radius_mm: f64,
     ) -> impl Iterator<Item = Self> {
         let start = ball_mm.unwrap_or(tip_mm);
         let cone = |from: [f64; 3], base_mm: [f64; 3], base_radius_mm: f64, round: bool| Self {
@@ -66,7 +66,7 @@ impl TipCone {
         let body = cone(
             neck_mm.unwrap_or(start),
             socket_mm,
-            socket_radius_mm,
+            tip_base_radius_mm,
             round && neck_mm.is_none(),
         );
         neck.into_iter().chain(std::iter::once(body))

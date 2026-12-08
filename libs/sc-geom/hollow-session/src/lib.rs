@@ -1,15 +1,15 @@
-//! Runs the DragonFruit hollowing port (`bread-hollow-engine`) on one leaf of a
-//! SoulCrafted scene as a cancellable background job (BS-8, BS-29).
+//! Runs the hollowing engine (`bread-hollow-engine`) on one leaf of a
+//! scene as a cancellable background job (BS-8, BS-29).
 //!
 //! The leaf keeps its mesh and its transform. The hollow is computed in the
 //! leaf's **physical frame**: the world transform `M` is split into a rotation
 //! (or mirror) `R` and a symmetric stretch `P` (`M = R·P`, the polar
 //! decomposition), and the engine voxelizes `P·mesh`. Millimetres there are
 //! world millimetres, so the wall is the requested thickness even under a
-//! non-uniform scale (DragonFruit averages the scale axes instead), and moving
-//! or rotating the model changes only `R` and the translation: the voxel
-//! session is reused ([`PreparedHollow`]), which is DragonFruit's model-local
-//! grid. A scale change rebuilds it.
+//! non-uniform scale (averaging the scale axes would not keep it), and moving
+//! or rotating the model changes only `R` and the translation, so the voxel
+//! session, on the model's own grid, is reused ([`PreparedHollow`]). A scale
+//! change rebuilds it.
 //!
 //! Results come back in the leaf's **local** frame (`P⁻¹` applied), so the
 //! GUI can show them under the leaf's own transform or install the applied
@@ -25,9 +25,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use bread_hollow_engine::engine::{DrainReport, HollowStats};
 use bread_hollow_engine::{
-    Control, DrainHole, GridRequest, HollowError, HollowSettings, Session, SolidArea, Stage,
+    CavityPlan, Control, DrainCheck, DrainSpec, GridAsk, HollowCounts, HollowFailure, HollowModel,
+    KeepSolid, Stage,
 };
 use sc_geom_transport_inprocess::{JobError, JobHandle, JobProgress, JobWorker};
 use sc_mesh_core::transform::Transform3D;
@@ -42,7 +42,9 @@ pub use bread_hollow_engine;
 /// silently making the whole cavity over at the next drain.
 ///
 /// 1: the exact wall (#265), the preview's cavity as the result (#29).
-pub const HOLLOW_ENGINE_VERSION: u32 = 1;
+/// 2: the engine written for Breadslicer: one main cavity per separate body,
+/// the cavity refined onto the exact wall, struts read from the cavity.
+pub const HOLLOW_ENGINE_VERSION: u32 = 2;
 
 type M3 = [[f64; 3]; 3];
 
@@ -209,25 +211,25 @@ pub struct SessionKey {
     mesh: u64,
     triangles: usize,
     stretch: [i64; 9],
-    voxel_bits: u32,
-    max_resolution: u16,
-    max_memory_bytes: usize,
+    cell_bits: u32,
+    max_cells_per_side: u16,
+    max_bytes: usize,
 }
 
 /// A voxel session kept between jobs (moves and rotations reuse it).
 #[derive(Debug)]
 pub struct PreparedHollow {
     key: SessionKey,
-    session: Session,
+    model: HollowModel,
 }
 
 impl PreparedHollow {
-    pub fn session(&self) -> &Session {
-        &self.session
+    pub fn model(&self) -> &HollowModel {
+        &self.model
     }
 
     /// What `drain` (in world coordinates at the pose `world`) would do on
-    /// the hollow `settings` make: [`Session::drain_report`] in the leaf's
+    /// the hollow `settings` make: [`HollowModel::check_drain`] in the leaf's
     /// frame, the check an apply makes before it cuts, so a drain reported
     /// not reaching the cavity is one that apply leaves out. The caller says
     /// the session is this leaf mesh's (by identity: hashing the mesh per
@@ -235,17 +237,17 @@ impl PreparedHollow {
     ///
     /// `None` while the session holds no cavity for `settings`, or `world`
     /// scales the model otherwise than this session was voxelized for.
-    pub fn drain_report(
+    pub fn check_drain(
         &self,
         world: &Transform3D,
-        settings: &HollowSettings,
+        settings: &CavityPlan,
         drain: &WorldDrain,
-    ) -> Option<DrainReport> {
+    ) -> Option<DrainCheck> {
         let frame = LeafFrame::of(world).ok()?;
         if frame.stretch_key() != self.key.stretch {
             return None;
         }
-        self.session.drain_report(settings, &drain.in_frame(&frame))
+        self.model.check_drain(settings, &drain.in_frame(&frame))
     }
 }
 
@@ -257,40 +259,37 @@ pub struct WorldDrain {
     /// Into the model.
     pub direction: [f32; 3],
     pub radius_mm: f32,
-    pub radius_y_mm: Option<f32>,
     pub depth: bread_hollow_engine::DrainDepth,
     pub outside_mm: f32,
     /// A cone's radius at the drain's end (#317); `None` a cylinder.
-    pub inner_radius_mm: Option<f32>,
+    pub end_radius_mm: Option<f32>,
     /// Make a plug this much narrower across (#318); `None` none.
     pub plug_clearance_mm: Option<f32>,
 }
 
 impl WorldDrain {
     pub fn new(center: [f32; 3], direction: [f32; 3], radius_mm: f32) -> Self {
-        let hole = DrainHole::new(center, direction, radius_mm);
+        let hole = DrainSpec::new(center, direction, radius_mm);
         Self {
             center,
             direction,
             radius_mm,
-            radius_y_mm: None,
             depth: hole.depth,
             outside_mm: hole.outside_mm,
-            inner_radius_mm: hole.inner_radius_mm,
+            end_radius_mm: hole.end_radius_mm,
             plug_clearance_mm: hole.plug_clearance_mm,
         }
     }
 
     /// The engine's drain, in the leaf's physical frame.
-    fn in_frame(&self, frame: &LeafFrame) -> DrainHole {
-        DrainHole {
+    fn in_frame(&self, frame: &LeafFrame) -> DrainSpec {
+        DrainSpec {
             center: frame.world_to_frame(self.center),
             direction: frame.world_dir_to_frame(self.direction),
             radius_mm: self.radius_mm,
-            radius_y_mm: self.radius_y_mm,
             depth: self.depth,
             outside_mm: self.outside_mm,
-            inner_radius_mm: self.inner_radius_mm,
+            end_radius_mm: self.end_radius_mm,
             plug_clearance_mm: self.plug_clearance_mm,
         }
     }
@@ -347,7 +346,7 @@ fn turn_onto(from: [f64; 3], to: [f64; 3]) -> M3 {
 /// its lowest point on `z = 0`.
 fn standing_plug(
     plug: &bread_hollow_engine::IndexedMesh,
-    drain: &DrainHole,
+    drain: &DrainSpec,
     frame: &LeafFrame,
 ) -> IndexedMesh {
     let unit = |v: [f64; 3]| {
@@ -389,8 +388,6 @@ fn standing_plug(
 /// Material to keep, in world coordinates at the current pose.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WorldSolidArea {
-    /// Voxel indices of the session's grid (from a preview of the same session).
-    Voxels(Vec<usize>),
     Sphere {
         center: [f32; 3],
         radius_mm: f32,
@@ -410,10 +407,10 @@ pub enum HollowKind {
 #[derive(Debug, Clone)]
 pub struct HollowRequest {
     pub kind: HollowKind,
-    pub grid: GridRequest,
-    /// Wall and fill. Its `solid_areas` are ignored: use
+    pub grid: GridAsk,
+    /// Wall and fill. Its `keep_solid` is ignored: use
     /// [`HollowRequest::solid_areas`].
-    pub settings: HollowSettings,
+    pub settings: CavityPlan,
     pub solid_areas: Vec<WorldSolidArea>,
     /// Cut by an apply; a preview shows the channels they clear through
     /// the infill (#339).
@@ -428,8 +425,8 @@ impl Default for HollowRequest {
     fn default() -> Self {
         Self {
             kind: HollowKind::Preview,
-            grid: GridRequest::default(),
-            settings: HollowSettings::default(),
+            grid: GridAsk::default(),
+            settings: CavityPlan::default(),
             solid_areas: Vec::new(),
             drains: Vec::new(),
             prepared: None,
@@ -440,12 +437,12 @@ impl Default for HollowRequest {
 
 /// What a finished job hands back.
 #[derive(Debug, Clone)]
-pub struct HollowOutcome {
+pub struct HollowMade {
     /// The session, for the next job on this leaf.
     pub prepared: Arc<PreparedHollow>,
     /// The request's session was reused.
     pub reused_session: bool,
-    pub stats: HollowStats,
+    pub counts: HollowCounts,
     pub result: HollowResult,
 }
 
@@ -460,7 +457,7 @@ pub enum HollowResult {
         /// The printable hollow in the leaf's local frame, edge-manifold,
         /// carrying the original mesh's metadata.
         mesh: IndexedMesh,
-        drains: Vec<DrainReport>,
+        drains: Vec<DrainCheck>,
         /// One per drain cut that asked for a plug (#318), in drain order.
         plugs: Vec<HollowPlug>,
     },
@@ -543,7 +540,7 @@ pub fn start_hollow(
     scene: &Scene,
     leaf: NodeId,
     request: HollowRequest,
-) -> Result<JobHandle<HollowOutcome>, SceneError> {
+) -> Result<JobHandle<HollowMade>, SceneError> {
     scene.mesh_at_leaf(leaf)?;
     let mesh = scene
         .leaf_mesh_arc(leaf)
@@ -560,10 +557,10 @@ pub fn start_hollow_mesh(
     mesh: Arc<IndexedMesh>,
     world: &Transform3D,
     request: HollowRequest,
-) -> Result<JobHandle<HollowOutcome>, SceneError> {
+) -> Result<JobHandle<HollowMade>, SceneError> {
     let frame = LeafFrame::of(world)?;
     Ok(JobHandle::spawn(
-        move |worker: &JobWorker<HollowOutcome>| run_hollow(&mesh, &frame, &request, worker),
+        move |worker: &JobWorker<HollowMade>| run_hollow(&mesh, &frame, &request, worker),
     ))
 }
 
@@ -571,15 +568,15 @@ fn run_hollow(
     mesh: &IndexedMesh,
     frame: &LeafFrame,
     request: &HollowRequest,
-    worker: &JobWorker<HollowOutcome>,
-) -> Result<HollowOutcome, JobError> {
+    worker: &JobWorker<HollowMade>,
+) -> Result<HollowMade, JobError> {
     let key = SessionKey {
         mesh: mesh_hash(mesh),
         triangles: mesh.faces().len(),
         stretch: frame.stretch_key(),
-        voxel_bits: request.grid.voxel_size_mm.to_bits(),
-        max_resolution: request.grid.max_resolution,
-        max_memory_bytes: request.grid.max_memory_bytes,
+        cell_bits: request.grid.cell_mm.to_bits(),
+        max_cells_per_side: request.grid.max_cells_per_side,
+        max_bytes: request.grid.max_bytes,
     };
     let reuse = request.prepared.as_ref().filter(|p| p.key == key).cloned();
     let stages = match request.kind {
@@ -596,8 +593,8 @@ fn run_hollow(
     };
     let cancelled = || worker.is_cancelled();
     let ctl = Control::with_check(&cancelled, Some(&progress));
-    let to_job = |e: HollowError| match e {
-        HollowError::Cancelled => JobError::Cancelled,
+    let to_job = |e: HollowFailure| match e {
+        HollowFailure::Cancelled => JobError::Cancelled,
         other => JobError::Failed(other.to_string()),
     };
 
@@ -606,7 +603,7 @@ fn run_hollow(
         Some(prepared) => prepared,
         None => Arc::new(PreparedHollow {
             key,
-            session: Session::build(
+            model: HollowModel::prepare(
                 engine_mesh(mesh, frame),
                 &request.grid,
                 request.max_cells,
@@ -615,19 +612,18 @@ fn run_hollow(
             .map_err(to_job)?,
         }),
     };
-    let session = &prepared.session;
+    let model = &prepared.model;
 
     let mut settings = request.settings.clone();
-    settings.solid_areas = request
+    settings.keep_solid = request
         .solid_areas
         .iter()
         .map(|area| match area {
-            WorldSolidArea::Voxels(v) => SolidArea::Voxels(v.clone()),
-            WorldSolidArea::Sphere { center, radius_mm } => SolidArea::Sphere {
+            WorldSolidArea::Sphere { center, radius_mm } => KeepSolid::Ball {
                 center: frame.world_to_frame(*center),
                 radius_mm: *radius_mm,
             },
-            WorldSolidArea::Lasso(region) => SolidArea::Lasso(bread_hollow_engine::LassoRegion {
+            WorldSolidArea::Lasso(region) => KeepSolid::Drawn(bread_hollow_engine::LassoRegion {
                 origin: frame.world_to_frame(region.origin),
                 u: frame.world_dir_to_frame(region.u),
                 v: frame.world_dir_to_frame(region.v),
@@ -637,23 +633,23 @@ fn run_hollow(
         })
         .collect();
 
-    let (stats, result) = match request.kind {
+    let (counts, result) = match request.kind {
         HollowKind::Preview => {
-            let drains: Vec<DrainHole> = request.drains.iter().map(|d| d.in_frame(frame)).collect();
-            let preview = session
-                .preview_with_drains(&settings, &drains, ctl)
+            let drains: Vec<DrainSpec> = request.drains.iter().map(|d| d.in_frame(frame)).collect();
+            let view = model
+                .show_with_drains(&settings, &drains, ctl)
                 .map_err(to_job)?;
             (
-                preview.stats,
+                view.counts,
                 HollowResult::Preview {
-                    cavity: leaf_mesh(&preview.cavity, frame, None),
-                    infill: preview.infill.as_ref().map(|m| leaf_mesh(m, frame, None)),
+                    cavity: leaf_mesh(&view.wall, frame, None),
+                    infill: view.struts.as_ref().map(|m| leaf_mesh(m, frame, None)),
                 },
             )
         }
         HollowKind::Apply => {
-            let drains: Vec<DrainHole> = request.drains.iter().map(|d| d.in_frame(frame)).collect();
-            let applied = session.apply(&settings, &drains, ctl).map_err(to_job)?;
+            let drains: Vec<DrainSpec> = request.drains.iter().map(|d| d.in_frame(frame)).collect();
+            let applied = model.carve(&settings, &drains, ctl).map_err(to_job)?;
             let plugs = applied
                 .plugs
                 .iter()
@@ -666,7 +662,7 @@ fn run_hollow(
                 })
                 .collect();
             (
-                applied.stats,
+                applied.counts,
                 HollowResult::Apply {
                     mesh: leaf_mesh(&applied.mesh, frame, mesh.meta().clone()),
                     drains: applied.drains,
@@ -680,10 +676,10 @@ fn run_hollow(
         completed: stages,
         total: stages,
     });
-    Ok(HollowOutcome {
+    Ok(HollowMade {
         prepared,
         reused_session,
-        stats,
+        counts,
         result,
     })
 }
@@ -808,7 +804,7 @@ impl DrillProbe {
     /// What `drain` (world, at the pose `world`) would do drilled into the
     /// mesh; `None` when `world` scales the model otherwise than the probe
     /// was made for.
-    pub fn report(&self, world: &Transform3D, drain: &WorldDrain) -> Option<DrainReport> {
+    pub fn report(&self, world: &Transform3D, drain: &WorldDrain) -> Option<DrainCheck> {
         let frame = LeafFrame::of(world).ok()?;
         (frame.stretch_key() == self.stretch).then(|| self.target.report(&drain.in_frame(&frame)))
     }
@@ -830,7 +826,7 @@ pub struct DrillOutcome {
     /// the original's metadata; the very mesh when none was cut.
     pub mesh: IndexedMesh,
     /// One per drain asked for, in order.
-    pub drains: Vec<DrainReport>,
+    pub drains: Vec<DrainCheck>,
     /// One per drain cut that asked for a plug, in drain order.
     pub plugs: Vec<HollowPlug>,
 }
@@ -864,7 +860,7 @@ pub fn start_drill_mesh(
             |stage: Stage| report(step.fetch_add(1, Ordering::Relaxed).min(total), stage);
         let cancelled = || worker.is_cancelled();
         let ctl = Control::with_check(&cancelled, Some(&progress));
-        report(0, Stage::Stabilize);
+        report(0, Stage::Join);
         let built;
         let target = match &probe {
             Some(probe) => &probe.target,
@@ -873,9 +869,9 @@ pub fn start_drill_mesh(
                 &built
             }
         };
-        let holes: Vec<DrainHole> = drains.iter().map(|d| d.in_frame(&frame)).collect();
+        let holes: Vec<DrainSpec> = drains.iter().map(|d| d.in_frame(&frame)).collect();
         let drilled = target.drill(&holes, ctl).map_err(|e| match e {
-            HollowError::Cancelled => JobError::Cancelled,
+            HollowFailure::Cancelled => JobError::Cancelled,
             other => JobError::Failed(other.to_string()),
         })?;
         let plugs = drilled
@@ -889,13 +885,13 @@ pub fn start_drill_mesh(
                     .map(|m| standing_plug(m, &holes[plug.drain], &frame)),
             })
             .collect();
-        let cut = drilled.drains.iter().any(|d| d.reaches_cavity);
+        let cut = drilled.drains.iter().any(|d| d.opens);
         let out = if cut {
             leaf_mesh(&drilled.mesh, &frame, mesh.meta().clone())
         } else {
             (*mesh).clone()
         };
-        report(total, Stage::Validate);
+        report(total, Stage::Check);
         Ok(DrillOutcome {
             mesh: out,
             drains: drilled.drains,

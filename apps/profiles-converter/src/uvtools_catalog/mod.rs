@@ -47,11 +47,23 @@ use sc_print_profiles::{
 };
 use semver::Version;
 
-use crate::dragonfruit::printer::printer_id_of;
 use crate::printer_library::PrinterLibrary;
 use crate::profile::{ConvertedPrinter, ConvertedProfile};
 use crate::reader::{ProfileReader, SourceReading};
 use crate::source_note::SourceNote;
+
+/// The id of a printer: its maker and name, the letters and digits of each
+/// word in lower case, joined by dashes (`ELEGOO Saturn 4 Ultra` is
+/// `elegoo-saturn-4-ultra`).
+fn printer_id_of(manufacturer: &str, name: &str) -> Option<PrinterId> {
+    let slug = format!("{manufacturer} {name}")
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>()
+        .join("-");
+    PrinterId::new(&slug).ok()
+}
 
 use self::ini::IniFile;
 
@@ -82,16 +94,7 @@ const LEFT_OUT: [&str; 2] = ["creality-ct-005-pro", "uniz-ibee"];
 
 /// The printers UVtools names differently from the profile we ship for the
 /// machine: UVtools' name, and our id.
-const SHIPPED_UNDER_ANOTHER_NAME: [(&str, &str); 3] = [
-    // One machine sold under 2 names, as our profile's name says.
-    (
-        "Anycubic Photon M3 Plus",
-        "anycubic-photon-mono-x-6k-m3-plus",
-    ),
-    (
-        "Anycubic Photon Mono X 6K",
-        "anycubic-photon-mono-x-6k-m3-plus",
-    ),
+const SHIPPED_UNDER_ANOTHER_NAME: [(&str, &str); 1] = [
     // ELEGOO sells it as the Saturn 4 Ultra; the 12K tells it from the 16K.
     ("Elegoo Saturn 4 Ultra 12K", "elegoo-saturn-4-ultra"),
 ];
@@ -441,7 +444,10 @@ impl CatalogEntry {
             ),
             "encrypted.ctb" => binding(
                 FormatKind::Ctb,
-                Some(format!("v{}enc", version.unwrap_or(CTB_DEFAULT_VERSION))),
+                Some(format!(
+                    "v{}-encrypted",
+                    version.unwrap_or(CTB_DEFAULT_VERSION)
+                )),
             ),
             "goo" => {
                 let version = version.unwrap_or(GOO_DEFAULT_VERSION);
@@ -455,10 +461,10 @@ impl CatalogEntry {
                 Some(format!("v{}", version.unwrap_or(CXDLP_DEFAULT_VERSION))),
             ),
             other if ANYCUBIC_BINARY.contains(&other) => {
-                binding(FormatKind::Aff, Some(other.to_owned()))
+                binding(FormatKind::AnycubicBinary, Some(other.to_owned()))
             }
             other if ANYCUBIC_ZIP.contains(&other) => {
-                binding(FormatKind::Azf, Some(other.to_owned()))
+                binding(FormatKind::AnycubicZip, Some(other.to_owned()))
             }
             other => {
                 let version = self
@@ -524,7 +530,7 @@ impl<'a> Run<'a> {
         let name = model_name(brand, model);
         let id = match self.shipped_under_another_name(&entry.title) {
             Some(id) => id,
-            None => printer_id_of(&manufacturer, &name).map_err(|_| unnamed())?,
+            None => printer_id_of(&manufacturer, &name).ok_or_else(unnamed)?,
         };
         let catalogued = Catalogued {
             hardware: entry.hardware(path)?,

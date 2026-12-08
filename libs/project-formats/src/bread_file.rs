@@ -60,7 +60,7 @@ pub struct SupportDocument {
     /// The leaf that shows the supports. The file stores it with an empty
     /// mesh, rebuilt from `document` after opening.
     pub leaf: NodeId,
-    /// Which generator wrote `document`, such as `"df"`.
+    /// Which generator wrote `document`, such as `"breadslicer"`.
     pub generator: String,
     /// The generator's own version of `document`.
     pub version: u32,
@@ -75,7 +75,7 @@ pub struct HollowDocument {
     pub leaf: NodeId,
     /// The mesh the model was hollowed from.
     pub original: Arc<IndexedMesh>,
-    /// Which hollower wrote `document`, such as `"df"`.
+    /// Which hollower wrote `document`, such as `"breadslicer"`.
     pub hollower: String,
     /// The hollower's own version of `document`.
     pub version: u32,

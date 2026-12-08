@@ -905,7 +905,7 @@ mod preferences_bus_tests {
     fn print_defaults_copy_the_default_printer_and_resin() {
         let mut snapshot = initial();
         snapshot.default_printer = Some(PrinterId::new("anycubic-photon-m3").unwrap());
-        snapshot.default_resin = Some(MaterialId::new("abs-like-405").unwrap());
+        snapshot.default_resin = Some(MaterialId::new("generic-abs-like").unwrap());
 
         let defaults = PrintDefaults::from(&snapshot);
 

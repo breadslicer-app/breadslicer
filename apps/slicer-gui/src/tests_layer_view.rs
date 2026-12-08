@@ -614,7 +614,7 @@ fn controller_with_2_layers() -> ViewportController {
         token: "layer-view".to_string(),
         params: SliceParams {
             printer: PrinterId::new("elegoo-saturn-4-ultra").expect("valid id"),
-            resin: MaterialId::new("standard-405").expect("valid id"),
+            resin: MaterialId::new("generic-standard").expect("valid id"),
             first_layer_height: None,
             adaptive_layers: None,
             aa_level: AaLevel::Off,

@@ -45,7 +45,7 @@ z_step_mm = 0.01
 
 const VALID_MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 name = "Blu"
 family = "standard"
@@ -250,10 +250,10 @@ fn load_material_profile_from_library_resolves_id_to_path_and_loads() {
     let dir = tempfile::tempdir().unwrap();
     let materials_dir = dir.path().join("materials");
     fs::create_dir_all(&materials_dir).unwrap();
-    let path = materials_dir.join("sirayatech-blu.toml");
+    let path = materials_dir.join("testcorp-blu.toml");
     fs::write(&path, VALID_MATERIAL_TOML).unwrap();
 
-    let id = MaterialId::new("sirayatech-blu").unwrap();
+    let id = MaterialId::new("testcorp-blu").unwrap();
     let profile = load_material_profile_from_library(dir.path(), &id).unwrap();
     assert_eq!(profile.identity.brand.as_str(), "Siraya Tech");
 }
@@ -315,9 +315,9 @@ fn write_extension_file(library_dir: &Path, id: &str, contents: &str) {
 fn load_material_extension_accepts_a_flagged_file() {
     let dir = tempfile::tempdir().unwrap();
     let toml = format!("extension = true\n{VALID_MATERIAL_TOML}");
-    write_extension_file(dir.path(), "sirayatech-blu", &toml);
+    write_extension_file(dir.path(), "testcorp-blu", &toml);
 
-    let id = MaterialId::new("sirayatech-blu").unwrap();
+    let id = MaterialId::new("testcorp-blu").unwrap();
     let profile = load_material_extension_from_library(dir.path(), &id).unwrap();
     assert!(profile.extension);
     assert_eq!(profile.identity.brand.as_str(), "Siraya Tech");
@@ -326,9 +326,9 @@ fn load_material_extension_accepts_a_flagged_file() {
 #[test]
 fn load_material_extension_rejects_an_unflagged_file() {
     let dir = tempfile::tempdir().unwrap();
-    write_extension_file(dir.path(), "sirayatech-blu", VALID_MATERIAL_TOML);
+    write_extension_file(dir.path(), "testcorp-blu", VALID_MATERIAL_TOML);
 
-    let id = MaterialId::new("sirayatech-blu").unwrap();
+    let id = MaterialId::new("testcorp-blu").unwrap();
     let err = load_material_extension_from_library(dir.path(), &id).unwrap_err();
     match &err {
         LoadMaterialExtensionError::NotAnExtension { path } => {
@@ -337,10 +337,10 @@ fn load_material_extension_rejects_an_unflagged_file() {
                 &dir.path()
                     .join("materials")
                     .join("extensions")
-                    .join("sirayatech-blu.toml"),
+                    .join("testcorp-blu.toml"),
             );
             let msg = format!("{err}");
-            assert!(msg.contains("sirayatech-blu.toml"), "msg: {msg}");
+            assert!(msg.contains("testcorp-blu.toml"), "msg: {msg}");
             assert!(msg.contains("extension flag"), "msg: {msg}");
         }
         other => panic!("expected NotAnExtension, got {other:?}"),
@@ -369,9 +369,9 @@ fn load_material_extension_does_not_resolve_plain_material_files() {
     let materials_dir = dir.path().join("materials");
     fs::create_dir_all(&materials_dir).unwrap();
     let toml = format!("extension = true\n{VALID_MATERIAL_TOML}");
-    fs::write(materials_dir.join("sirayatech-blu.toml"), toml).unwrap();
+    fs::write(materials_dir.join("testcorp-blu.toml"), toml).unwrap();
 
-    let id = MaterialId::new("sirayatech-blu").unwrap();
+    let id = MaterialId::new("testcorp-blu").unwrap();
     let err = load_material_extension_from_library(dir.path(), &id).unwrap_err();
     assert!(matches!(err, LoadMaterialExtensionError::Profile(_)));
 }
@@ -391,9 +391,9 @@ fn extension_if_present_returns_the_document_without_flag_validation() {
     // Flag semantics belong to composition, which reports instead of
     // erroring; this loader hands the document over as parsed.
     let dir = tempfile::tempdir().unwrap();
-    write_extension_file(dir.path(), "sirayatech-blu", VALID_MATERIAL_TOML);
+    write_extension_file(dir.path(), "testcorp-blu", VALID_MATERIAL_TOML);
 
-    let id = MaterialId::new("sirayatech-blu").unwrap();
+    let id = MaterialId::new("testcorp-blu").unwrap();
     let document = load_material_extension_if_present(dir.path(), &id)
         .unwrap()
         .expect("the document is present");

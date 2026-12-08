@@ -1885,8 +1885,8 @@ export component HollowInspector inherits VerticalLayout {
     // The narrowest cavity channel kept (#454); 0 keeps them all.
     in property <float> narrowest-cavity;
     in property <int> fill-index;
-    in property <float> cell;
-    in property <float> beam;
+    in property <float> strut-spacing;
+    in property <float> strut-radius;
     in property <float> drain-radius;
     // The drain tool's shape (#316, #317, #318).
     in property <bool> drain-depth-set;
@@ -2049,7 +2049,7 @@ export component HollowInspector inherits VerticalLayout {
             label: @tr("Inspector" => "Inside");
             Segmented {
                 width: 190px;
-                options: [@tr("Inspector" => "Empty"), @tr("Inspector" => "Lattice"), @tr("Inspector" => "Pillars")];
+                options: [@tr("Inspector" => "Empty"), @tr("Inspector" => "Lattice"), @tr("Inspector" => "Columns")];
                 current: root.fill-index;
                 picked(i) => {
                     root.option-changed(3, i);
@@ -2057,17 +2057,17 @@ export component HollowInspector inherits VerticalLayout {
             }
         }
         if root.fill-index != 0: NumberField {
-            label: @tr("Inspector" => "Cell size");
+            label: @tr("Inspector" => "Strut spacing");
             unit: "mm";
-            value: root.cell;
+            value: root.strut-spacing;
             committed(v) => {
                 root.option-changed(4, v);
             }
         }
         if root.fill-index != 0: NumberField {
-            label: @tr("Inspector" => "Beam radius");
+            label: @tr("Inspector" => "Strut radius");
             unit: "mm";
-            value: root.beam;
+            value: root.strut-radius;
             committed(v) => {
                 root.option-changed(5, v);
             }
@@ -2284,11 +2284,6 @@ export component SupportsInspector inherits VerticalLayout {
     in property <bool> bracing;
     in property <int> raft-index;
     in property <float> raft-thickness;
-    in property <bool> raft-wall;
-    // A solid raft's other shapes (#138, #99).
-    in property <bool> raft-pads;
-    in property <float> raft-holes;
-    in property <bool> raft-tabs;
     // One raft for all (#556).
     in property <bool> one-raft;
     // A zone preset's summary (#360), empty without one: the preset sizes
@@ -2299,11 +2294,6 @@ export component SupportsInspector inherits VerticalLayout {
     in property <bool> grid-on;
     // Every support stands on the plate (#471): none on the model below.
     in property <bool> plate-only;
-    // Mini supports, an adaptive base, braces as thick as their trunks
-    // allow (#471).
-    in property <bool> mini-supports: true;
-    in property <bool> adaptive-base;
-    in property <bool> braces-follow;
     in property <float> grid-spacing: 7;
     in property <string> grid-hint;
     // How many models have supports made on another grid than this one
@@ -3324,36 +3314,6 @@ export component SupportsInspector inherits VerticalLayout {
         if root.plate-only: Note {
             text: @tr("Inspector" => "No support starts on the model: what cannot reach the plate is left out, and Review lists it.");
         }
-        CheckBox {
-            text: @tr("Inspector" => "Mini supports");
-            checked: root.mini-supports;
-            toggled => {
-                root.option-changed(19, self.checked ? 1 : 0);
-            }
-        }
-        if root.mini-supports: Note {
-            text: @tr("Inspector" => "A long branch out to an island hangs from the nearest support instead, shorter.");
-        }
-        CheckBox {
-            text: @tr("Inspector" => "Adaptive base");
-            checked: root.adaptive-base;
-            toggled => {
-                root.option-changed(20, self.checked ? 1 : 0);
-            }
-        }
-        if root.adaptive-base: Note {
-            text: @tr("Inspector" => "A tall support stands on a wider base: from 20 mm up it grows, to one and a half times at 60 mm.");
-        }
-        CheckBox {
-            text: @tr("Inspector" => "Braces as thick as their trunks");
-            checked: root.braces-follow;
-            toggled => {
-                root.option-changed(21, self.checked ? 1 : 0);
-            }
-        }
-        if root.braces-follow: Note {
-            text: @tr("Inspector" => "A brace is 0.8 of the thinner trunk it joins, instead of the preset's diameter.");
-        }
         if root.grid-hint != "" && !root.one-raft: Note {
             text: root.grid-hint;
         }
@@ -3476,43 +3436,6 @@ export component SupportsInspector inherits VerticalLayout {
                 root.option-changed(10, v);
             }
         }
-        CheckBox {
-            text: @tr("Inspector" => "Crenelated wall");
-            checked: root.raft-wall;
-            enabled: root.raft-index == 0;
-            toggled => {
-                root.option-changed(11, self.checked ? 1 : 0);
-            }
-        }
-        CheckBox {
-            text: @tr("Inspector" => "A pad under each support");
-            checked: root.raft-pads;
-            enabled: root.raft-index == 0;
-            toggled => {
-                root.option-changed(16, self.checked ? 1 : 0);
-            }
-        }
-        NumberField {
-            label: @tr("Inspector" => "Holes between supports");
-            unit: "mm";
-            decimals: 1;
-            value: root.raft-holes;
-            enabled: root.raft-index == 0;
-            committed(v) => {
-                root.option-changed(17, v);
-            }
-        }
-        CheckBox {
-            text: @tr("Inspector" => "Peel tabs");
-            checked: root.raft-tabs;
-            enabled: root.raft-index == 0;
-            toggled => {
-                root.option-changed(18, self.checked ? 1 : 0);
-            }
-        }
-        if root.raft-index == 0 && (root.raft-pads || root.raft-holes > 0 || root.raft-tabs): Note {
-            text: @tr("Inspector" => "Less raft to peel off the film: holes 0 for none. Print one to see how it holds before using it on a plate.");
-        }
     }
 
     if root.page == 0: Card {
@@ -3551,7 +3474,7 @@ export component SupportsInspector inherits VerticalLayout {
             }
         }
         Note {
-            text: @tr("Inspector" => "Built-in presets cannot be deleted. Presets are saved as TOML files in the app data folder.");
+            text: @tr("Inspector" => "The presets that ship stay; yours are kept as TOML files in the app data folder.");
         }
     }
 

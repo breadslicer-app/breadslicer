@@ -105,7 +105,7 @@ fn uvtools_own_profiles_drop_its_name() {
 fn ctb_takes_the_stated_revision_or_uvtools_default() {
     assert_eq!(format_of("FILEFORMAT_CTB\\nFILEVERSION_3"), "ctb@v3");
     assert_eq!(format_of("FILEFORMAT_CTB"), "ctb@v5");
-    assert_eq!(format_of("FILEFORMAT_ENCRYPTED.CTB"), "ctb@v5enc");
+    assert_eq!(format_of("FILEFORMAT_ENCRYPTED.CTB"), "ctb@v5-encrypted");
 }
 
 #[test]
@@ -121,10 +121,13 @@ fn cxdlp_takes_uvtools_default_revision() {
 
 #[test]
 fn anycubic_files_are_named_by_their_extension() {
-    assert_eq!(format_of("FILEFORMAT_PWMX\\nFILEVERSION_516"), "aff@pwmx");
-    assert_eq!(format_of("FILEFORMAT_M5SP"), "aff@m5sp");
-    assert_eq!(format_of("FILEFORMAT_PWSZ"), "azf@pwsz");
-    assert_eq!(format_of("FILEFORMAT_PM4U"), "azf@pm4u");
+    assert_eq!(
+        format_of("FILEFORMAT_PWMX\\nFILEVERSION_516"),
+        "anycubic_binary@pwmx"
+    );
+    assert_eq!(format_of("FILEFORMAT_M5SP"), "anycubic_binary@m5sp");
+    assert_eq!(format_of("FILEFORMAT_PWSZ"), "anycubic_zip@pwsz");
+    assert_eq!(format_of("FILEFORMAT_PM4U"), "anycubic_zip@pm4u");
 }
 
 #[test]

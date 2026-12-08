@@ -7,7 +7,8 @@
 //! (#484): every place a support of a set the scene shows touches the model,
 //! where the set is drawn now, with the reach of the options the set was made
 //! with (the Supports tab's for a set that does not record them). Each end of
-//! a twig or a stick holds the face it touches, as a tip does.
+//! a support from the model to the model holds the face it touches, as a tip
+//! does.
 //!
 //! Gathered again only when a set, its drawing or where its leaf stands
 //! changes: a frame otherwise hands the renderer the tips it already has.

@@ -1,7 +1,7 @@
 [identity]
 id = "anycubic-photon-m3"
 manufacturer = "Anycubic"
-family = "Photon M"
+family = "Photon"
 name = "Photon M3"
 profile_version = "1.0.0"
 image_asset_path = "images/anycubic-photon-m3.png"
@@ -29,7 +29,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "aff"
+format = "anycubic_binary"
 version = "pm3"
 
 [constraints]

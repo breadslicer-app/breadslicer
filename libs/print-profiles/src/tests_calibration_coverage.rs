@@ -20,7 +20,7 @@ fn keys(raw: &[&str]) -> Vec<CalibrationTarget> {
 
 #[test]
 fn specific_when_the_printer_key_is_present() {
-    let keys = keys(&["printer-a", "generic-machine"]);
+    let keys = keys(&["printer-a", "any-printer"]);
 
     assert_eq!(
         CalibrationCoverage::of(&keys, Some(&printer_id("printer-a"))),
@@ -30,7 +30,7 @@ fn specific_when_the_printer_key_is_present() {
 
 #[test]
 fn generic_fallback_when_only_the_generic_key_is_present() {
-    let keys = keys(&["printer-a", "generic-machine"]);
+    let keys = keys(&["printer-a", "any-printer"]);
 
     assert_eq!(
         CalibrationCoverage::of(&keys, Some(&printer_id("printer-b"))),
@@ -55,7 +55,7 @@ fn none_without_either_key() {
 #[test]
 fn without_a_printer_only_the_generic_key_covers() {
     assert_eq!(
-        CalibrationCoverage::of(&keys(&["generic-machine"]), None),
+        CalibrationCoverage::of(&keys(&["any-printer"]), None),
         CalibrationCoverage::GenericFallback,
     );
     assert_eq!(
@@ -66,10 +66,10 @@ fn without_a_printer_only_the_generic_key_covers() {
 
 #[test]
 fn the_generic_printer_itself_is_specific() {
-    let keys = keys(&["generic-machine"]);
+    let keys = keys(&["any-printer"]);
 
     assert_eq!(
-        CalibrationCoverage::of(&keys, Some(&printer_id("generic-machine"))),
+        CalibrationCoverage::of(&keys, Some(&printer_id("any-printer"))),
         CalibrationCoverage::Specific,
     );
 }
@@ -78,7 +78,7 @@ fn the_generic_printer_itself_is_specific() {
 fn keys_from_two_sets_are_read_as_one() {
     // The GUI's union of a base's keys and its extension's.
     let base = keys(&["printer-a"]);
-    let extension = keys(&["generic-machine"]);
+    let extension = keys(&["any-printer"]);
 
     assert_eq!(
         CalibrationCoverage::of(

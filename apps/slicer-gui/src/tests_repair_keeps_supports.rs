@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use sc_geom::supports::SupportOptions;
+use sc_geom::supports::SupportSettings;
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::primitives::{IndexedTriangle, Vertex};
 use sc_mesh_core::transform::{AffineTransform3D, Transform3D};
@@ -139,7 +139,7 @@ struct Outcome {
 
 impl Window {
     fn generate(&self) {
-        self.supports.generate_now(SupportOptions::default());
+        self.supports.generate_now(SupportSettings::default());
         self.close_cards();
     }
 
@@ -571,7 +571,7 @@ fn generate_analyzes_the_islands_on_its_own() {
         for defect in [None, Some(Defect::Crack)] {
             let w = window_with_islands(one(slab(defect)));
             w.ctrl.set_section(WorkspaceSection::Supports);
-            w.supports.generate_now(SupportOptions::default());
+            w.supports.generate_now(SupportSettings::default());
             let shown = w.close_cards();
             assert!(
                 shown.iter().all(|c| c != "Supports generated"),
@@ -783,10 +783,10 @@ fn a_real_mini_through_generate_and_its_islands() {
         graph.add_root(leaf).expect("root");
         let w = window_with_prefs(graph, on_plate);
         w.ctrl.set_section(WorkspaceSection::Supports);
-        let zones = sc_geom::supports::zone_presets::minis_30();
-        let options = SupportOptions {
-            zones: Some(zones),
-            ..SupportOptions::default()
+        let zones = sc_geom::supports::zone_presets::miniatures();
+        let options = SupportSettings {
+            preset: Some(zones),
+            ..SupportSettings::default()
         };
         let started = Instant::now();
         w.supports.press_generate_and_wait(options);
@@ -929,10 +929,10 @@ fn a_projects_leaves_and_what_its_slice_says() {
         tell(&w, "opened");
         if std::env::var("BREADSLICER_RAFT_GENERATE").is_ok_and(|v| v == "1") {
             w.ctrl.set_section(WorkspaceSection::Supports);
-            w.supports.press_generate_and_wait(SupportOptions {
-                zones: Some(sc_geom::supports::zone_presets::minis_30()),
+            w.supports.press_generate_and_wait(SupportSettings {
+                preset: Some(sc_geom::supports::zone_presets::miniatures()),
                 one_raft: true,
-                ..SupportOptions::default()
+                ..SupportSettings::default()
             });
             assert!(
                 !w.window.get_slicing_in_progress(),

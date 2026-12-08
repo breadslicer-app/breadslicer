@@ -6,7 +6,7 @@
 //! The raft check (#131): a model that reaches down into the supports' raft.
 //!
 //! Reports [`CheckKind::ModelInRaft`] findings. Generated supports stand on
-//! a raft whose plate and crenelated wall rise [`ReviewInput::raft_top_mm`]
+//! a raft whose plate and wall rise [`ReviewInput::raft_top_mm`]
 //! above the build plate, and the raft is cleared around a model that stands
 //! in it; a model lower than the raft's top shares its first layers with the
 //! raft, and the supports, which start on the raft, never reach what the

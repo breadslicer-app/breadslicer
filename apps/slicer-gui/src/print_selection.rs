@@ -265,7 +265,7 @@ mod print_selection_tests {
             output_format: Some(binding("v5")),
             ..PrintSelection::default()
         };
-        let remembered = BTreeMap::from([(printer("own-printer"), binding("v5enc"))]);
+        let remembered = BTreeMap::from([(printer("own-printer"), binding("v5-encrypted"))]);
 
         let selection = own.in_force(&PrintDefaults::default());
 
@@ -281,13 +281,13 @@ mod print_selection_tests {
             printer: Some(printer("default-printer")),
             resin: None,
         };
-        let remembered = BTreeMap::from([(printer("default-printer"), binding("v5enc"))]);
+        let remembered = BTreeMap::from([(printer("default-printer"), binding("v5-encrypted"))]);
 
         let selection = PrintSelection::default().in_force(&defaults);
 
         assert_eq!(
             selection.format_to_restore(&remembered),
-            Some(&binding("v5enc"))
+            Some(&binding("v5-encrypted"))
         );
     }
 
@@ -303,19 +303,20 @@ mod print_selection_tests {
         };
         let selection = own.in_force(&defaults);
 
-        let for_the_default = BTreeMap::from([(printer("default-printer"), binding("v5enc"))]);
+        let for_the_default =
+            BTreeMap::from([(printer("default-printer"), binding("v5-encrypted"))]);
         assert_eq!(selection.format_to_restore(&for_the_default), None);
 
         let for_both = BTreeMap::from([
             (printer("own-printer"), binding("v5")),
-            (printer("default-printer"), binding("v5enc")),
+            (printer("default-printer"), binding("v5-encrypted")),
         ]);
         assert_eq!(selection.format_to_restore(&for_both), Some(&binding("v5")));
     }
 
     #[test]
     fn with_no_printer_in_force_only_the_own_format_is_restored() {
-        let remembered = BTreeMap::from([(printer("other-printer"), binding("v5enc"))]);
+        let remembered = BTreeMap::from([(printer("other-printer"), binding("v5-encrypted"))]);
         let own = PrintSelection {
             output_format: Some(binding("v5")),
             ..PrintSelection::default()

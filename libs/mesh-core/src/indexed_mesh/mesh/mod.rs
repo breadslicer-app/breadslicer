@@ -31,8 +31,13 @@ impl MeshRole {
     /// were kept (#228): those projects told supports and rafts by name
     /// alone. Never used on a mesh imported from a mesh file.
     pub fn from_legacy_name(name: &str) -> Option<Self> {
+        // Supports were once named after the engine that drew them, as
+        // "Supports (<engine>)".
+        if name.starts_with("Supports (") && name.ends_with(')') {
+            return Some(Self::Supports);
+        }
         match name {
-            "Supports" | "Supports (DragonFruit)" => Some(Self::Supports),
+            "Supports" => Some(Self::Supports),
             "Imported supports" => Some(Self::ImportedSupports),
             "Raft" => Some(Self::Raft),
             _ => None,

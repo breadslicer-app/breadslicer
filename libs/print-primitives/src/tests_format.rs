@@ -14,8 +14,8 @@ fn format_kind_canonical_roundtrips_for_known_variants() {
         ("goo", FormatKind::Goo),
         ("pwmx", FormatKind::Pwmx),
         ("cxdlp", FormatKind::Cxdlp),
-        ("azf", FormatKind::Azf),
-        ("aff", FormatKind::Aff),
+        ("anycubic_zip", FormatKind::AnycubicZip),
+        ("anycubic_binary", FormatKind::AnycubicBinary),
         ("png_per_layer", FormatKind::PngPerLayer),
         ("svg_per_layer", FormatKind::SvgPerLayer),
         ("svg_combined", FormatKind::SvgCombined),
@@ -79,10 +79,10 @@ fn output_format_binding_display_keeps_the_version_case() {
 #[test]
 fn output_format_binding_display_passes_an_unknown_family_through() {
     let binding = OutputFormatBinding {
-        format: FormatKind::Unknown("aff".to_owned()),
+        format: FormatKind::Unknown("anycubic_binary".to_owned()),
         version: Some(NonEmptyString::new("dl2p").unwrap()),
     };
-    assert_eq!(binding.to_string(), "aff@dl2p");
+    assert_eq!(binding.to_string(), "anycubic_binary@dl2p");
 }
 
 #[test]
@@ -107,8 +107,11 @@ fn output_format_binding_parse_keeps_the_version_case() {
 
 #[test]
 fn output_format_binding_parse_passes_an_unknown_family_through() {
-    let parsed = "lumen@v1".parse::<OutputFormatBinding>().unwrap();
-    assert_eq!(parsed.format, FormatKind::Unknown("lumen".to_owned()));
+    let parsed = "future_format@v1".parse::<OutputFormatBinding>().unwrap();
+    assert_eq!(
+        parsed.format,
+        FormatKind::Unknown("future_format".to_owned())
+    );
     assert_eq!(parsed.version, Some(NonEmptyString::new("v1").unwrap()));
 }
 
@@ -140,18 +143,18 @@ fn output_format_binding_parses_back_what_it_displays() {
         },
         OutputFormatBinding {
             format: FormatKind::Ctb,
-            version: Some(NonEmptyString::new("v5enc").unwrap()),
+            version: Some(NonEmptyString::new("v5-encrypted").unwrap()),
         },
         OutputFormatBinding {
             format: FormatKind::PngPerLayer,
             version: None,
         },
         OutputFormatBinding {
-            format: FormatKind::Aff,
+            format: FormatKind::AnycubicBinary,
             version: Some(NonEmptyString::new("dl2p").unwrap()),
         },
         OutputFormatBinding {
-            format: FormatKind::Unknown("lumen".to_owned()),
+            format: FormatKind::Unknown("future_format".to_owned()),
             version: Some(NonEmptyString::new("v1").unwrap()),
         },
     ] {

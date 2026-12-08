@@ -43,6 +43,7 @@ wgpu = { workspace = true }
 sc-message-catalog = { workspace = true }
 
 [dev-dependencies]
+bread-geometry = { workspace = true }
 sc-mesh-fixtures = { workspace = true }
 sc-mesh-formats = { workspace = true }
 # The interface, for a component that installs Slint's translations in a test.

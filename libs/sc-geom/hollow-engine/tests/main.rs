@@ -11,6 +11,7 @@
 
 mod bench_real_model;
 mod hollow_quality;
+mod memory;
 
 /// A file in `tests/` that is not declared above would never be compiled or
 /// run, because `autotests = false`.

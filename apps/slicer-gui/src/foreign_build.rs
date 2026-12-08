@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use rayon::prelude::*;
-use sc_geom::hollow::bread_hollow_engine::GridRequest;
+use sc_geom::hollow::bread_hollow_engine::GridAsk;
 use sc_geom::hollow::bread_hollow_engine::LassoRegion;
 use sc_geom::hollow::{
     HOLLOW_ENGINE_VERSION, HollowKind, HollowRequest, HollowResult, LeafFrame, start_hollow_mesh,
@@ -273,9 +273,9 @@ fn hollow_again(
     let solids: Vec<LassoRegion> = model.solid_zones.iter().map(solid_region).collect();
     let request = HollowRequest {
         kind: HollowKind::Apply,
-        grid: GridRequest {
-            voxel_size_mm: options.voxel_mm,
-            ..GridRequest::default()
+        grid: GridAsk {
+            cell_mm: options.voxel_mm,
+            ..GridAsk::default()
         },
         settings: options.settings(),
         drains: drains.iter().map(|d| d.to_world(&world)).collect(),
@@ -286,7 +286,7 @@ fn hollow_again(
         .ok()?
         .join()
         .ok()?;
-    if outcome.stats.removed_voxels == 0 {
+    if outcome.counts.cavity_cells == 0 {
         return None;
     }
     let HollowResult::Apply {
@@ -298,7 +298,7 @@ fn hollow_again(
     let kept: Vec<LocalDrain> = drains
         .iter()
         .zip(&done)
-        .filter(|(_, report)| report.reaches_cavity)
+        .filter(|(_, report)| report.opens)
         .map(|(drain, _)| *drain)
         .collect();
     let missed = drains.len() - kept.len();

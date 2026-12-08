@@ -1,0 +1,39 @@
+[identity]
+id = "anycubic-photon-m3-plus"
+manufacturer = "Anycubic"
+family = "Photon"
+name = "Photon M3 Plus"
+profile_version = "1.0.0"
+image_asset_path = "images/anycubic-photon-m3-plus.png"
+
+[hardware.build_volume]
+x_mm = 198.15
+y_mm = 123.84
+z_mm = 245.0
+
+[hardware.pixel_resolution]
+x = 5760
+y = 3600
+
+[hardware.pixel_size_microns]
+x = 34.401041666666664
+y = 34.4
+
+[hardware.mirror]
+x = true
+y = false
+
+[capabilities]
+supports_grayscale = true
+two_stage_lift = false
+has_camera = false
+
+[[capabilities.output_formats]]
+format = "anycubic_binary"
+version = "pwmb"
+
+[constraints]
+
+[defaults]
+
+[time_calibration]

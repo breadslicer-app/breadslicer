@@ -5,7 +5,7 @@
 
 //! The review on a real heavy scene (#432), against what its printer file
 //! holds: a 171 mm hollowed model, 3536 layers of a 13312 x 5120 screen, with
-//! 3057 support tips, sticks and twigs among them.
+//! 3057 support tips, those from the model to the model among them.
 //!
 //! Ignored: it needs that project, named by `BREADSLICER_WORM`, and the
 //! release build to be quick.
@@ -17,21 +17,10 @@
 //!
 //! Layer numbers here are as the app shows them, from 1.
 
-use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
 use std::time::Instant;
 
-use sc_geom::supports::{SupportRequest, scene_model_leaves, settings_for};
-use sc_project_formats::{LoadedContent, load_scene};
 use serde_json::Value;
-use bread_support_pipeline::world_soup;
-use bread_support_model::model_mesh::ModelMesh;
-use bread_support_placement::placement_logic::pathfinding::sdf_cache::SdfCache;
-use bread_support_placement::support_types::trunk::cavity_bridge::attempt_cavity_bridge;
-use bread_support_geom::geom::{Matrix4, Vec3};
-use bread_support_geom::bvh::{BvhMesh, MeshBvh, Side};
 
 /// Parts that start with no pixel of a tip under them and last: what
 /// supports must go under.
@@ -278,10 +267,6 @@ fn the_review_of_the_heavy_scene_matches_its_printer_file() {
     }
 }
 
-/// The first pixels of the part that starts on layer 942, in plate
-/// millimetres: inside the hollow, where no trunk reaches.
-const ISLAND_942_MM: [f64; 3] = [11.886, -12.586, 47.1];
-
 /// An island too small for any tip is a note in the CLI too (#433), as it is
 /// in the app: the 14 pixels of layer 2343 of the project in
 /// `BREADSLICER_BALLENA`.
@@ -311,180 +296,4 @@ fn an_island_too_small_for_a_tip_is_a_note() {
     assert_eq!(islands.len(), 1, "{islands:?}");
     assert_eq!(islands[0]["severity"], "info");
     assert_eq!(islands[0]["title"], "Island too small for a tip");
-}
-
-/// Why no landing takes an island of the project in `BREADSLICER_WORM`, at
-/// `BREADSLICER_ISLAND_AT=x,y,z`: every contact of its underside, and the
-/// refusals of every surface tried from each (#445).
-#[test]
-#[ignore = "needs a real project and BREADSLICER_ISLAND_AT"]
-fn why_an_island_has_no_landing() {
-    let project = std::env::var("BREADSLICER_WORM").expect("BREADSLICER_WORM names the project");
-    let at: Vec<f64> = std::env::var("BREADSLICER_ISLAND_AT")
-        .expect("x,y,z")
-        .split(',')
-        .map(|v| v.parse().expect("a number"))
-        .collect();
-    let loaded = load_scene(Path::new(&project), None, |_| {}).expect("it opens");
-    let LoadedContent::Project(project) = loaded.content else {
-        panic!("a .bread is a project");
-    };
-    let leaves = scene_model_leaves(&project.scene, None).expect("bake");
-    let settings = settings_for(&SupportRequest::default()).supports;
-    let mut next = 0;
-    let mut new_id = || {
-        next += 1;
-        format!("id-{next}")
-    };
-    for (_, model) in &leaves {
-        let soup = world_soup(model);
-        let corners: Vec<[f32; 3]> = soup
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|c| [c[0], c[1], c[2]])
-            .collect();
-        let bvh = Arc::new(MeshBvh::new(corners, None));
-        let matrix = Matrix4::IDENTITY;
-        let sdf = SdfCache::new(bvh.clone(), matrix, Some(0.5));
-        let mesh = ModelMesh {
-            field: &sdf,
-            rays: BvhMesh {
-                bvh: &bvh,
-                matrix_world: &matrix,
-            },
-        };
-        let mut seen = HashSet::new();
-        let mut contacts = Vec::new();
-        for i in -15..=15 {
-            for j in -15..=15 {
-                let near = Vec3::new(
-                    at[0] + f64::from(i) * 0.05,
-                    at[1] + f64::from(j) * 0.05,
-                    at[2],
-                );
-                let Some(hit) = bvh.closest_point_to_point(near, 0.0, 0.5) else {
-                    continue;
-                };
-                let tri = bvh.triangle(hit.face_index);
-                let normal = Vec3::sub_vectors(tri.b, tri.a)
-                    .cross(Vec3::sub_vectors(tri.c, tri.a))
-                    .normalize();
-                if normal.z < -0.1
-                    && (hit.point.z - at[2]).abs() < 0.3
-                    && seen.insert(hit.face_index)
-                {
-                    contacts.push((hit.point, normal));
-                }
-            }
-        }
-        let mut refusals: BTreeMap<String, usize> = BTreeMap::new();
-        let mut landed = 0;
-        for &(tip, normal) in &contacts {
-            let attempt = attempt_cavity_bridge(
-                tip,
-                normal,
-                "m",
-                mesh,
-                Side::Front,
-                None,
-                &settings,
-                &mut new_id,
-            );
-            landed += usize::from(attempt.bridge.is_some());
-            for why in attempt.refusals {
-                *refusals.entry(format!("{why:?}")).or_default() += 1;
-            }
-        }
-        eprintln!(
-            "{} contacts on this model: {landed} land; turned down {refusals:?}",
-            contacts.len()
-        );
-    }
-}
-
-/// Why the cavity bridge turns down the underside of the island at 942, and
-/// whether going on to the other surfaces around each contact lands it (#445).
-/// A step of 0.1 mm over its first pixels, each face once, tried the way a
-/// run does, stopping at the first surface, and going on past it.
-#[test]
-#[ignore = "needs a real project, named by BREADSLICER_WORM"]
-fn the_underside_of_942_has_a_landing_at_every_contact() {
-    let project = std::env::var("BREADSLICER_WORM").expect("BREADSLICER_WORM names the project");
-    let loaded = load_scene(Path::new(&project), None, |_| {}).expect("it opens");
-    let LoadedContent::Project(project) = loaded.content else {
-        panic!("a .bread is a project");
-    };
-    let leaves = scene_model_leaves(&project.scene, None).expect("bake");
-    let soup = world_soup(&leaves[0].1);
-    let corners: Vec<[f32; 3]> = soup
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|c| [c[0], c[1], c[2]])
-        .collect();
-    let bvh = Arc::new(MeshBvh::new(corners, None));
-    let matrix = Matrix4::IDENTITY;
-    let sdf = SdfCache::new(bvh.clone(), matrix, Some(0.5));
-    let mesh = ModelMesh {
-        field: &sdf,
-        rays: BvhMesh {
-            bvh: &bvh,
-            matrix_world: &matrix,
-        },
-    };
-    let settings = settings_for(&SupportRequest::default()).supports;
-    let [x, y, z] = ISLAND_942_MM;
-    let mut seen = HashSet::new();
-    let mut contacts = Vec::new();
-    for i in -15..=15 {
-        for j in -15..=15 {
-            let near = Vec3::new(x + f64::from(i) * 0.1, y + f64::from(j) * 0.1, z);
-            let Some(hit) = bvh.closest_point_to_point(near, 0.0, 1.0) else {
-                continue;
-            };
-            let tri = bvh.triangle(hit.face_index);
-            let normal = Vec3::sub_vectors(tri.b, tri.a)
-                .cross(Vec3::sub_vectors(tri.c, tri.a))
-                .normalize();
-            if normal.z < -0.2 && (hit.point.z - z).abs() < 0.3 && seen.insert(hit.face_index) {
-                contacts.push((hit.point, normal));
-            }
-        }
-    }
-    assert!(!contacts.is_empty(), "the island's underside is there");
-    let mut next = 0;
-    let mut new_id = || {
-        next += 1;
-        format!("id-{next}")
-    };
-    let mut first_refusal: BTreeMap<String, usize> = BTreeMap::new();
-    let mut landed_at_once = 0;
-    let mut stranded = Vec::new();
-    for &(tip, normal) in &contacts {
-        let attempt = attempt_cavity_bridge(
-            tip,
-            normal,
-            "m",
-            mesh,
-            Side::Front,
-            None,
-            &settings,
-            &mut new_id,
-        );
-        if attempt.bridge.is_none() {
-            stranded.push(tip);
-        }
-        if let Some(why) = attempt.refusals.first() {
-            *first_refusal.entry(format!("{why:?}")).or_default() += 1;
-        } else {
-            landed_at_once += 1;
-        }
-    }
-    eprintln!(
-        "{} contacts: {landed_at_once} land at once, turned down {first_refusal:?}, {} with no landing at all",
-        contacts.len(),
-        stranded.len()
-    );
-    assert!(stranded.is_empty(), "no landing for {stranded:?}");
 }

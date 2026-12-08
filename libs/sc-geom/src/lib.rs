@@ -11,15 +11,15 @@
 //! - `sc-geom-transport-inprocess`: the in-process job/progress/
 //!   diagnostics/recipe machinery every handler builds on. Domain-
 //!   agnostic; a future `sc-geom-flow-outofprocess` sibling is meant
-//!   to implement the same shape over a subprocess/socket boundary.
+//!   to implement the same shape over a subprocess/tip's base boundary.
 
-/// The DragonFruit support port, run on a scene (`bread-support-session`).
-pub use bread_support_session as supports;
+/// Breadslicer's support engine, run on a scene (`bread-supports`).
+pub use bread_supports as supports;
 pub use sc_geom_transport_inprocess::{
     AlgorithmId, CancelToken, Diagnostic, FieldSource, JobError, JobHandle, JobProgress, JobRecipe,
     JobWorker, ResolutionRecord, Severity, Staged,
 };
 
-/// The DragonFruit hollowing port, run on a scene leaf (`bread-hollow-session`; the
+/// Hollowing run on a scene leaf (`bread-hollow-session`; the
 /// engine itself is `hollow::bread_hollow_engine`).
 pub use bread_hollow_session as hollow;

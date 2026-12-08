@@ -13,8 +13,8 @@ use std::path::Path;
 
 use sc_sl1cer::contour::ContourStack;
 
+use crate::ctb::encrypted as ctb_encrypted;
 use crate::ctb::v5 as ctb_v5;
-use crate::ctb::v5enc as ctb_v5enc;
 use crate::error::WriterError;
 use crate::external;
 use crate::format::Format;
@@ -140,7 +140,7 @@ pub fn write_printer_file(
             ctb_v5::file::write_file(program, previews, stack, &mut out)?;
         }
         PrinterFileFormat::Ctb(CtbVariant::EncryptedV5) => {
-            ctb_v5enc::file::write_file(program, previews, stack, &mut out)?;
+            ctb_encrypted::file::write_file(program, previews, stack, &mut out)?;
         }
         PrinterFileFormat::Goo(GooVersion::V5_1)
         | PrinterFileFormat::Ctb(CtbVariant::V2 | CtbVariant::V3 | CtbVariant::V4)

@@ -381,8 +381,8 @@ mod format_collision_report_tests {
                 ),
             ],
             materials: vec![collision(
-                "sirayatech-blu",
-                "/lib/materials/sirayatech-blu.toml",
+                "testcorp-blu",
+                "/lib/materials/testcorp-blu.toml",
             )],
             material_extensions: Vec::new(),
         };
@@ -408,7 +408,7 @@ mod format_collision_report_tests {
         assert_eq!(lines[6], "Material conflicts:");
         assert_eq!(
             lines[7],
-            "  - sirayatech-blu        (library file: /lib/materials/sirayatech-blu.toml)",
+            "  - testcorp-blu          (library file: /lib/materials/testcorp-blu.toml)",
         );
     }
 
@@ -417,8 +417,8 @@ mod format_collision_report_tests {
         let report = CollisionReport {
             printers: Vec::new(),
             materials: vec![collision(
-                "sirayatech-blu",
-                "/lib/materials/sirayatech-blu.toml",
+                "testcorp-blu",
+                "/lib/materials/testcorp-blu.toml",
             )],
             material_extensions: Vec::new(),
         };
@@ -437,8 +437,8 @@ mod format_collision_report_tests {
             printers: Vec::new(),
             materials: Vec::new(),
             material_extensions: vec![collision(
-                "sirayatech-blu",
-                "/lib/materials/extensions/sirayatech-blu.toml",
+                "testcorp-blu",
+                "/lib/materials/extensions/testcorp-blu.toml",
             )],
         };
         let text = format_collision_report(&report);
@@ -447,7 +447,7 @@ mod format_collision_report_tests {
             "got: {text}"
         );
         assert!(
-            text.contains("/lib/materials/extensions/sirayatech-blu.toml"),
+            text.contains("/lib/materials/extensions/testcorp-blu.toml"),
             "got: {text}"
         );
     }

@@ -1,5 +1,6 @@
-# What we know about a resin that no source dataset states, keyed by the
-# material id the converter derives from a record's brand and name.
+# What we know about a resin that its settings source does not state,
+# keyed by the material id the converter derives from the brand and the
+# resin's name.
 #
 # `source` is the vendor page a statement was read off, and `read_on`
 # the day it was read, so a page the vendor has since revised can be
@@ -11,10 +12,10 @@
 # be worth a profile to whoever holds a bottle.
 #
 # `aliases` lists the other ids a source derives for the same resin when
-# its records spell the name more than one way. A conversion folds the
+# its files spell the name more than one way. A conversion folds the
 # profiles under those ids into this one, so the resin is written once.
 #
-# One resin the bundle carries is deliberately absent. Craft (Glow in
+# One Siraya Tech resin we ship is deliberately absent. Craft (Glow in
 # Dark) takes no figure because its strontium aluminate pigment is far
 # denser than the base resin, which makes the line's value wrong rather
 # than approximate.
@@ -50,6 +51,7 @@ physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
 source = "https://siraya.tech/pages/blu-tough-nylon-black-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
+aliases = ["siraya-tech-blu-nylon-like-nylon-black"]
 
 [siraya-tech-blu-nylon-mecha]
 source = "https://siraya.tech/pages/wear-resistant-blu-nylon-mecha-tds"
@@ -65,6 +67,7 @@ physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
 source = "https://siraya.tech/pages/build-resin-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
+aliases = ["siraya-tech-build"]
 
 # As of 2026-09-10 the Cast sheet tabulated Purple apart from the two
 # blues, and neither table carried a liquid density row.
@@ -107,14 +110,15 @@ read_on = "2026-09-10"
 status = "discontinued"
 discarded = true
 
-# As of 2026-09-10 the Saturn 4 Ultra record cut this name off at
-# "Metal Gr", which the vendor's sheet spells out as Metal Grey.
+# Siraya Tech's own exports (read on 2026-12-07) name this resin several
+# ways: one cuts it off at "Metal Gr", others call it "Fast" or "Fast (all
+# except Navy Grey)". The vendor's sheet spells it out as Metal Grey.
 
 [siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-grey]
 source = "https://siraya.tech/pages/abs-like-fast-resin-tds-for-basic-fast"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
-aliases = ["siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-gr"]
+aliases = ["siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-gr", "siraya-tech-fast-all-except-navy-grey", "siraya-tech-fast"]
 
 [siraya-tech-fast-mecha-white]
 source = "https://siraya.tech/pages/fast-mecha-white-tds-abs-like-scratch-resistant-resin"
@@ -125,6 +129,7 @@ physical = { liquid_density_g_per_cm3 = 1.15, cured_density_g_per_cm3 = 1.25 }
 source = "https://siraya.tech/pages/abs-like-fast-resin-tds-for-basic-fast"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
+aliases = ["siraya-tech-fast-navy-grey-only"]
 
 [siraya-tech-fast-tough-grey]
 source = "https://siraya.tech/pages/abs-like-fast-tough-tds-abslike-upgrade"
@@ -174,14 +179,15 @@ source = "https://siraya.tech/pages/high-temperature-resistant-sculpt-ultra-whit
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.22, cured_density_g_per_cm3 = 1.6 }
 
-# As of 2026-09-10 the Jupiter records listed the colours as Grey,
-# Clear, Smoky Black. The vendor's sheet and store both put Clear first.
+# Some of Siraya Tech's exports (read on 2026-12-07) list the colours as
+# Grey, Clear, Smoky Black, or say "Simple" alone. The vendor's sheet and
+# store both put Clear first.
 
 [siraya-tech-simple-clear-grey-smoky-black]
 source = "https://siraya.tech/pages/simple-water-washable-resin-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
-aliases = ["siraya-tech-simple-grey-clear-smoky-black"]
+aliases = ["siraya-tech-simple-grey-clear-smoky-black", "siraya-tech-simple"]
 
 [siraya-tech-simple-v2-aqua-grey]
 source = "https://siraya.tech/pages/simple-water-washable-v2-tds"
@@ -213,11 +219,6 @@ source = "https://siraya.tech/pages/70a-flexible-resin-tenacious-flex-black-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
 
-[siraya-tech-tenacious-flex-black-50um-1]
-source = "https://siraya.tech/pages/70a-flexible-resin-tenacious-flex-black-tds"
-read_on = "2026-09-10"
-physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
-
 [siraya-tech-tenacious-lava-black]
 source = "https://siraya.tech/pages/tenacious-lava-tds"
 read_on = "2026-09-10"
@@ -227,3 +228,11 @@ physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
 source = "https://siraya.tech/pages/65d-flexible-resin-tenacious-clear-and-obsidian-black-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
+
+# Some of Siraya Tech's older exports name a profile "Blu" alone, which
+# could be any of the Blu resins; which one it calibrates is not said.
+
+[siraya-tech-blu]
+source = "https://siraya.tech/pages/print-settings-download"
+read_on = "2026-12-07"
+discarded = true

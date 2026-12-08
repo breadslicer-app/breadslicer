@@ -28,36 +28,40 @@ none. The print values UVtools starts a file from (lift heights and speeds,
 waits, light power) are not taken: they belong to a resin, and the resin
 profiles carry them. UVtools states nothing about a 2 stage platform move,
 transition layers, a camera or a photo, so a printer that comes only from
-there declares none of them. Its family is the series its name opens with.
+there declares none of them. Its family is the series its name opens with, as it is for every printer
+here (the Photon Mono M7 Pro's is Photon).
 
 55 of these machines take a file nothing in Breadslicer writes yet (NanoDLP,
 SVGX, CWS, LGS, FDG, ZIP, ...), and so does the Jupiter 2 (GOO v5.1). Their
 profiles name the format all the same, and the Slice panel says that it
 cannot export it.
 
-The Anycubic and ELEGOO printers were first converted from the printer
-plugins of the DragonFruit slicer, published by the Open Resin Alliance
-under the MIT license, whose text is vendored in `images/LICENSE-MIT.txt`;
-their photos still come from there:
+The Anycubic and ELEGOO printers take their panel, mirror, height and file
+from UVtools' catalog like every other, and what UVtools does not state from
+their makers: the 11 machines ELEGOO publishes a 2 stage platform move for
+declare it. ELEGOO publishes Wi-Fi file transfer for the Mars 4 Ultra and
+the Saturn 3 Ultra (<https://www.elegoo.com/blogs/3d-printer-user-guide/learn-more-about-new-products-2023>,
+and the Mars 4 Ultra and Saturn 3 Ultra product sheets), and Wi-Fi with a
+camera for the Mars 5 Ultra (<https://www.elegoo.com/pages/elegoo-mars-5-series>),
+the Saturn 4 Ultra (<https://www.elegoo.com/pages/elegoo-saturn-4-ultra>) and
+the Saturn 4 Ultra 16K
+(<https://www.elegoo.com/blogs/news/elegoo-unveils-saturn-4-ultra-16k-a-major-leap-in-accuracy-and-user-experience>).
+Those 5 declare SDCP, the protocol of the boards they run, published by
+CBD (<https://github.com/cbd-tech/SDCP-Smart-Device-Control-Protocol-V3.0.0>);
+a Mars 5 Ultra has taken files and started prints from Breadslicer over it.
+Their photos are the makers' own (see `images/README.md`).
 
-- <https://github.com/Open-Resin-Alliance/df-plugin-anycubic>
-- <https://github.com/Open-Resin-Alliance/df-plugin-elegoo>
+From UVtools every Anycubic machine mirrors in X; the Photon S, Photon
+Zero, Photon Mono, Mono SE and Mono SQ panels are laid out as UVtools lists
+them (1440 x 2560 for the Photon S, not 2560 x 1440); the Photon M3 Premium
+has its 7680 x 4320 panel; the Saturn 3 is 250 mm tall; and the Jupiter
+(CTB v5, encrypted), the Mars 2 Pro (CTB v4), the Mars 4 Ultra, the Saturn 3
+and the Saturn 3 Ultra (GOO) take the file UVtools writes for them. UVtools lists the Saturn 4 Ultra as the Saturn 4 Ultra 12K; it is the one
+profile we ship for it.
 
-Where UVtools disagreed, its panel, mirror and height replaced that
-dataset's, and the file it writes joined the profile's own, first. Every
-other figure of those profiles is kept. That made every Anycubic machine
-mirror in X, laid the Photon S, Photon Zero, Photon Mono, Mono SE and
-Mono SQ panels out as UVtools lists them (1440 x 2560 for the Photon S,
-not 2560 x 1440), gave the Photon M3 Premium its 7680 x 4320 panel, put
-the Mars 2 Pro panel the same way round, raised the Saturn 3 to 250 mm, and
-added the file UVtools writes for the Jupiter (CTB v5, encrypted), the
-Mars 2 Pro (CTB v4), the Mars 4 Ultra, the Saturn 3 and the Saturn 3 Ultra
-(GOO). UVtools lists the Photon M3 Plus and the Photon Mono X 6K, one
-machine, as 2 printers, and the Saturn 4 Ultra as the Saturn 4 Ultra 12K;
-each is the one profile we ship for it.
-
-The Jupiter SE, Mars 3 Pro and Saturn 2 14K are not in UVtools' catalog
-and keep that dataset's figures.
+The Jupiter SE and Mars 3 Pro are not in UVtools' catalog. Their panel
+and plate are the ones Siraya Tech's CHITUBOX exports for them state
+(below).
 
 16 machines that are not in UVtools' catalog take their panel in pixels, pixel
 size, build volume and print file from what their makers publish: the Halot
@@ -70,12 +74,9 @@ do not publish the mirror: each takes its family's, as the catalog has it
 none, every other one X), and its file version is the one the catalog gives
 the machines it shares a file with.
 
-4 things in the ELEGOO profiles are not that dataset's. The Mars 5 builds
-150 mm tall, which is the figure ELEGOO publishes (and UVtools states). The
-11 machines ELEGOO publishes a 2 stage platform move for declare that they
-can do it. The Mars 5 Ultra keeps both of the file formats it is bound to,
-where the dataset names one per machine. The Mars 2 Pro mirrors in X, like
-the other ELEGOO machines, where the dataset alone says otherwise.
+The Mars 5 builds 150 mm tall, which is the figure ELEGOO publishes (and
+UVtools states). The Mars 5 Ultra takes both of its file formats, GOO
+first. The Mars 2 Pro mirrors in X, like the other ELEGOO machines.
 
 The Photon Mono M7 Pro is kept as it is, whatever UVtools states: its
 profile is checked against files that print on it. Its panel is 16.8 x 24.8
@@ -113,20 +114,30 @@ it states them: the Wanhao CGR Mono's 1620 x 2560 pixels on a 192 x 120 mm
 plate, and the Longer Orange 4K's 31.5 x 10.5 µm pixel. Neither format is
 written yet.
 
-`generic-machine` names no printer in the library: a resin's
-`generic-machine` block holds the values for any printer without a block of
+`any-printer` names no printer in the library: a resin's
+`any-printer` block holds the values for any printer without a block of
 its own.
 
 ## Resins
 
-Siraya Tech's print settings are converted from the same project's
-resin plugin:
+Siraya Tech's print settings are converted from the CHITUBOX exports
+Siraya Tech publishes for each printer, its "Chitubox - 50um Profiles"
+(read on 2026-12-07):
 
-- <https://github.com/Open-Resin-Alliance/df-plugin-sirayatech>
+- <https://siraya.tech/pages/print-settings-download>
 
-That dataset states no densities. Each one was read off Siraya Tech's
-own data sheet for that resin, and the converter records which page it
-came from and the day that page was read.
+```
+profiles-converter --format siraya-profiles --input <unzipped .cfgx and .cfg files>   --printer-library assets/profiles --material-curation apps/profiles-converter/data/materials.toml   --out <dir>
+```
+
+An export is filed under our printer by the machine it names and its panel;
+the ones for machines we do not ship are left out (EPAX, the Phenom Prime,
+the Phenom L 8K kit, whose export names no machine). A profile named past its layer height
+(`- 50um - 80 Light`) is a variant of the plain one and is left out; advice in
+a name (`Use Extra Heavy support`) is not a resin's. The exports state no
+densities. Each one was read off Siraya Tech's own data sheet for that
+resin, and the converter records which page it came from and the day that
+page was read.
 
 ELEGOO's settings are converted from the resin settings ELEGOO
 publishes for their own machines:
@@ -156,7 +167,7 @@ Some exceptions:
 - Rapid Standard (Grey): ELEGOO ships a bottle of it with the Mars 5
   and prints its figures in that machine's manual.
 
-`standard-405` and `abs-like-405` are generic profiles, not associated
+`generic-standard` and `generic-abs-like` are generic profiles, not associated
 to any real resin.
 
 `anycubic-standard-resin-grey-50um` carries the settings its owner prints

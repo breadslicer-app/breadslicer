@@ -111,7 +111,7 @@ fn printer_display_name(manufacturer: &str, name: &str) -> String {
 
 #[cfg(test)]
 mod default_envelope_tests {
-    use sc_print_profiles::generic_printer_id;
+    use sc_print_profiles::any_printer_id;
 
     use super::*;
     use crate::preferences_bus::PreferencesSnapshot;
@@ -131,7 +131,7 @@ mod default_envelope_tests {
     fn catalog(other_plate: [f64; 3], generic_plate: [f64; 3]) -> ProfileCatalog {
         ProfileCatalog::from_entries(
             vec![
-                printer_entry(generic_printer_id().clone(), "Generic", generic_plate),
+                printer_entry(any_printer_id().clone(), "Generic", generic_plate),
                 printer_entry(other_printer(), "Alpha", other_plate),
             ],
             Vec::new(),
@@ -164,7 +164,7 @@ mod default_envelope_tests {
     }
 
     #[test]
-    fn without_an_explicit_default_the_generic_machine_gives_the_plate() {
+    fn without_an_explicit_default_the_any_printer_profile_gives_the_plate() {
         let bus = bus_with_default(None);
         let envelope = DefaultEnvelope::new(&bus, cell(catalog(OTHER, GENERIC)));
         assert_eq!(envelope.current(), BuildVolume::new(200.0, 200.0, 200.0));
@@ -217,7 +217,7 @@ mod default_envelope_tests {
 
         *catalog_cell.borrow_mut() = Rc::new(ProfileCatalog::from_entries(
             vec![
-                printer_entry(generic_printer_id().clone(), "Generic", GENERIC),
+                printer_entry(any_printer_id().clone(), "Generic", GENERIC),
                 printer_entry(other_printer(), "Alpha Pro", OTHER_REBUILT),
             ],
             Vec::new(),
@@ -236,11 +236,7 @@ mod default_envelope_tests {
         let envelope = DefaultEnvelope::new(&bus, catalog_cell.clone());
 
         *catalog_cell.borrow_mut() = Rc::new(ProfileCatalog::from_entries(
-            vec![printer_entry(
-                generic_printer_id().clone(),
-                "Generic",
-                GENERIC,
-            )],
+            vec![printer_entry(any_printer_id().clone(), "Generic", GENERIC)],
             Vec::new(),
         ));
         bus.update(|_| PreferencesChange::Profiles);
@@ -325,7 +321,7 @@ mod default_envelope_tests {
         let envelope = DefaultEnvelope::new(&bus, cell(catalog(OTHER, GENERIC)));
         assert_eq!(envelope.printer_name().as_deref(), Some("Alpha"));
 
-        pick_default_printer(&bus, generic_printer_id().clone());
+        pick_default_printer(&bus, any_printer_id().clone());
         assert_eq!(envelope.printer_name().as_deref(), Some("Generic"));
     }
 

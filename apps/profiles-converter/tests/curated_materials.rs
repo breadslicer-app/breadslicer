@@ -15,7 +15,11 @@ use sc_profiles_converter::source_note::SourceNote;
 
 /// The material profiles we write ourselves, which name no product and
 /// so have no data sheet behind them.
-const GENERIC_PROFILES: [&str; 3] = ["abs-like-405", "generic-default-50um", "standard-405"];
+const GENERIC_PROFILES: [&str; 3] = [
+    "generic-abs-like",
+    "generic-default-50um",
+    "generic-standard",
+];
 
 /// Profiles written by hand from the settings of files that print
 /// correctly on their owner's machines, not converted from a vendor's
@@ -85,7 +89,7 @@ fn exempt_from_curation(id: &str) -> bool {
 /// with what its vendor still does with the product.
 const DISCARDED: [(&str, MaterialStatus); 2] = [
     // The vendor's discontinued plant-based Easy line, which their
-    // dataset still tunes for 21 machines.
+    // exports still tune.
     ("siraya-tech-easy-grey", MaterialStatus::Discontinued),
     (
         "siraya-tech-easy-obsidian-black",
@@ -96,12 +100,12 @@ const DISCARDED: [(&str, MaterialStatus); 2] = [
 /// Each id the source derives for a resin it names 2 ways, and the id
 /// we file that resin under.
 const ALIASES: [(&str, &str); 2] = [
-    // The Jupiter records list the colours in another order.
+    // Some of the vendor's exports list the colours in another order.
     (
         "siraya-tech-simple-grey-clear-smoky-black",
         "siraya-tech-simple-clear-grey-smoky-black",
     ),
-    // One record cuts the name off mid-word.
+    // One export cuts the name off mid-word.
     (
         "siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-gr",
         "siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-grey",

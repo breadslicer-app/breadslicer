@@ -1,0 +1,10 @@
+Breadslicer support engine
+==========================
+
+Supports for a posed model: where their tips go, their ways down to the
+plate or the model, the braces and the raft, and the document a project
+keeps them in.
+
+Written for Breadslicer by SynrgStudio.
+
+Licensed AGPL-3.0-or-later (see COPYING), like the rest of Breadslicer.

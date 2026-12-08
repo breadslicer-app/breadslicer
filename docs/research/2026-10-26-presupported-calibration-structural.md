@@ -72,7 +72,7 @@ Three surveys Damian asked for. They are proposals to decide on. Each one has it
 **Per-layer forces:**
 - **Film peel:** the dominant one, and ~linear with area.
   - AmeraLabs with a load cell: ~12 kPa with ACF and 13–19 kPa with FEP depending on thickness. A 2000 mm² layer gives ~30 N.
-- **Suction** from undrained cups: can approach ~100 kPa over their area. The support engine already computes `cup_area_mm2`, but does not turn it into a force.
+- **Suction** from undrained cups: can approach ~100 kPa over their area. The review already measures the cups' area, but does not turn it into a force.
 - **Viscous drag:** treated as a calibrated multiplier.
 - **Gravity:** submerged it barely counts; out of the resin it is ~1 N per 100 g, and only matters through leverage.
 
@@ -85,7 +85,7 @@ Three surveys Damian asked for. They are proposals to decide on. Each one has it
 - **(a) Force budget per layer and island:** demand `σ_peel·A + p_suc·A_cup` against capacity `Σ A_tip·σ_tip` with a safety factor. Uses the areas from `sl1cer` and the existing islands; costs a few ms.
 - **(b) Beam model of the tree:** trunks, branches and braces as bars. Solve sparse `K·u=f` (faer or nalgebra-sparse) on the critical layers, with Euler buckling. Distributes the load according to the actual stiffness.
 - **Ruled out for now:** (c) 3D tetrahedral FEA, which is slow and less precise than the material uncertainty, and (d) GPU, which is not needed.
-- **Where it hooks in:** after `compute_load_budget` in `auto_place/plan.rs`. Remediation moves up a tier, adds tips on the under-supported island, or warns about suction. It sits behind an option, off by default until validated.
+- **Where it hooks in:** after the support plan, before the supports are drawn. Remediation moves up a tier, adds tips on the under-supported island, or warns about suction. It sits behind an option, off by default until validated.
 
 **Material:**
 - **σ_peel:** depends on the film and the lift profile.

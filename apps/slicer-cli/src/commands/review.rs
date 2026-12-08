@@ -507,8 +507,8 @@ fn tip_cones(contacts: &[SupportContact], leaf: NodeId, frame: &PlateFrame) -> V
                 contact.ball.map(at),
                 contact.tip_radius_mm,
                 contact.neck.map(at),
-                at(contact.socket),
-                contact.socket_radius_mm,
+                at(contact.tip_base),
+                contact.tip_base_radius_mm,
             )
         })
         .collect()
@@ -525,8 +525,8 @@ fn support_tips(plate: &SlicedPlate, sets: &[SupportSet]) -> Vec<TipCone> {
                     contact.ball.map(at),
                     contact.tip_radius_mm,
                     contact.neck.map(at),
-                    at(contact.socket),
-                    contact.socket_radius_mm,
+                    at(contact.tip_base),
+                    contact.tip_base_radius_mm,
                 )
             })
         })
@@ -968,9 +968,9 @@ mod review_output_tests {
 
     #[test]
     fn the_review_knows_the_raft_of_the_generated_supports() {
-        // A raft of lines (#435): 0.6 mm.
+        // A raft of lines (#435): as thick as the preset's raft, 0.5 mm.
         let top = generated_raft_top_mm().expect("the default supports stand on a raft");
-        assert!((top - 0.6).abs() < 1e-9, "{top}");
+        assert!((top - 0.5).abs() < 1e-9, "{top}");
     }
 
     #[test]

@@ -16,8 +16,9 @@ use std::str::FromStr;
 /// A source profile format the converter knows how to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceFormat {
-    /// The DragonFruit slicer's plugin JSON profiles.
-    DragonFruit,
+    /// Siraya Tech's CHITUBOX exports of its resin settings, one per
+    /// printer.
+    SirayaProfiles,
     /// ELEGOO's published resin settings spreadsheet.
     ElegooSettingsSheet,
     /// Anycubic's resin settings wiki page, saved as HTML.
@@ -44,7 +45,7 @@ impl SourceFormat {
     /// The stable command-line token for this format.
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::DragonFruit => "dragonfruit",
+            Self::SirayaProfiles => "siraya-profiles",
             Self::ElegooSettingsSheet => "elegoo-settings",
             Self::AnycubicWikiPage => "anycubic-wiki",
             Self::CrealityBlogPost => "creality-blog",
@@ -74,7 +75,7 @@ impl fmt::Display for UnknownSourceFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "unknown source format \"{}\"; supported: dragonfruit, elegoo-settings, anycubic-wiki, creality-blog, creality-wiki, phrozen-api, prusa-sla, liqcreate, uvtools",
+            "unknown source format \"{}\"; supported: siraya-profiles, elegoo-settings, anycubic-wiki, creality-blog, creality-wiki, phrozen-api, prusa-sla, liqcreate, uvtools",
             self.got,
         )
     }
@@ -87,7 +88,7 @@ impl FromStr for SourceFormat {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            "dragonfruit" => Ok(Self::DragonFruit),
+            "siraya-profiles" => Ok(Self::SirayaProfiles),
             "elegoo-settings" => Ok(Self::ElegooSettingsSheet),
             "anycubic-wiki" => Ok(Self::AnycubicWikiPage),
             "creality-blog" => Ok(Self::CrealityBlogPost),
@@ -108,19 +109,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_the_dragonfruit_token() {
-        assert_eq!("dragonfruit".parse(), Ok(SourceFormat::DragonFruit));
+    fn parses_the_siraya_profiles_token() {
+        assert_eq!("siraya-profiles".parse(), Ok(SourceFormat::SirayaProfiles));
     }
 
     #[test]
     fn as_str_round_trips_through_from_str() {
-        let format = SourceFormat::DragonFruit;
+        let format = SourceFormat::SirayaProfiles;
         assert_eq!(format.as_str().parse(), Ok(format));
     }
 
     #[test]
     fn display_matches_as_str() {
-        assert_eq!(SourceFormat::DragonFruit.to_string(), "dragonfruit");
+        assert_eq!(SourceFormat::SirayaProfiles.to_string(), "siraya-profiles");
     }
 
     #[test]
@@ -138,7 +139,7 @@ mod tests {
     #[test]
     fn every_format_round_trips_through_its_token() {
         for format in [
-            SourceFormat::DragonFruit,
+            SourceFormat::SirayaProfiles,
             SourceFormat::ElegooSettingsSheet,
             SourceFormat::AnycubicWikiPage,
             SourceFormat::CrealityBlogPost,
@@ -156,6 +157,6 @@ mod tests {
     fn rejects_an_unknown_token() {
         let err = "lychee".parse::<SourceFormat>().unwrap_err();
         assert_eq!(err.got, "lychee");
-        assert!(err.to_string().contains("dragonfruit"));
+        assert!(err.to_string().contains("siraya-profiles"));
     }
 }

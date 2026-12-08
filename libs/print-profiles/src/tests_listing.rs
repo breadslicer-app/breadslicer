@@ -39,7 +39,7 @@ fn list_printer_ids_returns_sorted_ids_from_toml_files() {
 fn list_material_ids_returns_sorted_ids_from_toml_files() {
     let dir = TempDir::new().unwrap();
     let materials = dir.path().join("materials");
-    touch(&materials.join("sirayatech-blu.toml"));
+    touch(&materials.join("testcorp-blu.toml"));
     touch(&materials.join("elegoo-standard-grey.toml"));
 
     let ids = list_material_ids(dir.path()).unwrap();
@@ -47,7 +47,7 @@ fn list_material_ids_returns_sorted_ids_from_toml_files() {
         ids,
         vec![
             MaterialId::new("elegoo-standard-grey").unwrap(),
-            MaterialId::new("sirayatech-blu").unwrap(),
+            MaterialId::new("testcorp-blu").unwrap(),
         ],
     );
 }
@@ -94,7 +94,7 @@ fn empty_subdir_yields_an_empty_list() {
 fn list_material_extension_ids_returns_sorted_ids_from_the_extensions_subdir() {
     let dir = TempDir::new().unwrap();
     let extensions = dir.path().join("materials").join("extensions");
-    touch(&extensions.join("sirayatech-blu.toml"));
+    touch(&extensions.join("testcorp-blu.toml"));
     touch(&extensions.join("elegoo-standard-grey.toml"));
 
     let ids = list_material_extension_ids(dir.path()).unwrap();
@@ -102,7 +102,7 @@ fn list_material_extension_ids_returns_sorted_ids_from_the_extensions_subdir() {
         ids,
         vec![
             MaterialId::new("elegoo-standard-grey").unwrap(),
-            MaterialId::new("sirayatech-blu").unwrap(),
+            MaterialId::new("testcorp-blu").unwrap(),
         ],
     );
 }

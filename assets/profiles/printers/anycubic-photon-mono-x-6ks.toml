@@ -1,7 +1,7 @@
 [identity]
 id = "anycubic-photon-mono-x-6ks"
 manufacturer = "Anycubic"
-family = "Photon Mono X"
+family = "Photon"
 name = "Photon Mono X 6Ks"
 profile_version = "1.0.0"
 image_asset_path = "images/anycubic-photon-mono-x-6ks.png"
@@ -29,7 +29,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "aff"
+format = "anycubic_binary"
 version = "px6s"
 
 [constraints]

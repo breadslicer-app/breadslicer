@@ -34,9 +34,9 @@ pub struct ImportedRoute {
     /// How long the tip's cone is, mm.
     pub tip_length_mm: f64,
     /// Where the cone meets the shaft, and how wide it is there, mm.
-    pub socket: [f64; 3],
+    pub tip_base: [f64; 3],
     pub body_mm: f64,
-    /// Where the shaft bends, from the socket down: neither the socket nor
+    /// Where the shaft bends, from the tip's base down: neither the tip's base nor
     /// the foot.
     pub elbows: Vec<[f64; 3]>,
     /// How wide the shaft is, mm, when one was followed.
@@ -168,8 +168,8 @@ fn walk(
     reached: f64,
 ) -> Option<ImportedRoute> {
     let cone = fitted[i].1;
-    let (contact, socket) = (cone.ends[k], cone.ends[1 - k]);
-    let along = sub(socket, contact);
+    let (contact, tip_base) = (cone.ends[k], cone.ends[1 - k]);
+    let along = sub(tip_base, contact);
     let length = norm(along);
     if length <= 1e-9 {
         return None;
@@ -179,8 +179,8 @@ fn walk(
         away: scale(along, 1.0 / length),
         diameter_mm: (2.0 * cone.radii[k]).max(MIN_TIP_DIAMETER_MM),
     };
-    let mut at = socket;
-    let mut points = vec![socket];
+    let mut at = tip_base;
+    let mut points = vec![tip_base];
     let mut widths = Vec::new();
     let mut seen = vec![i];
     let mut current = i;
@@ -250,7 +250,7 @@ fn walk(
     if hangs {
         foot = None;
     }
-    // The bends between the socket and the foot.
+    // The bends between the tip's base and the foot.
     let end = foot.map(|(p, _)| p);
     let mut elbows: Vec<[f64; 3]> = Vec::new();
     let inner: Vec<[f64; 3]> = points
@@ -259,7 +259,7 @@ fn walk(
         .copied()
         .filter(|p| end.is_none_or(|e| norm(sub(*p, e)) > SAME_POINT_MM))
         .collect();
-    let mut prev = socket;
+    let mut prev = tip_base;
     for (n, p) in inner.iter().enumerate() {
         if norm(sub(*p, prev)) <= SAME_POINT_MM {
             continue;
@@ -280,7 +280,7 @@ fn walk(
     Some(ImportedRoute {
         tip,
         tip_length_mm: length,
-        socket,
+        tip_base,
         body_mm: 2.0 * cone.radii[1 - k],
         elbows,
         shaft_mm,

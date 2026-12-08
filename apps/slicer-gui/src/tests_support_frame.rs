@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use bread_structure::{BodyLoad, check_layer};
-use sc_geom::supports::zone_presets::minis_30;
-use sc_geom::supports::{SupportOptions, SupportRequest, start_supports};
+use sc_geom::supports::zone_presets::miniatures;
+use sc_geom::supports::{SupportRequest, SupportSettings, start_supports};
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::primitives::Vertex;
 use sc_mesh_core::transform::Transform3D;
@@ -51,9 +51,9 @@ fn the_frame_finds_every_tip_the_reviews_loads_name() {
         .expect("leaf");
     scene.add_root(leaf).expect("root");
     let request = SupportRequest {
-        options: SupportOptions {
-            zones: Some(minis_30()),
-            ..SupportOptions::default()
+        settings: SupportSettings {
+            preset: Some(miniatures()),
+            ..SupportSettings::default()
         },
         ..SupportRequest::default()
     };
@@ -66,10 +66,12 @@ fn the_frame_finds_every_tip_the_reviews_loads_name() {
         .session;
 
     // Each tip where the review's loads put it: the start of its first cone.
+    // The tips the layer reaches: those round the slab's flank stand over it.
     let contacts: Vec<_> = session
         .pieces()
         .into_iter()
         .flat_map(|piece| piece.contacts)
+        .filter(|c| c.named_at()[2] <= 25.5)
         .collect();
     assert!(
         contacts.iter().any(|c| c.ball.is_some()),

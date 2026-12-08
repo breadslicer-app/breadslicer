@@ -87,8 +87,7 @@ fn first_repeated(ids: impl IntoIterator<Item = String>) -> Option<String> {
 /// [`WriteError::DuplicatePrinterId`] or
 /// [`WriteError::DuplicateMaterialId`] when 2 profiles of a kind claim
 /// one id, checked before anything is written so a collision cannot
-/// half-write a library. Source collections that key a machine by its
-/// output format produce exactly that once the format leaves the id.
+/// half-write a library.
 pub fn write_profiles(
     profiles: &[ConvertedProfile],
     out_dir: &Path,

@@ -152,8 +152,9 @@ fn relative(vertices: &[Vertex], origin: [f64; 3], i: u32) -> [f64; 3] {
 pub const FRAGMENT_MAX_FACES: usize = 3;
 
 /// A shell whose volume is under this, in mm³, is a fragment (a flat patch,
-/// a sliver): a 46 µm cube.
-pub const FRAGMENT_MAX_VOLUME_MM3: f64 = 1e-4;
+/// a sliver): a tenth of a millimetre cubed, a speck no printer we know
+/// cures as a part of its own.
+pub const FRAGMENT_MAX_VOLUME_MM3: f64 = 1e-3;
 
 /// How far, in mm, a shell may poke out of another's box and still count as
 /// inside it.

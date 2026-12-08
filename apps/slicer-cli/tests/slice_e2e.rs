@@ -1256,7 +1256,7 @@ fn a_revision_without_a_writer_is_refused_by_name() {
 fn spelling_the_encrypted_ctb_revision_overrides_the_printer() {
     let dir = tempdir().unwrap();
     let target = dir.path().join("plate.ctb");
-    let bytes = slice_cube_to(&target, Some("ctb@v5enc"));
+    let bytes = slice_cube_to(&target, Some("ctb@v5-encrypted"));
 
     assert_eq!(
         &bytes[0..4],

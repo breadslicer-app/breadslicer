@@ -38,10 +38,10 @@ pub enum FormatKind {
     Cxdlp,
     /// Anycubic's ZIP container family (`.pwsz`, `.pm7`, `.pm7m`, ...): the
     /// version names the variant, which is also the file extension.
-    Azf,
+    AnycubicZip,
     /// Anycubic's binary file family (`.pwmx`, `.pwma`, `.pm3`, `.pws`, ...):
     /// the version names the variant, which is also the file extension.
-    Aff,
+    AnycubicBinary,
     PngPerLayer,
     SvgPerLayer,
     SvgCombined,
@@ -57,8 +57,8 @@ impl FormatKind {
             Self::Goo => "goo",
             Self::Pwmx => "pwmx",
             Self::Cxdlp => "cxdlp",
-            Self::Azf => "azf",
-            Self::Aff => "aff",
+            Self::AnycubicZip => "anycubic_zip",
+            Self::AnycubicBinary => "anycubic_binary",
             Self::PngPerLayer => "png_per_layer",
             Self::SvgPerLayer => "svg_per_layer",
             Self::SvgCombined => "svg_combined",
@@ -75,8 +75,8 @@ impl FormatKind {
             "goo" => Self::Goo,
             "pwmx" => Self::Pwmx,
             "cxdlp" => Self::Cxdlp,
-            "azf" => Self::Azf,
-            "aff" => Self::Aff,
+            "anycubic_zip" => Self::AnycubicZip,
+            "anycubic_binary" => Self::AnycubicBinary,
             "png_per_layer" => Self::PngPerLayer,
             "svg_per_layer" => Self::SvgPerLayer,
             "svg_combined" => Self::SvgCombined,

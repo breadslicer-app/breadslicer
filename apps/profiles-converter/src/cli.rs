@@ -6,7 +6,7 @@
 //! Command-line surface of the profiles converter.
 //!
 //! `--format` selects the source format adapter (currently only
-//! `dragonfruit`). `--input` (repeatable) is an input file or a
+//! `siraya-profiles`). `--input` (repeatable) is an input file or a
 //! directory of them, interpreted according to the chosen format.
 //! `--out` is the destination profile-library root (the directory that
 //! gains `printers/`, `materials/`, and, when image copying is on,
@@ -36,7 +36,7 @@ pub struct RawCliArgs {
 pub fn cli_parser() -> OptionParser<RawCliArgs> {
     let format = short('f')
         .long("format")
-        .help("Source format to read. Supported: dragonfruit, elegoo-settings, anycubic-wiki, creality-blog, creality-wiki, phrozen-api, prusa-sla, liqcreate, uvtools.")
+        .help("Source format to read. Supported: siraya-profiles, elegoo-settings, anycubic-wiki, creality-blog, creality-wiki, phrozen-api, prusa-sla, liqcreate, uvtools.")
         .argument::<SourceFormat>("FORMAT");
     let inputs = short('i')
         .long("input")
@@ -94,7 +94,7 @@ mod tests {
     fn parses_a_single_input_with_output() {
         let parsed = parse(&[
             "--format",
-            "dragonfruit",
+            "siraya-profiles",
             "--input",
             "/src/a.json",
             "--out",
@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(
             parsed,
             RawCliArgs {
-                format: SourceFormat::DragonFruit,
+                format: SourceFormat::SirayaProfiles,
                 inputs: vec![PathBuf::from("/src/a.json")],
                 out: PathBuf::from("/dst"),
                 with_images: false,
@@ -118,7 +118,7 @@ mod tests {
     fn parses_short_flags_many_inputs_and_the_images_switch() {
         let parsed = parse(&[
             "-f",
-            "dragonfruit",
+            "siraya-profiles",
             "-i",
             "/src/a.json",
             "-i",
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(
             parsed,
             RawCliArgs {
-                format: SourceFormat::DragonFruit,
+                format: SourceFormat::SirayaProfiles,
                 inputs: vec![PathBuf::from("/src/a.json"), PathBuf::from("/src/dir")],
                 out: PathBuf::from("/dst"),
                 with_images: true,
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn out_is_required() {
-        assert!(parse(&["--format", "dragonfruit", "--input", "/src/a.json"]).is_err());
+        assert!(parse(&["--format", "siraya-profiles", "--input", "/src/a.json"]).is_err());
     }
 
     #[test]
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn no_inputs_parses_to_an_empty_list() {
         // Emptiness is rejected later, by ConversionRequest::from_raw.
-        let parsed = parse(&["--format", "dragonfruit", "--out", "/dst"]).unwrap();
+        let parsed = parse(&["--format", "siraya-profiles", "--out", "/dst"]).unwrap();
         assert!(parsed.inputs.is_empty());
     }
 }

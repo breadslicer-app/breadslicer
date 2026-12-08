@@ -585,7 +585,7 @@ gizmo_size = 400
         let file = settings_file_in(&tmp);
         let mut s = AppSettings::default();
         let printer = PrinterId::new("anycubic-photon-m3").unwrap();
-        let resin = MaterialId::new("abs-like-405").unwrap();
+        let resin = MaterialId::new("generic-abs-like").unwrap();
         s.set_default_printer(Some(printer.clone()));
         s.set_default_resin(Some(resin.clone()));
         file.save(&s).unwrap();
@@ -602,7 +602,7 @@ gizmo_size = 400
             "got:\n{written}"
         );
         assert!(
-            written.contains("default_resin = \"abs-like-405\""),
+            written.contains("default_resin = \"generic-abs-like\""),
             "got:\n{written}"
         );
     }
@@ -631,7 +631,7 @@ gizmo_size = 400
         let mut s = AppSettings::default();
         let p1 = PrinterId::new("anycubic-photon-m3").unwrap();
         let p2 = PrinterId::new("elegoo-mars-4-ultra").unwrap();
-        let r1 = MaterialId::new("abs-like-405").unwrap();
+        let r1 = MaterialId::new("generic-abs-like").unwrap();
         let printers: BTreeSet<PrinterId> = [p1, p2].into_iter().collect();
         let resins: BTreeSet<MaterialId> = [r1].into_iter().collect();
         s.set_favourite_printers(printers.clone());
@@ -649,7 +649,7 @@ gizmo_size = 400
             "got:\n{written}"
         );
         assert!(written.contains("elegoo-mars-4-ultra"), "got:\n{written}");
-        assert!(written.contains("abs-like-405"), "got:\n{written}");
+        assert!(written.contains("generic-abs-like"), "got:\n{written}");
     }
 
     #[test]

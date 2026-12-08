@@ -4,9 +4,9 @@
  */
 
 //! The supports of the scene as lines, for the view from under the plate
-//! (#493): the path of every piece of every set the scene shows (trunks,
-//! branches, leaves, twigs, sticks, stumps and braces) and the ball at the
-//! end of every tip, where the set is drawn now.
+//! (#493): the path of every support of every set the scene shows, its
+//! braces too, and the ball at the end of every tip, where the set is drawn
+//! now.
 //!
 //! Gathered again only when a set, its drawing or where its leaf stands
 //! changes, as the overhang map's tips are.
@@ -69,7 +69,7 @@ fn lines_of(sets: &[ShownSet]) -> SupportLines {
             // its shaft apart.
             match piece.contacts.as_slice() {
                 [contact] => paths.push(
-                    [place(contact.surface), place(contact.socket)]
+                    [place(contact.surface), place(contact.tip_base)]
                         .into_iter()
                         .chain(line)
                         .collect(),
@@ -78,7 +78,7 @@ fn lines_of(sets: &[ShownSet]) -> SupportLines {
                     paths.extend(
                         contacts
                             .iter()
-                            .map(|c| vec![place(c.surface), place(c.socket)]),
+                            .map(|c| vec![place(c.surface), place(c.tip_base)]),
                     );
                     paths.push(line.collect());
                 }

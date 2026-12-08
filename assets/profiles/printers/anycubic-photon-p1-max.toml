@@ -1,10 +1,9 @@
 [identity]
 id = "anycubic-photon-p1-max"
 manufacturer = "Anycubic"
-family = "Photon P"
+family = "Photon"
 name = "Photon P1 Max"
 profile_version = "1.0.0"
-image_asset_path = "images/anycubic-photon-p1-max.png"
 
 [hardware.build_volume]
 x_mm = 285.696
@@ -29,7 +28,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "azf"
+format = "anycubic_zip"
 version = "pp1m"
 
 [constraints]

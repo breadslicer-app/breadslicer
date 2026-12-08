@@ -314,10 +314,6 @@ export component MainWindow inherits Window {
     in property <bool> support-bracing: true;
     in property <int> support-raft-index: 0;
     in property <float> support-raft-thickness;
-    in property <bool> support-raft-wall: true;
-    in property <bool> support-raft-pads;
-    in property <float> support-raft-holes;
-    in property <bool> support-raft-tabs;
     // The zone preset's summary (#360), empty without one.
     in property <string> support-zone-summary;
     // The shape of a support (#564).
@@ -378,11 +374,6 @@ export component MainWindow inherits Window {
     // spacing its preset recommends in words, empty when none does.
     in property <bool> support-grid-on;
     in property <bool> support-plate-only;
-    // A zone preset's mini supports, adaptive base and braces that follow
-    // their trunks (#471).
-    in property <bool> support-mini-supports: true;
-    in property <bool> support-adaptive-base;
-    in property <bool> support-braces-follow;
     in property <float> support-grid-spacing: 7;
     in property <string> support-grid-hint;
     // Models with supports made on another grid (#576), and the press that
@@ -651,11 +642,11 @@ export component MainWindow inherits Window {
     in property <float> hollow-wall: 2;
     // The wall the selected model's size calls for (HollowRun).
     in property <float> hollow-recommended-wall: 2;
-    in property <float> hollow-voxel: 0.65;
+    in property <float> hollow-voxel: 0.7;
     in property <float> hollow-min-width: 2;
     in property <int> hollow-fill-index: 0;
-    in property <float> hollow-cell: 6;
-    in property <float> hollow-beam: 0.8;
+    in property <float> hollow-strut-spacing: 8;
+    in property <float> hollow-strut-radius: 0.5;
     in property <float> hollow-drain-radius: 1.5;
     // The drain tool's shape: a set depth (#316), a cone (#317), a plug (#318).
     in property <bool> hollow-drain-depth-set: false;
@@ -3730,8 +3721,8 @@ export component MainWindow inherits Window {
                                     voxel: root.hollow-voxel;
                                     narrowest-cavity: root.hollow-min-width;
                                     fill-index: root.hollow-fill-index;
-                                    cell: root.hollow-cell;
-                                    beam: root.hollow-beam;
+                                    strut-spacing: root.hollow-strut-spacing;
+                                    strut-radius: root.hollow-strut-radius;
                                     drain-radius: root.hollow-drain-radius;
                                     drain-depth-set: root.hollow-drain-depth-set;
                                     drain-depth: root.hollow-drain-depth;
@@ -3875,17 +3866,10 @@ export component MainWindow inherits Window {
                                     bracing: root.support-bracing;
                                     raft-index: root.support-raft-index;
                                     raft-thickness: root.support-raft-thickness;
-                                    raft-wall: root.support-raft-wall;
-                                    raft-pads: root.support-raft-pads;
-                                    raft-holes: root.support-raft-holes;
-                                    raft-tabs: root.support-raft-tabs;
                                     one-raft: root.arrange-one-raft;
                                     zone-summary: root.support-zone-summary;
                                     grid-on: root.support-grid-on;
                                     plate-only: root.support-plate-only;
-                                    mini-supports: root.support-mini-supports;
-                                    adaptive-base: root.support-adaptive-base;
-                                    braces-follow: root.support-braces-follow;
                                     grid-spacing: root.support-grid-spacing;
                                     grid-hint: root.support-grid-hint;
                                     grid-stale: root.support-grid-stale;

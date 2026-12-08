@@ -132,13 +132,13 @@ fn forest() -> (Frame, Vec<Load>) {
             let root = fr.node([x, y, 0.0]);
             fr.fix(root);
             let mid = fr.node([x, y, z * 0.5]);
-            let socket = fr.node([x, y, z - 2.5]);
+            let tip_base = fr.node([x, y, z - 2.5]);
             let neck = fr.node([x, y, z - 0.25]);
             let surface = fr.node([x, y, z]);
             fr.attach(surface, body);
             fr.member(root, mid, 1.1, 1.1, 1.0);
-            fr.member(mid, socket, 1.1, 1.1, 1.0);
-            fr.member(socket, neck, 1.1, 0.3, 1.0);
+            fr.member(mid, tip_base, 1.1, 1.1, 1.0);
+            fr.member(tip_base, neck, 1.1, 0.3, 1.0);
             fr.member(neck, surface, 0.3, 0.3, 2.0);
             tops.push(mid);
         }

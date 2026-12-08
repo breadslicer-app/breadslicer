@@ -25,7 +25,7 @@ use sc_sla_formats::{
 
 /// Every spelling the flag accepts, in help-text order. A family name may also
 /// carry the revision a profile would declare, as in `ctb@v5`.
-pub(crate) const ACCEPTED_TARGET_FORMATS: &str = "svg-per-layer, svg-combined, png-per-layer, 3mf, goo, ctb, cxdlp, azf, aff, sl1, cxdlpv4, prz, gktwo.ctb@v4, photon@v2, zip, zip@klipper, phz, cws, rgb.cws, xml.cws, svgx, fdg, lgs, lgs30, lgs120, lgs4k, osf, nanodlp, qdt, jxs, n4, n7, zcodex";
+pub(crate) const ACCEPTED_TARGET_FORMATS: &str = "svg-per-layer, svg-combined, png-per-layer, 3mf, goo, ctb, cxdlp, anycubic_zip, anycubic_binary, sl1, cxdlpv4, prz, gktwo.ctb@v4, photon@v2, zip, zip@klipper, phz, cws, rgb.cws, xml.cws, svgx, fdg, lgs, lgs30, lgs120, lgs4k, osf, nanodlp, qdt, jxs, n4, n7, zcodex";
 
 /// A `--target-format` flag value: a slice output, a printer file, or the
 /// family of one whose revision the printer still has to name.
@@ -220,8 +220,8 @@ impl FromStr for TargetFormat {
                 FormatKind::Goo
                     | FormatKind::Ctb
                     | FormatKind::Cxdlp
-                    | FormatKind::Azf
-                    | FormatKind::Aff
+                    | FormatKind::AnycubicZip
+                    | FormatKind::AnycubicBinary
                     | FormatKind::Sl1
             ) =>
             {
@@ -297,12 +297,12 @@ mod target_format_tests {
             Ok(TargetFormat::PrinterFamily(FormatKind::Cxdlp)),
         );
         assert_eq!(
-            TargetFormat::from_str("azf"),
-            Ok(TargetFormat::PrinterFamily(FormatKind::Azf)),
+            TargetFormat::from_str("anycubic_zip"),
+            Ok(TargetFormat::PrinterFamily(FormatKind::AnycubicZip)),
         );
         assert_eq!(
-            TargetFormat::from_str("aff"),
-            Ok(TargetFormat::PrinterFamily(FormatKind::Aff)),
+            TargetFormat::from_str("anycubic_binary"),
+            Ok(TargetFormat::PrinterFamily(FormatKind::AnycubicBinary)),
         );
         assert_eq!(
             TargetFormat::from_str("sl1"),
@@ -332,16 +332,16 @@ mod target_format_tests {
                 "{listed:?}",
             );
         }
-        let m7_pro = declared(&[binding("azf", Some("pwsz"))]);
+        let m7_pro = declared(&[binding("anycubic_zip", Some("pwsz"))]);
         assert_eq!(
-            settle_for_printer(TargetFormat::from_str("azf").unwrap(), &m7_pro),
+            settle_for_printer(TargetFormat::from_str("anycubic_zip").unwrap(), &m7_pro),
             Ok(SettledTarget::PrinterFile(PrinterFileFormat::AnycubicZip(
                 AnycubicZipVariant::Pwsz
             ))),
         );
-        let mono_x = declared(&[binding("aff", Some("pwmx"))]);
+        let mono_x = declared(&[binding("anycubic_binary", Some("pwmx"))]);
         assert_eq!(
-            settle_for_printer(TargetFormat::from_str("aff").unwrap(), &mono_x),
+            settle_for_printer(TargetFormat::from_str("anycubic_binary").unwrap(), &mono_x),
             Ok(SettledTarget::PrinterFile(
                 PrinterFileFormat::AnycubicBinary(AnycubicBinaryVariant::Pwmx)
             )),
@@ -354,16 +354,16 @@ mod target_format_tests {
             "goo@v3.0",
             "goo@v5.1",
             "ctb@v5",
-            "ctb@v5enc",
+            "ctb@v5-encrypted",
             "cxdlp@v2",
             "cxdlp@v3",
-            "azf@pwsz",
-            "azf@pm7",
-            "azf@pm7m",
-            "azf@pp1",
-            "aff@pwmx",
-            "aff@pws",
-            "aff@m5sp",
+            "anycubic_zip@pwsz",
+            "anycubic_zip@pm7",
+            "anycubic_zip@pm7m",
+            "anycubic_zip@pp1",
+            "anycubic_binary@pwmx",
+            "anycubic_binary@pws",
+            "anycubic_binary@m5sp",
         ] {
             assert!(
                 matches!(
@@ -391,7 +391,7 @@ mod target_format_tests {
 
     #[test]
     fn a_family_this_build_has_no_container_for_is_refused() {
-        for name in ["lumen", "pwmx"] {
+        for name in ["future_format", "pwmx"] {
             assert!(TargetFormat::from_str(name).is_err(), "{name}");
         }
     }
@@ -410,7 +410,10 @@ mod target_format_tests {
 
     #[test]
     fn a_printer_declaring_two_families_answers_for_the_one_asked_about() {
-        let declared = declared(&[binding("ctb", Some("v5enc")), binding("goo", Some("v3.0"))]);
+        let declared = declared(&[
+            binding("ctb", Some("v5-encrypted")),
+            binding("goo", Some("v3.0")),
+        ]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::from_str("goo").unwrap(), &declared),
@@ -434,7 +437,10 @@ mod target_format_tests {
 
     #[test]
     fn a_bare_ctb_takes_the_encrypted_revision_when_both_are_listed() {
-        let declared = declared(&[binding("ctb", Some("v5")), binding("ctb", Some("v5enc"))]);
+        let declared = declared(&[
+            binding("ctb", Some("v5")),
+            binding("ctb", Some("v5-encrypted")),
+        ]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::from_str("ctb").unwrap(), &declared),
@@ -474,7 +480,7 @@ mod target_format_tests {
 
     #[test]
     fn a_spelled_revision_overrides_what_the_printer_declares() {
-        let declared = declared(&[binding("ctb", Some("v5enc"))]);
+        let declared = declared(&[binding("ctb", Some("v5-encrypted"))]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::from_str("ctb@v5").unwrap(), &declared),
@@ -486,7 +492,7 @@ mod target_format_tests {
 
     #[test]
     fn a_slice_output_settles_to_itself_whatever_the_printer_declares() {
-        let declared = declared(&[binding("ctb", Some("v5enc"))]);
+        let declared = declared(&[binding("ctb", Some("v5-encrypted"))]);
 
         assert_eq!(
             settle_for_printer(TargetFormat::Slices(Format::PngPerLayer), &declared),

@@ -78,7 +78,8 @@ fn file_label(entry: &PrinterCatalogEntry) -> String {
     let first = entry.output_formats.first();
     match (&first.format, &first.version) {
         (
-            sc_print_primitives::FormatKind::Azf | sc_print_primitives::FormatKind::Aff,
+            sc_print_primitives::FormatKind::AnycubicZip
+            | sc_print_primitives::FormatKind::AnycubicBinary,
             Some(version),
         ) => format!(".{version}"),
         (format, _) => format!(".{}", format.as_canonical()),

@@ -283,7 +283,7 @@ mod reloaded_slices_tests {
         let schedule = schedule();
         let token = token_for(&scene, &schedule);
         let printer = PrinterId::new("elegoo-saturn-4-ultra").expect("valid id");
-        let resin = MaterialId::new("standard-405").expect("valid id");
+        let resin = MaterialId::new("generic-standard").expect("valid id");
         let first_layer_height = Some(PositiveFiniteMm::new(0.05).expect("valid length"));
 
         let reloaded = ReloadedSlices {

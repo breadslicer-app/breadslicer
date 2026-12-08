@@ -1,10 +1,9 @@
 [identity]
 id = "anycubic-photon-mono-m7-pro"
 manufacturer = "Anycubic"
-family = "Photon Mono M"
+family = "Photon"
 name = "Photon Mono M7 Pro"
 profile_version = "1.0.0"
-image_asset_path = "images/anycubic-photon-mono-m7-pro.png"
 
 [hardware.build_volume]
 x_mm = 223.642
@@ -30,7 +29,7 @@ transition_layers = 6
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "azf"
+format = "anycubic_zip"
 version = "pwsz"
 
 [constraints]

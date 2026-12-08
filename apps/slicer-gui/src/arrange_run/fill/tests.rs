@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use bread_arrange::Plate;
+use sc_geom::supports::SetDrawing;
 use sc_mesh_core::IndexedMesh;
 use sc_mesh_core::transform::{AffineTransform3D, Transform3D};
 use sc_scene::{LeafPayload, NodeId, PAINTED, PaintChanges, PaintKind, Scene, UNPAINTED};
@@ -368,15 +369,15 @@ fn fill_bed_on_a_real_model() {
     // the Miniatures preset on an M7 Pro, lifted as Generate lifts it.
     // `BREADSLICER_FILL_ONE_RAFT=1`: under one raft for all (#556).
     let one_raft = std::env::var_os("BREADSLICER_FILL_ONE_RAFT").is_some();
-    let options = sc_geom::supports::SupportOptions {
-        zones: Some(sc_geom::supports::zone_presets::minis_30()),
+    let options = sc_geom::supports::SupportSettings {
+        preset: Some(sc_geom::supports::zone_presets::miniatures()),
         one_raft,
         ..Default::default()
     };
     let request = sc_geom::supports::SupportRequest {
         layer_height_mm: 0.05,
         pixel_pitch_mm: Some([0.016_8, 0.016_8]),
-        options: options.clone(),
+        settings: options.clone(),
         ..Default::default()
     };
     let ctx = crate::support_forecast::ForecastCtx {
@@ -508,15 +509,15 @@ fn fill_then_generate_keeps_the_supports_on_the_plate() {
         keep_out: bread_arrange::KeepOut::default(),
     };
     let one_raft = std::env::var_os("BREADSLICER_EDGE_ONE_RAFT").is_some();
-    let options = sc_geom::supports::SupportOptions {
-        zones: Some(sc_geom::supports::zone_presets::minis_30()),
+    let options = sc_geom::supports::SupportSettings {
+        preset: Some(sc_geom::supports::zone_presets::miniatures()),
         one_raft,
         ..Default::default()
     };
     let request = sc_geom::supports::SupportRequest {
         layer_height_mm: 0.05,
         pixel_pitch_mm: Some([0.016_8, 0.024_8]),
-        options: options.clone(),
+        settings: options.clone(),
         ..Default::default()
     };
     let ctx = crate::support_forecast::ForecastCtx {
@@ -610,21 +611,22 @@ fn fill_then_generate_keeps_the_supports_on_the_plate() {
     let mut out = 0;
     let mut drawn: Vec<Option<Arc<IndexedMesh>>> = Vec::new();
     for set in &outcome.sets {
-        let (mesh, t) = match (&set.same_as, &set.mesh) {
-            (Some(same), _) => (
-                drawn[same.set].clone().unwrap(),
-                match same.transform() {
+        let copy = matches!(set.drawing, SetDrawing::Copy { .. });
+        let (mesh, t) = match &set.drawing {
+            SetDrawing::Copy { of, .. } => (
+                drawn[*of].clone().unwrap(),
+                match set.drawing.copy_transform().unwrap() {
                     Transform3D::Affine(a) => a,
                     Transform3D::Identity => AffineTransform3D::identity(),
                 },
             ),
-            (None, Some(m)) => (Arc::new(m.clone()), AffineTransform3D::identity()),
-            (None, None) => {
+            SetDrawing::Own(m) => (Arc::new(m.clone()), AffineTransform3D::identity()),
+            SetDrawing::Nothing => {
                 drawn.push(None);
                 continue;
             }
         };
-        drawn.push(set.same_as.is_none().then(|| mesh.clone()));
+        drawn.push((!copy).then(|| mesh.clone()));
         let (a, b) = bounds(&mesh, &t);
         let p = past(a, b);
         worst = worst.max(p);

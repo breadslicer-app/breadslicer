@@ -1,10 +1,9 @@
 [identity]
 id = "anycubic-photon-mono-4"
 manufacturer = "Anycubic"
-family = "Photon Mono"
+family = "Photon"
 name = "Photon Mono 4"
 profile_version = "1.0.0"
-image_asset_path = "images/anycubic-photon-mono-4.png"
 
 [hardware.build_volume]
 x_mm = 153.408
@@ -29,7 +28,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "aff"
+format = "anycubic_binary"
 version = "pm4n"
 
 [constraints]

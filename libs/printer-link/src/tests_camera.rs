@@ -4,11 +4,11 @@
  */
 
 //! A printer's camera against a camera played on this machine: an RTSP server
-//! that streams real H.264, coded here with OpenH264's encoder, and the
-//! printer's answer to the camera command.
+//! that streams real H.264, coded here with OpenH264's encoder. The camera
+//! command itself is tested in `tests_sdcp`.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -16,11 +16,8 @@ use std::time::{Duration, Instant};
 
 use openh264::encoder::Encoder;
 use openh264::formats::{RgbSliceU8, YUVBuffer};
-use serde_json::{Value, json};
-use tungstenite::Message;
 
 use crate::camera::*;
-use crate::sdcp::{VideoAnswer, video, video_of};
 
 const SIDE: usize = 64;
 
@@ -248,17 +245,15 @@ fn rtsp_connection(
                     }
                 }
             }
-            // Over UDP, PLAY is answered as the tester's printer did: its
-            // RTSP server (ireader/media-server) writes `RTP-Info: %s` with
-            // an empty value, which a strict reader refuses.
+            // Over UDP, PLAY is answered as the tester's printer did: with an
+            // empty `RTP-Info` header, which a strict reader refuses.
             "PLAY" if serves == Serves::Udp => format!(
                 "RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nDate: Thu, 19 Nov 2026 05:24:12 GMT\r\n\
                  Range: npt=0.000-\r\nRTP-Info: \r\nSession: 12345678;timeout=60\r\n\
                  Content-Length: 0\r\n\r\n"
             ),
             "PLAY" => format!("RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 12345678\r\n\r\n"),
-            // As the printers' boards do, a TEARDOWN is matched by its
-            // session id, whichever connection it comes on.
+            // A TEARDOWN names the session it ends (RFC 2326).
             "TEARDOWN" => {
                 let session = header("Session: ");
                 keep.lock().unwrap().torn_down.push(session.clone());
@@ -362,7 +357,6 @@ fn watch_four(url: &str) -> ((String, String, u32, u32), Vec<Picture>) {
                 cancel.store(true, Ordering::Relaxed);
             }
         }
-        _ => {}
     })
     .expect("it watches until closed");
     assert!(
@@ -424,60 +418,6 @@ fn a_printer_that_streams_over_udp_alone_is_watched_over_udp() {
 }
 
 #[test]
-fn a_stream_hands_out_its_session_and_gives_it_back_once_torn_down() {
-    let (url, seen) = rtsp_camera(coded_frames([30, 60, 220], 10), Serves::Udp);
-    let cancel = AtomicBool::new(false);
-    let mut leased = Vec::new();
-    let mut released = Vec::new();
-    let mut pictures = 0;
-    watch_stream(&url, &cancel, &mut |event| match event {
-        Event::Leased(lease) => leased.push(lease),
-        Event::Released(lease) => released.push(lease),
-        Event::Picture(_) => {
-            pictures += 1;
-            if pictures >= 2 {
-                cancel.store(true, Ordering::Relaxed);
-            }
-        }
-        _ => {}
-    })
-    .expect("it watches until closed");
-    assert_eq!(leased.len(), 1, "{leased:?}");
-    assert_eq!(leased[0].session, "12345678");
-    assert_eq!(leased[0].url, url);
-    assert_eq!(released, leased);
-    assert_eq!(seen.lock().unwrap().torn_down, vec!["12345678".to_owned()]);
-}
-
-#[test]
-fn a_stale_session_is_torn_down_from_a_connection_of_its_own() {
-    let (url, seen) = rtsp_camera(coded_frames([30, 60, 220], 2), Serves::Udp);
-    // The printer still knows the session: its slot is freed.
-    assert!(reclaim(&url, "12345678").expect("the camera answers"));
-    // One it no longer knows is said so, not an error.
-    assert!(!reclaim(&url, "99").expect("the camera answers"));
-    assert_eq!(
-        seen.lock().unwrap().torn_down,
-        vec!["12345678".to_owned(), "99".to_owned()]
-    );
-    let methods = seen.lock().unwrap().methods.clone();
-    assert_eq!(
-        methods,
-        vec!["TEARDOWN", "TEARDOWN"],
-        "nothing else is asked"
-    );
-}
-
-#[test]
-fn a_camera_that_does_not_answer_a_reclaim_is_an_error() {
-    // Nothing listens there.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    assert!(reclaim(&format!("rtsp://127.0.0.1:{port}/video"), "1").is_err());
-}
-
-#[test]
 fn a_camera_that_sends_nothing_is_given_up_on() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -492,75 +432,4 @@ fn a_camera_that_sends_nothing_is_given_up_on() {
     )
     .unwrap_err();
     assert!(matches!(err, CameraError::Silent), "{err:?}");
-}
-
-/// A printer's WebSocket that answers the camera command with `data`.
-fn camera_printer(data: Value) -> (std::net::SocketAddr, Arc<Mutex<Option<Value>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let asked = Arc::new(Mutex::new(None));
-    let keep = asked.clone();
-    thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut socket = tungstenite::accept(stream).unwrap();
-        let request: Value = loop {
-            if let Message::Text(text) = socket.read().unwrap() {
-                break serde_json::from_str(&text).unwrap();
-            }
-        };
-        *keep.lock().unwrap() = Some(request.clone());
-        let answer = json!({
-            "Id": "x",
-            "Data": {
-                "Cmd": request["Data"]["Cmd"],
-                "Data": data,
-                "RequestID": request["Data"]["RequestID"],
-                "MainboardID": "abc123def456",
-            },
-            "Topic": "sdcp/response/abc123def456"
-        });
-        socket
-            .send(Message::Text(answer.to_string().into()))
-            .unwrap();
-        let _ = socket.read();
-    });
-    (addr, asked)
-}
-
-#[test]
-fn the_camera_is_turned_on_with_command_386_and_says_where_it_streams() {
-    let (addr, asked) = camera_printer(json!({ "Ack": 0, "VideoUrl": "192.168.1.30:554/video" }));
-    let answer = video(addr, "abc123def456", true).unwrap();
-    assert_eq!(
-        answer,
-        VideoAnswer {
-            ack: 0,
-            url: Some("rtsp://192.168.1.30:554/video".into())
-        }
-    );
-    let asked = asked.lock().unwrap().clone().unwrap();
-    assert_eq!(asked["Data"]["Cmd"], 386);
-    assert_eq!(asked["Data"]["Data"]["Enable"], 1);
-
-    let (addr, asked) = camera_printer(json!({ "Ack": 1 }));
-    let answer = video(addr, "abc123def456", false).unwrap();
-    assert_eq!(answer.ack, 1);
-    assert_eq!(
-        answer.stream_url(Ipv4Addr::new(10, 0, 0, 7)),
-        "rtsp://10.0.0.7:554/video"
-    );
-    assert_eq!(
-        asked.lock().unwrap().clone().unwrap()["Data"]["Data"]["Enable"],
-        0
-    );
-}
-
-#[test]
-fn a_camera_answer_reads_only_its_own_request() {
-    let frame = json!({ "Data": { "RequestID": "a", "Data": { "Ack": 2 } } });
-    assert_eq!(video_of(&frame, "b"), None);
-    assert_eq!(
-        video_of(&frame, "a"),
-        Some(VideoAnswer { ack: 2, url: None })
-    );
 }

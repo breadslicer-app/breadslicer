@@ -197,7 +197,7 @@ fn the_catalog() -> Fixture {
                 (2560, 1440),
                 false,
                 "",
-                &[("aff", "pws")],
+                &[("anycubic_binary", "pws")],
             ),
         )
         .uvtools(
@@ -222,7 +222,7 @@ fn the_catalog() -> Fixture {
                 (13312, 5120),
                 false,
                 "",
-                &[("azf", "pwsz")],
+                &[("anycubic_zip", "pwsz")],
             ),
         )
         .uvtools(
@@ -254,18 +254,31 @@ fn the_catalog() -> Fixture {
             "Creality Halot One CL-60",
             uvtools_profile("81", "128", (1620, 2560), 0, 160, "FILEFORMAT_CXDLP"),
         )
-        // One machine UVtools lists under 2 names.
+        // Two machines with one panel, each its own profile.
         .ours(
-            "anycubic-photon-mono-x-6k-m3-plus",
+            "anycubic-photon-m3-plus",
             our_profile(
-                "anycubic-photon-mono-x-6k-m3-plus",
+                "anycubic-photon-m3-plus",
                 "Anycubic",
-                "Photon Mono X 6K / M3 Plus",
+                "Photon M3 Plus",
                 (198.15, 123.84, 245.0),
                 (5760, 3600),
                 true,
                 "",
-                &[("aff", "pwmb")],
+                &[("anycubic_binary", "pwmb")],
+            ),
+        )
+        .ours(
+            "anycubic-photon-mono-x-6k",
+            our_profile(
+                "anycubic-photon-mono-x-6k",
+                "Anycubic",
+                "Photon Mono X 6K",
+                (198.15, 123.84, 245.0),
+                (5760, 3600),
+                true,
+                "",
+                &[("anycubic_binary", "pwmb")],
             ),
         )
         .uvtools(
@@ -301,7 +314,7 @@ fn the_catalog() -> Fixture {
                 (11520, 5120),
                 true,
                 "",
-                &[("ctb", "v5enc")],
+                &[("ctb", "v5-encrypted")],
             ),
         )
         .uvtools(
@@ -328,7 +341,7 @@ fn the_catalog() -> Fixture {
                 (13320, 5120),
                 true,
                 "",
-                &[("ctb", "v5enc")],
+                &[("ctb", "v5-encrypted")],
             ),
         );
     fixture
@@ -355,7 +368,7 @@ fn a_machine_we_do_not_ship_becomes_a_profile_with_uvtools_figures() {
     );
     assert_eq!(profile.hardware.pixel_size_microns().x.value(), 28.5);
     assert!(profile.hardware.mirror().x && !profile.hardware.mirror().y);
-    assert_eq!(formats(&profile), ["ctb@v5enc"]);
+    assert_eq!(formats(&profile), ["ctb@v5-encrypted"]);
     assert!(!profile.capabilities.two_stage_lift);
     assert_eq!(profile.capabilities.transition_layers, None);
 }
@@ -396,7 +409,7 @@ fn a_shipped_machine_takes_uvtools_panel_and_mirror_and_keeps_the_rest() {
     assert_eq!(profile.identity.profile_version.to_string(), "2.0.0");
     assert!(profile.capabilities.two_stage_lift);
     assert_eq!(profile.capabilities.transition_layers, Some(6));
-    assert_eq!(formats(&profile), ["aff@pws"]);
+    assert_eq!(formats(&profile), ["anycubic_binary@pws"]);
     assert!(has(&report, |note| matches!(
         note,
         SourceNote::PanelFollowsUvtools { printer, .. } if printer.as_str() == "anycubic-photon-s"
@@ -413,7 +426,7 @@ fn uvtools_file_joins_ours_first_and_its_height_replaces_ours() {
     let report = fixture.run();
 
     let profile = fixture.written("elegoo-saturn-3").unwrap();
-    assert_eq!(formats(&profile), ["goo@v3.0", "ctb@v5enc"]);
+    assert_eq!(formats(&profile), ["goo@v3.0", "ctb@v5-encrypted"]);
     assert_eq!(profile.hardware.build_volume().z_mm(), 250.0);
     assert_eq!(profile.hardware.build_volume().x_mm(), 218.88);
     assert!(has(&report, |note| matches!(
@@ -464,16 +477,15 @@ fn a_turned_plate_that_stores_uvtools_panel_is_left_alone() {
 }
 
 #[test]
-fn two_names_of_one_machine_are_one_profile() {
+fn two_machines_with_one_panel_keep_a_profile_each() {
     let fixture = the_catalog();
     let report = fixture.run();
 
     assert!(fixture.written("anycubic-photon-m3-plus").is_none());
     assert!(fixture.written("anycubic-photon-mono-x-6k").is_none());
-    assert!(has(&report, |note| matches!(
+    assert!(!has(&report, |note| matches!(
         note,
-        SourceNote::UvtoolsPrintersShareAProfile { printer, .. }
-            if printer.as_str() == "anycubic-photon-mono-x-6k-m3-plus"
+        SourceNote::UvtoolsPrintersShareAProfile { .. }
     )));
 }
 
@@ -555,7 +567,7 @@ fn a_folder_holding_no_profile_is_refused() {
             (11520, 5120),
             true,
             "",
-            &[("ctb", "v5enc")],
+            &[("ctb", "v5-encrypted")],
         ),
     );
     let request = ConversionRequest::from_raw(RawCliArgs {

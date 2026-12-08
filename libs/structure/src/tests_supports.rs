@@ -77,11 +77,11 @@ fn two_trunks_under_a_body_share_its_pull() {
 #[test]
 fn a_trunk_carrying_a_branch_takes_both_pulls() {
     let mut g = SupportGraph::new();
-    let knot = trunk(&mut g, "trunk", 0.0, 0.0, 10.0);
+    let hang_point = trunk(&mut g, "trunk", 0.0, 0.0, 10.0);
     let lone = trunk(&mut g, "lone", 6.0, 0.0, 10.0);
     let _ = lone;
     let branch = g.owner("branch");
-    let knot_at = g.frame().nodes()[knot];
+    let knot_at = g.frame().nodes()[hang_point];
     let tip_top = [2.0, 0.0, 10.0];
     let nodes = g.line(
         &[

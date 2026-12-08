@@ -80,7 +80,7 @@ light_intensity_mw_per_cm2 = 5.0
 
 const MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -104,7 +104,7 @@ retract_speed_mm_min = 150.0
 /// The same resin, with every wait calibrated for the same printer.
 const MATERIAL_WITH_WAITS_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -132,7 +132,7 @@ retract_speed_mm_min = 150.0
 /// the normal ones.
 const MATERIAL_WITH_BOTTOM_WAITS_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -163,7 +163,7 @@ retract_speed_mm_min = 150.0
 /// the normal one.
 const MATERIAL_WITH_BOTTOM_MOTION_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -251,7 +251,7 @@ bottom_second_travel = { lift_distance_mm = 2.0, lift_speed_mm_min = 120.0, retr
 /// The same resin again, driving the light at 2 different duties.
 const MATERIAL_WITH_LIGHT_PWM_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -278,7 +278,7 @@ bottom_light_pwm = 60.0
 /// calibrated apart, so a 2 layer schedule adds up by hand.
 const MATERIAL_FOR_TIMING_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -525,8 +525,11 @@ fn a_printer_declaring_no_transition_layers_carries_a_count_of_zero() {
 /// either, steps the exposure down over five layers.
 #[test]
 fn a_printer_stating_no_transition_layers_ramps_over_five() {
-    let unstated = PRINTER_TOML.replace("transition_layers = 5
-", "");
+    let unstated = PRINTER_TOML.replace(
+        "transition_layers = 5
+",
+        "",
+    );
     assert!(!unstated.contains("transition_layers"));
     let program = program(&unstated, 20);
     assert_eq!(program.transition_layer_count, 5);
@@ -1074,7 +1077,10 @@ fn the_shipped_m7_pro_estimate_lands_near_a_real_print() {
 
 #[test]
 fn a_tilting_vat_lifts_its_bottom_layers_alone() {
-    let tilting = PRINTER_TOML.replace("has_camera = false", "has_camera = false\ntilting_vat = true");
+    let tilting = PRINTER_TOML.replace(
+        "has_camera = false",
+        "has_camera = false\ntilting_vat = true",
+    );
     let program = program(&tilting, 20);
     let bottom = BOTTOM_LAYER_COUNT as usize;
 
@@ -1109,7 +1115,10 @@ tilts_bottom_layers = true",
 fn a_tilting_vat_spends_a_tilt_where_it_lifted() {
     let lifting = program(PRINTER_TOML, 20);
     let tilting = program(
-        &PRINTER_TOML.replace("has_camera = false", "has_camera = false\ntilting_vat = true"),
+        &PRINTER_TOML.replace(
+            "has_camera = false",
+            "has_camera = false\ntilting_vat = true",
+        ),
         20,
     );
     assert!(tilting.print_time_sec.value() < lifting.print_time_sec.value());
@@ -1132,7 +1141,8 @@ fn layer_times_add_up_to_the_reported_print_time() {
         // The bottom layer's long light takes longer than the normal one.
         assert!(times[0] > times[1]);
     }
-    let speeds = crate::layer_lift_speeds_mm_min(&timed_program(PRINTER_WITHOUT_TRANSITION_LAYERS_TOML));
+    let speeds =
+        crate::layer_lift_speeds_mm_min(&timed_program(PRINTER_WITHOUT_TRANSITION_LAYERS_TOML));
     assert_eq!(speeds.len(), 2);
     assert!(speeds.iter().all(|speed| speed.is_some_and(|v| v > 0.0)));
 }

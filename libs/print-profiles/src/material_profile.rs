@@ -49,7 +49,7 @@ pub struct MaterialProfile {
     /// product.
     #[serde(default)]
     pub physical: MaterialPhysical,
-    /// Calibration blocks by target; the generic machine's block, when
+    /// Calibration blocks by target; the any-printer block, when
     /// present, orders first.
     pub per_printer: BTreeMap<CalibrationTarget, MaterialPerPrinter>,
     /// Notes on calibration blocks, by the machine each calibrates. The

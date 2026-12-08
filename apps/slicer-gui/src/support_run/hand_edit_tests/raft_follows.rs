@@ -422,16 +422,12 @@ fn a_group_of_models_is_braced_as_one_on_one_raft() {
             run.sets_in_force()
                 .iter()
                 .map(|d| {
-                    let c = &d.session.state().collections;
-                    c.braces
-                        .values()
-                        .filter(|b| {
-                            match (c.knots.get(&b.start_knot_id), c.knots.get(&b.end_knot_id)) {
-                                (Some(a), Some(z)) => {
-                                    nearest(a.pos.x, a.pos.y) != nearest(z.pos.x, z.pos.y)
-                                }
-                                _ => false,
-                            }
+                    d.session
+                        .brace_paths()
+                        .into_iter()
+                        .filter(|(_, path)| {
+                            let (a, z) = (path[0], path[path.len() - 1]);
+                            nearest(a[0], a[1]) != nearest(z[0], z[1])
                         })
                         .count()
                 })

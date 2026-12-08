@@ -15,7 +15,7 @@ fn target(raw: &str) -> CalibrationTarget {
 
 const MINIMAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 name = "Blu"
 family = "standard"
@@ -30,7 +30,7 @@ bottom_layer_count = 6
 
 const WITH_PER_PRINTER_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 name = "Blu"
 family = "standard"

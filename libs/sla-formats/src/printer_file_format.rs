@@ -8,7 +8,7 @@
 //! A printer profile declares each output format as an [`OutputFormatBinding`]:
 //! a format family plus a version string. Both halves are needed to reach a
 //! revision. `.goo` at `v5.1` shares an extension with `.goo` at `V3.0` and
-//! nothing else, and `ctb` at `v5enc` differs from `ctb` at `v5` in whether the
+//! nothing else, and `ctb` at `v5-encrypted` differs from `ctb` at `v5` in whether the
 //! settings block is encrypted.
 //!
 //! Some formats are named here but written by a writer crate installed at run
@@ -451,8 +451,8 @@ impl fmt::Display for UnresolvedBinding {
                 FormatKind::Goo
                 | FormatKind::Ctb
                 | FormatKind::Cxdlp
-                | FormatKind::Azf
-                | FormatKind::Aff
+                | FormatKind::AnycubicZip
+                | FormatKind::AnycubicBinary
                 | FormatKind::Sl1,
                 Some(version),
             ) => {
@@ -462,8 +462,8 @@ impl fmt::Display for UnresolvedBinding {
                 FormatKind::Goo
                 | FormatKind::Ctb
                 | FormatKind::Cxdlp
-                | FormatKind::Azf
-                | FormatKind::Aff
+                | FormatKind::AnycubicZip
+                | FormatKind::AnycubicBinary
                 | FormatKind::Sl1,
                 None,
             ) => {
@@ -574,19 +574,23 @@ impl PrinterFileFormat {
             (FormatKind::Ctb, Some("v3")) => Ok(Self::Ctb(CtbVariant::V3)),
             (FormatKind::Ctb, Some("v4")) => Ok(Self::Ctb(CtbVariant::V4)),
             (FormatKind::Ctb, Some("v5")) => Ok(Self::Ctb(CtbVariant::PlainV5)),
-            (FormatKind::Ctb, Some("v5enc")) => Ok(Self::Ctb(CtbVariant::EncryptedV5)),
+            (FormatKind::Ctb, Some("v5-encrypted")) => Ok(Self::Ctb(CtbVariant::EncryptedV5)),
             (FormatKind::Cxdlp, Some("v2")) => Ok(Self::Cxdlp(CxdlpVersion::V2)),
             (FormatKind::Cxdlp, Some("v3")) => Ok(Self::Cxdlp(CxdlpVersion::V3)),
-            (FormatKind::Azf, Some(extension)) => AnycubicZipVariant::from_extension(extension)
-                .map(Self::AnycubicZip)
-                .ok_or_else(|| UnresolvedBinding {
-                    binding: binding.clone(),
-                }),
-            (FormatKind::Aff, Some(extension)) => AnycubicBinaryVariant::from_extension(extension)
-                .map(Self::AnycubicBinary)
-                .ok_or_else(|| UnresolvedBinding {
-                    binding: binding.clone(),
-                }),
+            (FormatKind::AnycubicZip, Some(extension)) => {
+                AnycubicZipVariant::from_extension(extension)
+                    .map(Self::AnycubicZip)
+                    .ok_or_else(|| UnresolvedBinding {
+                        binding: binding.clone(),
+                    })
+            }
+            (FormatKind::AnycubicBinary, Some(extension)) => {
+                AnycubicBinaryVariant::from_extension(extension)
+                    .map(Self::AnycubicBinary)
+                    .ok_or_else(|| UnresolvedBinding {
+                        binding: binding.clone(),
+                    })
+            }
             (FormatKind::Sl1, Some(extension)) => Sl1Variant::from_extension(extension)
                 .map(Self::Sl1)
                 .ok_or_else(|| UnresolvedBinding {
@@ -613,11 +617,11 @@ impl PrinterFileFormat {
             Self::Ctb(CtbVariant::V3) => (FormatKind::Ctb, "v3"),
             Self::Ctb(CtbVariant::V4) => (FormatKind::Ctb, "v4"),
             Self::Ctb(CtbVariant::PlainV5) => (FormatKind::Ctb, "v5"),
-            Self::Ctb(CtbVariant::EncryptedV5) => (FormatKind::Ctb, "v5enc"),
+            Self::Ctb(CtbVariant::EncryptedV5) => (FormatKind::Ctb, "v5-encrypted"),
             Self::Cxdlp(CxdlpVersion::V2) => (FormatKind::Cxdlp, "v2"),
             Self::Cxdlp(CxdlpVersion::V3) => (FormatKind::Cxdlp, "v3"),
-            Self::AnycubicZip(variant) => (FormatKind::Azf, variant.extension()),
-            Self::AnycubicBinary(variant) => (FormatKind::Aff, variant.extension()),
+            Self::AnycubicZip(variant) => (FormatKind::AnycubicZip, variant.extension()),
+            Self::AnycubicBinary(variant) => (FormatKind::AnycubicBinary, variant.extension()),
             Self::Sl1(variant) => (FormatKind::Sl1, variant.extension()),
             Self::Other(other) => {
                 let (family, version) = other.declared();
@@ -750,8 +754,12 @@ pub fn printer_file_family_from_path(path: &Path) -> Option<FormatKind> {
         "goo" => Some(FormatKind::Goo),
         "ctb" => Some(FormatKind::Ctb),
         "cxdlp" => Some(FormatKind::Cxdlp),
-        other if AnycubicZipVariant::from_extension(other).is_some() => Some(FormatKind::Azf),
-        other if AnycubicBinaryVariant::from_extension(other).is_some() => Some(FormatKind::Aff),
+        other if AnycubicZipVariant::from_extension(other).is_some() => {
+            Some(FormatKind::AnycubicZip)
+        }
+        other if AnycubicBinaryVariant::from_extension(other).is_some() => {
+            Some(FormatKind::AnycubicBinary)
+        }
         other if Sl1Variant::from_extension(other).is_some() => Some(FormatKind::Sl1),
         other if OtherFormat::ALL.iter().any(|f| f.extension() == other) => {
             Some(FormatKind::Unknown(other.to_owned()))
@@ -811,7 +819,7 @@ mod printer_file_format_tests {
             Ok(PrinterFileFormat::Goo(GooVersion::V3_0)),
         );
         assert_eq!(
-            resolve(FormatKind::Ctb, Some("V5ENC")),
+            resolve(FormatKind::Ctb, Some("V5-ENCRYPTED")),
             Ok(PrinterFileFormat::Ctb(CtbVariant::EncryptedV5)),
         );
     }
@@ -830,9 +838,9 @@ mod printer_file_format_tests {
     }
 
     #[test]
-    fn ctb_v5enc_is_the_encrypted_variant() {
+    fn ctb_v5_encrypted_is_the_encrypted_variant() {
         assert_eq!(
-            resolve(FormatKind::Ctb, Some("v5enc")),
+            resolve(FormatKind::Ctb, Some("v5-encrypted")),
             Ok(PrinterFileFormat::Ctb(CtbVariant::EncryptedV5)),
         );
     }
@@ -855,7 +863,7 @@ mod printer_file_format_tests {
             FormatKind::PngPerLayer,
             FormatKind::SvgPerLayer,
             FormatKind::SvgCombined,
-            FormatKind::Unknown("lumen".to_owned()),
+            FormatKind::Unknown("future_format".to_owned()),
         ] {
             let canonical = format.as_canonical().to_owned();
             let err = resolve(format, None).unwrap_err();
@@ -970,7 +978,10 @@ mod printer_file_format_tests {
             (PrinterFileFormat::Goo(GooVersion::V3_0), "goo@v3.0"),
             (PrinterFileFormat::Goo(GooVersion::V5_1), "goo@v5.1"),
             (PrinterFileFormat::Ctb(CtbVariant::PlainV5), "ctb@v5"),
-            (PrinterFileFormat::Ctb(CtbVariant::EncryptedV5), "ctb@v5enc"),
+            (
+                PrinterFileFormat::Ctb(CtbVariant::EncryptedV5),
+                "ctb@v5-encrypted",
+            ),
         ] {
             assert_eq!(format.to_string(), displayed);
             assert_eq!(format.binding().to_string(), displayed);
@@ -1139,7 +1150,7 @@ mod printer_file_format_tests {
 
     #[test]
     fn the_encrypted_ctb_wins_over_the_plain_one_in_either_order() {
-        for listed in [["v5", "v5enc"], ["v5enc", "v5"]] {
+        for listed in [["v5", "v5-encrypted"], ["v5-encrypted", "v5"]] {
             let declared = declared(&listed.map(|version| binding(FormatKind::Ctb, Some(version))));
 
             assert_eq!(
@@ -1153,7 +1164,7 @@ mod printer_file_format_tests {
     #[test]
     fn a_family_name_passes_over_the_other_families_listed() {
         let declared = declared(&[
-            binding(FormatKind::Ctb, Some("v5enc")),
+            binding(FormatKind::Ctb, Some("v5-encrypted")),
             binding(FormatKind::Goo, Some("v3.0")),
         ]);
 
@@ -1199,7 +1210,7 @@ mod printer_file_format_tests {
             let format = PrinterFileFormat::AnycubicZip(variant);
             let binding = format.binding();
 
-            assert_eq!(binding.format, FormatKind::Azf);
+            assert_eq!(binding.format, FormatKind::AnycubicZip);
             assert_eq!(
                 binding.version.as_ref().unwrap().as_str(),
                 format.extension()
@@ -1208,7 +1219,7 @@ mod printer_file_format_tests {
             let path = format!("plate.{}", format.extension());
             assert_eq!(
                 printer_file_family_from_path(Path::new(&path)),
-                Some(FormatKind::Azf),
+                Some(FormatKind::AnycubicZip),
             );
         }
     }
@@ -1219,7 +1230,7 @@ mod printer_file_format_tests {
             let format = PrinterFileFormat::AnycubicBinary(variant);
             let binding = format.binding();
 
-            assert_eq!(binding.format, FormatKind::Aff);
+            assert_eq!(binding.format, FormatKind::AnycubicBinary);
             assert_eq!(
                 binding.version.as_ref().unwrap().as_str(),
                 format.extension()
@@ -1228,17 +1239,17 @@ mod printer_file_format_tests {
             let path = format!("plate.{}", format.extension().to_uppercase());
             assert_eq!(
                 printer_file_family_from_path(Path::new(&path)),
-                Some(FormatKind::Aff),
+                Some(FormatKind::AnycubicBinary),
             );
         }
     }
 
     #[test]
     fn each_anycubic_family_names_only_its_own_extensions() {
-        assert!(resolve(FormatKind::Aff, Some("pwsz")).is_err());
-        assert!(resolve(FormatKind::Azf, Some("pwmx")).is_err());
+        assert!(resolve(FormatKind::AnycubicBinary, Some("pwsz")).is_err());
+        assert!(resolve(FormatKind::AnycubicZip, Some("pwmx")).is_err());
         assert_eq!(
-            resolve(FormatKind::Aff, Some("PWMX")),
+            resolve(FormatKind::AnycubicBinary, Some("PWMX")),
             Ok(PrinterFileFormat::AnycubicBinary(
                 AnycubicBinaryVariant::Pwmx
             )),

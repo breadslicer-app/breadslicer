@@ -49,10 +49,10 @@ has_camera = false
 
 const MATERIAL_TOML: &str = r#"
 [identity]
-id = "standard-405"
-brand = "Default"
+id = "generic-standard"
+brand = "Generic"
 family = "standard"
-name = "Standard 405nm"
+name = "Generic Standard"
 profile_version = "1.0.0"
 
 [intent]
