@@ -655,6 +655,10 @@ mod hollow_persist_tests {
             }],
             options: HollowOptions {
                 wall_mm: 3.1,
+                // The voxel and struts the version 1 document below holds.
+                voxel_mm: 0.65,
+                cell_mm: 4.24,
+                beam_mm: 0.35,
                 fill: 2,
                 // As hollows were made before #454.
                 min_width_mm: 0.0,

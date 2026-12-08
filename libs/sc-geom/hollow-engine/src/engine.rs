@@ -1,764 +1,621 @@
-//! The hollow's interface: a [`Session`] per model and grid, asked for a
-//! [`Session::preview`] (the cavity to see and put drains on) and an
-//! [`Session::apply`] (the printable hollow, drains cut).
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: MIT
+ */
+
+//! A model prepared for hollowing, and what it answers: the cavity to show,
+//! the hollow to print, what a drain would do.
 //!
-//! A session works in the model's own frame, so moving or turning the model
-//! keeps it; a new mesh, voxel or scale needs a new one. What it holds and
-//! how it answers:
-//!
-//! - one cavity per settings, kept: a preview builds it and the apply that
-//!   follows cuts the hollow from the very same mesh, vertex for vertex
-//!   (#29); drains are measured against it, so one that opens on screen
-//!   opens in the hollow;
-//! - the wall comes from exact distances to the model's triangles near its
-//!   surface (within the wall and [`WALL_BAND_MARGIN_VOXELS`] more), kept
-//!   and grown as thicker walls ask for more;
-//! - the cavity is the contour of those distances as they are: over exact
-//!   distances it is even already (#266, #29), and closed as it is made;
-//! - the grid built is reported ([`GridInfo`]), with why it is not the one
-//!   asked for: too fine for the resolution or the memory allowed, or too
-//!   coarse;
-//! - solid areas keep material: voxels, spheres or boxes in millimetres, or
-//!   a region drawn on screen (#179);
-//! - drains (see [`crate::drains`]): measured on the cavity's wall alone,
-//!   cut from the model and the wall, then from each infill beam on its
-//!   own, as beams overlap the wall and each other (#321); a drain clears
-//!   the infill members its channel reaches, whole (#339), and can make a
-//!   plug (#318);
-//! - volumes are read off the meshes.
+//! Preparing voxelizes the model once (what does not depend on the plan).
+//! A plan's cavity is then made once and kept, the last one only: showing
+//! it and carving it use the very same cavity, so the print is what the
+//! preview showed, triangle for triangle (#29). The exact wall distances are
+//! measured as far in as a plan needs and kept too; each plan reads them
+//! clamped to its own reach, so a plan never depends on the ones before it.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use rayon::prelude::*;
-
-pub use crate::drains::{
-    DEFAULT_PLUG_CLEARANCE_MM, DRAIN_INFILL_CLEARANCE_MM, DRAIN_OUTSIDE_PROTRUSION_MM,
-    DRAIN_PAST_WALL_MM, DrainDepth, DrainHole, DrainPlug, DrainReport,
-};
-pub use crate::request::{
-    BYTES_PER_CELL, DEFAULT_VOXEL_SIZE_MM, GRID_MEMORY_LIMIT_BYTES, GridInfo, GridRequest,
-    RESOLUTION_LIMIT, ResolutionBound,
-};
-
-use crate::cavity::{CavitySpec, ExactCavity, exact_cavity};
+use crate::cavity::{bodies, shape};
 use crate::control::{Cancelled, Control, Stage};
-use crate::drains::{clear_channels, drain_cutter, infill_cutter, measure, plug_cutter};
-use crate::grid::GridSpec;
+use crate::drains::{
+    DrainCheck, DrainSpec, Opening, PROBE_START_MM, Plug, SAME_SURFACE_MM, channel_cutter,
+    check_of, drain_line, drain_sides, opening_across, plug_cutter, strut_cutter,
+};
+use crate::grid::{GridAsk, GridReport, choose};
 use crate::hole::{CutError, intersect, subtract};
-use crate::infill::InfillMode;
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::request::chosen_grid;
+use crate::overlap::joined_parts;
+use crate::plan::{CavityPlan, Fill, KeepArea};
 use crate::shells::append;
-use crate::solid::LassoRegion;
+use crate::struts::{Builder, remove_reached_struts};
 use crate::surface::Surface;
 use crate::topology::{EdgeDefects, edge_defects, is_edge_manifold};
 use crate::volume::Volume;
 use crate::wall::WallDistances;
 
-/// The wall asked for when nothing else is.
-pub const DEFAULT_WALL_THICKNESS_MM: f32 = 2.0;
-/// How far past the wall distances are exact, in voxels: the contour reads a
-/// cell at most a cube's diagonal (√3 voxels) past the wall.
-pub const WALL_BAND_MARGIN_VOXELS: f32 = 2.0;
+/// How far in the wall distances prepare measures reach, in mm: the
+/// default wall and half the 2 mm narrowest channel the app keeps by default
+/// (#454), so the first preview of a model measures nothing more. A thicker
+/// wall measures on from there, as far as it needs.
+const PREPARED_REACH_MM: f32 = crate::plan::DEFAULT_WALL_MM + 1.0;
 
-/// What fills the hollow.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum HollowFill {
-    /// One empty cavity.
-    Cavity,
-    /// The cavity crossed by beams: a diagonal lattice, or pillars upright
-    /// in the session's frame (they turn with the model).
-    Infill {
-        pattern: InfillMode,
-        cell_mm: f32,
-        beam_radius_mm: f32,
-    },
+/// The band of wall distances, in cells, a cavity reaching `reach_mm` in
+/// needs.
+fn band_for(reach_mm: f32, cell_mm: f32) -> f32 {
+    reach_mm / cell_mm + BAND_SLACK_CELLS
 }
 
-/// Material the hollow keeps.
-#[derive(Debug, Clone, PartialEq)]
-pub enum SolidArea {
-    /// Cells of this session's grid, by index.
-    Voxels(Vec<usize>),
-    /// Every cell whose centre lies within `radius_mm` of `center`.
-    Sphere { center: [f32; 3], radius_mm: f32 },
-    /// Every cell whose centre lies in the box.
-    Box { min: [f32; 3], max: [f32; 3] },
-    /// What lies behind a curve drawn on screen (#179): the cells whose
-    /// centres it holds, with the cavity's wall laid on its surface.
-    Lasso(LassoRegion),
-}
+/// How many cells past the wall (and half the narrowest channel) the wall
+/// distances are measured exactly: the cavity surface is placed between cell
+/// centres up to a cell's diagonal (1.73 cells) apart, and the channel's
+/// sweep reads the field a cell beyond its centres; 3 covers both.
+const BAND_SLACK_CELLS: f32 = 3.0;
 
-/// What to hollow, whatever the grid.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HollowSettings {
-    pub fill: HollowFill,
-    pub wall_thickness_mm: f32,
-    pub solid_areas: Vec<SolidArea>,
-    /// The narrowest a channel of the cavity may be (#454); 0 keeps all.
-    pub min_cavity_width_mm: f32,
-}
-
-impl Default for HollowSettings {
-    fn default() -> Self {
-        Self {
-            fill: HollowFill::Cavity,
-            wall_thickness_mm: DEFAULT_WALL_THICKNESS_MM,
-            solid_areas: Vec::new(),
-            min_cavity_width_mm: 0.0,
-        }
-    }
-}
-
-/// Counts and volumes of a preview or a hollow.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct HollowStats {
-    pub grid: GridInfo,
-    pub wall_thickness_mm: f32,
+/// What a hollow counted.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct HollowCounts {
+    pub grid: GridReport,
+    pub wall_mm: f32,
     pub source_triangles: usize,
+    /// The shown wall and struts for a show; the whole result for a carve.
     pub output_triangles: usize,
-    /// Cells inside the model.
-    pub occupied_voxels: usize,
-    /// Cells the hollow empties.
-    pub removed_voxels: usize,
-    /// `removed_voxels` times a cell's volume.
-    pub voxel_removed_volume_mm3: f64,
+    /// Cells whose centre is inside the model.
+    pub inside_cells: usize,
+    /// Cells whose centre is inside the cavity; 0: no room to hollow (#448).
+    pub cavity_cells: usize,
+    pub cavity_cells_volume_mm3: f64,
     pub source_volume_mm3: f64,
-    /// What the cavity's surface encloses (the infill not taken off).
+    /// What the cavity surface encloses (struts not taken off).
     pub cavity_volume_mm3: f64,
-    /// A hollow's own volume.
-    pub output_volume_mm3: Option<f64>,
-    /// The resin a hollow saves: the model's volume less its own.
-    pub removed_volume_mm3: Option<f64>,
+    /// A carve's: the result's volume.
+    pub result_volume_mm3: Option<f64>,
+    /// A carve's: the source's volume less the result's.
+    pub resin_saved_mm3: Option<f64>,
 }
 
-/// The cavity [`Session::preview`] shows: the one [`Session::apply`] cuts
-/// the hollow from with the same settings.
-#[derive(Debug, Clone)]
-pub struct HollowPreview {
-    /// The cavity's wall, facing into the cavity.
-    pub cavity: IndexedMesh,
-    pub infill: Option<IndexedMesh>,
-    pub blocked_voxel_centers: Vec<f32>,
-    pub blocked_voxel_indices: Vec<u32>,
-    pub stats: HollowStats,
+/// The cavity to show.
+#[derive(Clone, Debug)]
+pub struct CavityView {
+    /// The cavity's surface, facing into it.
+    pub wall: IndexedMesh,
+    pub struts: Option<IndexedMesh>,
+    pub counts: HollowCounts,
 }
 
-/// The printable hollow [`Session::apply`] makes.
-#[derive(Debug, Clone)]
-pub struct HollowApplied {
-    /// Closed: the model, the cavity's wall (and infill), drains cut.
+/// The hollow to print.
+#[derive(Clone, Debug)]
+pub struct Carved {
+    /// Printable, edge-manifold.
     pub mesh: IndexedMesh,
-    /// The cavity's wall (and infill), facing in: the preview's, as it was.
+    /// The view's wall and struts, joined, before any drain.
     pub cavity: IndexedMesh,
-    pub drains: Vec<DrainReport>,
-    /// One for each drain cut that asked for a plug, in drain order.
-    pub plugs: Vec<DrainPlug>,
-    pub stats: HollowStats,
+    /// One per drain asked, in order.
+    pub drains: Vec<DrainCheck>,
+    /// One per drain that opens and asked for a plug, in drain order.
+    pub plugs: Vec<Plug>,
+    pub counts: HollowCounts,
 }
 
 /// Why a hollow could not be made.
-#[derive(Debug, Clone, PartialEq)]
-pub enum HollowError {
+#[derive(Clone, PartialEq, Debug)]
+pub enum HollowFailure {
     Cancelled,
-    /// The mesh has no triangles.
-    EmptyMesh,
-    /// The grid would have more cells than the caller allows.
+    NoTriangles,
     GridTooLarge {
         cells: usize,
         limit_cells: usize,
     },
-    /// The hollow would not be closed: usually an open or self-crossing
-    /// model.
+    /// The model, or the result, is not closed.
     NotClosed(EdgeDefects),
-    /// Drain `index` could not be cut.
-    Drain {
+    /// Drain `index` (from 0) could not be cut.
+    DrainCut {
         index: usize,
         error: CutError,
     },
 }
 
-impl std::fmt::Display for HollowError {
+impl std::fmt::Display for HollowFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HollowError::Cancelled => f.write_str("cancelled"),
-            HollowError::EmptyMesh => f.write_str("the mesh has no triangles"),
-            HollowError::GridTooLarge { cells, limit_cells } => write!(
+            HollowFailure::Cancelled => write!(f, "The hollow was cancelled."),
+            HollowFailure::NoTriangles => write!(f, "The model has no triangles to hollow."),
+            HollowFailure::GridTooLarge { cells, limit_cells } => write!(
                 f,
-                "the voxel grid would have {cells} cells (limit {limit_cells})"
+                "The model needs a grid of {cells} cells to hollow, more than the {limit_cells} allowed."
             ),
-            HollowError::NotClosed(d) => write!(f, "the hollow mesh is not closed ({d:?})"),
-            HollowError::Drain { index, error } => write!(f, "drain {}: {error}", index + 1),
-        }
-    }
-}
-
-impl std::error::Error for HollowError {}
-
-impl From<Cancelled> for HollowError {
-    fn from(_: Cancelled) -> Self {
-        HollowError::Cancelled
-    }
-}
-
-/// A cavity as a session keeps it, with what drains are measured on (built
-/// the first time one is) and the infill the last drains asked for cleared.
-#[derive(Debug)]
-struct BuiltCavity {
-    exact: ExactCavity,
-    /// The wall and the infill as one mesh, when there is infill.
-    with_infill: OnceLock<IndexedMesh>,
-    /// The wall's surface, for measuring drains.
-    tree: OnceLock<Surface>,
-    /// The infill with the channels of the drains asked for last (#339), and
-    /// those drains: a preview's, which the apply after it reuses.
-    drained: Mutex<Option<(Vec<DrainHole>, Arc<IndexedMesh>)>>,
-}
-
-impl BuiltCavity {
-    fn new(exact: ExactCavity) -> Self {
-        Self {
-            exact,
-            with_infill: OnceLock::new(),
-            tree: OnceLock::new(),
-            drained: Mutex::new(None),
-        }
-    }
-
-    /// The cavity the hollow carries: the wall, and the infill.
-    fn surface(&self) -> &IndexedMesh {
-        match &self.exact.infill {
-            None => &self.exact.wall,
-            Some(infill) => self
-                .with_infill
-                .get_or_init(|| self.exact.wall.joined(infill)),
-        }
-    }
-
-    /// The wall and its surface, which a drain opens into: the infill is left
-    /// out, since its beams reach into the wall (#321).
-    fn drain_target(&self) -> (&IndexedMesh, &Surface) {
-        let wall = &self.exact.wall;
-        (wall, self.tree.get_or_init(|| Surface::new(wall)))
-    }
-}
-
-/// The model as a hollow carries it, and what keeps it from being closed.
-#[derive(Debug, Clone)]
-struct SourceShell {
-    /// `None` when that is the session's model as it is.
-    mesh: Option<IndexedMesh>,
-    defects: EdgeDefects,
-}
-
-impl SourceShell {
-    /// The model welded (a hair at first, a little more while hairline
-    /// cracks stay and nothing else is wrong), unless it is closed as it is
-    /// and welding would open it (by dropping a triangle with no area).
-    fn of(source: &IndexedMesh) -> Self {
-        let own = edge_defects(source);
-        let mut welded = source.welded(1e-6);
-        let mut defects = edge_defects(&welded);
-        let only_cracks = |d: &EdgeDefects| d.open > 0 && d.crowded == 0 && d.same_way == 0;
-        if only_cracks(&defects) {
-            for fraction in [2e-6_f32, 5e-6, 1e-5] {
-                let wider = source.welded(fraction);
-                let found = edge_defects(&wider);
-                if found.is_clean() {
-                    (welded, defects) = (wider, found);
-                    break;
-                }
+            HollowFailure::NotClosed(defects) => write!(
+                f,
+                "The model is not closed, so it cannot be hollowed ({defects:?}). Repair it first."
+            ),
+            HollowFailure::DrainCut { index, error } => {
+                write!(f, "Drain {} could not be cut: {error}.", index + 1)
             }
         }
-        if !defects.is_clean() && own.is_clean() {
-            return Self {
-                mesh: None,
-                defects: own,
-            };
-        }
-        // A closed, compact model welds to itself, numbered anew: keep it.
-        let unchanged = own.is_clean()
-            && defects.is_clean()
-            && welded.triangles.len() == source.triangles.len()
-            && welded.positions.len() == source.positions.len();
-        Self {
-            mesh: (!unchanged).then_some(welded),
-            defects,
-        }
     }
 }
 
-/// A model in voxels, ready for any number of previews and hollows.
+impl std::error::Error for HollowFailure {}
+
+impl From<Cancelled> for HollowFailure {
+    fn from(_: Cancelled) -> Self {
+        HollowFailure::Cancelled
+    }
+}
+
+/// A plan's cavity, as made once and kept.
 #[derive(Debug)]
-pub struct Session {
-    volume: Volume,
-    grid: GridInfo,
-    source_volume_mm3: f64,
-    /// Whether the model's parts overlapped and are hollowed as one solid,
-    /// their union (#453).
-    joined_parts: bool,
-    /// The exact wall distances measured so far, for the widest band asked:
-    /// they only grow, and a narrower wall reads them cut to its band, so a
-    /// result never depends on what came before.
-    wall: Mutex<Option<Arc<WallDistances>>>,
-    /// The cavity built last and the settings it was built for.
-    cavity: Mutex<Option<(HollowSettings, Arc<BuiltCavity>)>>,
-    /// The model as hollows carry it, made on the first one.
-    shell: OnceLock<SourceShell>,
+pub(crate) struct ShapedCavity {
+    wall: IndexedMesh,
+    struts: Option<IndexedMesh>,
+    cells: usize,
+    volume_mm3: f64,
+    /// The wall's tree, for drains (and struts), built when first needed.
+    wall_tree: OnceLock<Surface>,
 }
 
-impl Clone for Session {
-    fn clone(&self) -> Self {
-        Self {
-            volume: self.volume.clone(),
-            grid: self.grid,
-            source_volume_mm3: self.source_volume_mm3,
-            joined_parts: self.joined_parts,
-            wall: Mutex::new(self.measured_wall()),
-            cavity: Mutex::new(self.cached_cavity()),
-            shell: self.shell.clone(),
+impl ShapedCavity {
+    fn tree(&self) -> &Surface {
+        self.wall_tree.get_or_init(|| Surface::new(&self.wall))
+    }
+
+    /// What drains are measured against: the wall, without struts, and its
+    /// tree.
+    pub(crate) fn drain_target(&self) -> (&IndexedMesh, &Surface) {
+        (&self.wall, self.tree())
+    }
+
+    /// The wall and struts, joined.
+    fn joined(&self) -> IndexedMesh {
+        match &self.struts {
+            Some(struts) => self.wall.joined(struts),
+            None => self.wall.clone(),
         }
     }
 }
 
-impl Session {
-    /// Puts `mesh` (in a frame of physical millimetres) in voxels of about
-    /// the size `request` asks. `max_cells`, when given, refuses a larger
-    /// grid before making it. A model whose parts overlap is hollowed as
-    /// their union (#453, [`Session::joined_parts`]).
-    pub fn build(
+/// A model ready to be hollowed, as many times and ways as asked.
+#[derive(Debug)]
+pub struct HollowModel {
+    volume: Volume,
+    grid: GridReport,
+    joined: bool,
+    /// The solid part each cell belongs to.
+    bodies: Vec<u32>,
+    /// What keeps the source from being closed, worked out at the first
+    /// carve.
+    defects: OnceLock<EdgeDefects>,
+    /// The wall distances prepare measured, out to [`PREPARED_REACH_MM`].
+    first_band: Arc<WallDistances>,
+    source_volume_mm3: f64,
+    /// The widest band of exact wall distances measured so far.
+    wall: Mutex<Option<Arc<WallDistances>>>,
+    /// The last plan's cavity.
+    cavity: Mutex<Option<(CavityPlan, Arc<ShapedCavity>)>>,
+}
+
+/// The surfaces a ray from `origin` along `dir` crosses, one distance each.
+fn surfaces_along(tree: &Surface, origin: Vec3, dir: Vec3) -> Vec<f32> {
+    let mut out: Vec<f32> = Vec::new();
+    for t in tree.distances(origin, dir) {
+        if out.last().is_none_or(|&last| t - last > SAME_SURFACE_MM) {
+            out.push(t);
+        }
+    }
+    out
+}
+
+impl HollowModel {
+    /// Prepares `mesh` (closed, facing out, millimetres) on the grid `ask`
+    /// asks for, failing before allocating it when it would hold more than
+    /// `max_cells` cells.
+    pub fn prepare(
         mesh: IndexedMesh,
-        request: &GridRequest,
+        ask: &GridAsk,
         max_cells: Option<usize>,
         ctl: Control<'_>,
-    ) -> Result<Self, HollowError> {
-        if mesh.triangles.is_empty() || mesh.positions.is_empty() {
-            return Err(HollowError::EmptyMesh);
+    ) -> Result<Self, HollowFailure> {
+        if mesh.triangles.is_empty() {
+            return Err(HollowFailure::NoTriangles);
         }
-        let (mesh, joined_parts) = match crate::overlap::joined_parts(&mesh) {
+        ctl.check()?;
+        let (source, joined) = match joined_parts(&mesh) {
             Some(union) => (union, true),
             None => (mesh, false),
         };
-        let bbox = mesh.bbox();
-        let (voxel_mm, resolution, bound) = chosen_grid(&bbox, request);
-        let cells = GridSpec::for_bbox_with_voxel(&bbox, voxel_mm).cell_count();
-        if let Some(limit_cells) = max_cells.filter(|&limit| cells > limit) {
-            return Err(HollowError::GridTooLarge { cells, limit_cells });
+        let bbox = source.bbox();
+        let extent = bbox.max.sub(bbox.min);
+        let longest = extent.x.max(extent.y).max(extent.z);
+        if !(longest.is_finite() && longest > 0.0) {
+            return Err(HollowFailure::NoTriangles);
         }
-        let source_volume_mm3 = mesh.signed_volume();
-        let volume = Volume::build(mesh, voxel_mm, ctl)?;
-        let grid = GridInfo::of(&volume.grid(), request.voxel_size_mm, resolution, bound);
+        let (_, grid) = choose(&bbox, ask, max_cells).map_err(|e| HollowFailure::GridTooLarge {
+            cells: e.cells,
+            limit_cells: e.limit_cells,
+        })?;
+        let source_volume_mm3 = source.signed_volume();
+        let volume = Volume::build(source, grid.cell_mm, ctl)?;
+        ctl.stage(Stage::Wall)?;
+        // The solid parts are labelled on one core while the others measure.
+        let (first_band, bodies) = rayon::join(
+            || {
+                WallDistances::measure(
+                    &volume,
+                    band_for(PREPARED_REACH_MM, grid.cell_mm),
+                    None,
+                    ctl,
+                )
+            },
+            || bodies(&volume, ctl),
+        );
+        let first_band = Arc::new(first_band?);
+        let bodies = bodies?;
         Ok(Self {
             volume,
             grid,
+            joined,
+            bodies,
+            defects: OnceLock::new(),
+            first_band,
             source_volume_mm3,
-            joined_parts,
             wall: Mutex::new(None),
             cavity: Mutex::new(None),
-            shell: OnceLock::new(),
         })
     }
 
-    pub fn grid(&self) -> &GridInfo {
+    pub fn grid(&self) -> &GridReport {
         &self.grid
     }
 
-    /// The model's voxels.
-    pub fn inner(&self) -> &Volume {
+    pub fn volume(&self) -> &Volume {
         &self.volume
     }
 
-    pub fn source_mesh(&self) -> &IndexedMesh {
+    /// The mesh hollowed: the union of the model's parts when they overlapped
+    /// (#453), the model as given otherwise.
+    pub fn source(&self) -> &IndexedMesh {
         self.volume.source_mesh()
     }
 
-    /// Whether the model's parts overlapped and the hollow is of their
-    /// union (#453).
-    pub fn joined_parts(&self) -> bool {
-        self.joined_parts
+    /// Whether overlapping parts were joined before hollowing (#453).
+    pub fn parts_were_joined(&self) -> bool {
+        self.joined
     }
 
-    fn cached_cavity(&self) -> Option<(HollowSettings, Arc<BuiltCavity>)> {
-        self.cavity
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    /// The cavity `plan` makes, to show.
+    pub fn show(&self, plan: &CavityPlan, ctl: Control<'_>) -> Result<CavityView, HollowFailure> {
+        self.show_with_drains(plan, &[], ctl)
     }
 
-    fn measured_wall(&self) -> Option<Arc<WallDistances>> {
-        self.wall
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// The cavity of `settings`: the one kept if it was built for them, else
-    /// built now and kept instead. Its stages are reported either way.
-    fn cavity(
+    /// The cavity `plan` makes, its struts without those `drains` take away
+    /// (#339), as the carve with those drains will have them.
+    pub fn show_with_drains(
         &self,
-        settings: &HollowSettings,
+        plan: &CavityPlan,
+        drains: &[DrainSpec],
         ctl: Control<'_>,
-    ) -> Result<Arc<BuiltCavity>, Cancelled> {
-        if let Some((built_for, kept)) = self.cached_cavity()
-            && built_for == *settings
-        {
-            for stage in [Stage::Wall, Stage::Keep, Stage::Contour] {
-                ctl.stage(stage)?;
+    ) -> Result<CavityView, HollowFailure> {
+        let cavity = self.cavity_for(plan, ctl)?;
+        let struts = cavity.struts.as_ref().map(|struts| {
+            if drains.is_empty() {
+                return struts.clone();
             }
-            return Ok(kept);
-        }
-        // A narrowest channel reads how far past the wall the cavity goes.
-        let reach = settings.wall_thickness_mm + 0.5 * settings.min_cavity_width_mm.max(0.0);
-        let distances = self.wall_distances(reach, ctl)?;
-        let exact = exact_cavity(&self.volume, &self.options(settings), &distances, ctl)?;
-        let built = Arc::new(BuiltCavity::new(exact));
-        *self.cavity.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((settings.clone(), built.clone()));
-        Ok(built)
+            let cutters: Vec<_> = drains
+                .iter()
+                .enumerate()
+                .filter_map(|(index, spec)| {
+                    let check = self.check_on(&cavity, spec);
+                    check.opens.then(|| (index, strut_cutter(spec, &check)))
+                })
+                .collect();
+            remove_reached_struts(struts, &cutters, cavity.drain_target())
+        });
+        let output =
+            cavity.wall.triangle_count() + struts.as_ref().map_or(0, |s| s.triangle_count());
+        Ok(CavityView {
+            wall: cavity.wall.clone(),
+            struts,
+            counts: self.counts(plan, &cavity, output, None),
+        })
     }
 
-    /// The wall distances a wall `wall_mm` thick reads, in voxels: exact
-    /// within it and [`WALL_BAND_MARGIN_VOXELS`] more. A band once measured
-    /// is kept; a wider one measures only the cells it adds, a narrower one
-    /// reads the kept band cut to it.
-    fn wall_distances(&self, wall_mm: f32, ctl: Control<'_>) -> Result<Vec<f32>, Cancelled> {
-        ctl.stage(Stage::Wall)?;
-        let band = wall_mm.max(0.2) / self.grid.voxel_mm + WALL_BAND_MARGIN_VOXELS;
-        let kept = self.measured_wall();
-        let distances = match kept {
-            Some(kept) if kept.band() >= band => kept,
-            kept => {
-                // Whole voxels: dragging the wall measures in fewer steps.
-                let fresh = Arc::new(WallDistances::measure(
-                    &self.volume,
-                    band.ceil(),
-                    kept.as_deref(),
-                    ctl,
-                )?);
-                let mut slot = self.wall.lock().unwrap_or_else(PoisonError::into_inner);
-                if slot.as_ref().is_none_or(|k| k.band() < fresh.band()) {
-                    *slot = Some(fresh.clone());
+    /// The hollow `plan` makes, with `drains` cut: the source, the cavity of
+    /// [`HollowModel::show`] and its struts, every drain measured on that
+    /// hollow before any is cut.
+    pub fn carve(
+        &self,
+        plan: &CavityPlan,
+        drains: &[DrainSpec],
+        ctl: Control<'_>,
+    ) -> Result<Carved, HollowFailure> {
+        let cavity = self.cavity_for(plan, ctl)?;
+        ctl.stage(Stage::Join)?;
+        let defects = *self.defects.get_or_init(|| edge_defects(self.source()));
+        if !defects.is_clean() {
+            return Err(HollowFailure::NotClosed(defects));
+        }
+        let joined = cavity.joined();
+        let checks: Vec<DrainCheck> = drains
+            .iter()
+            .map(|spec| self.check_on(&cavity, spec))
+            .collect();
+        let mut plugs = Vec::new();
+        let opened: Vec<usize> = (0..drains.len()).filter(|&i| checks[i].opens).collect();
+        let mesh = if drains.is_empty() {
+            self.source().joined(&joined)
+        } else {
+            ctl.stage(Stage::Drains)?;
+            if opened.is_empty() {
+                self.source().joined(&joined)
+            } else {
+                let body = self.source().joined(&cavity.wall);
+                for &index in &opened {
+                    let spec = &drains[index];
+                    if let Some(clearance) = spec.plug_clearance_mm {
+                        ctl.check()?;
+                        let cutter = plug_cutter(spec, &checks[index], clearance);
+                        let mesh = intersect(&body, &cutter).ok().filter(|plug| {
+                            !plug.triangles.is_empty()
+                                && is_edge_manifold(plug)
+                                && plug.signed_volume() > 0.0
+                        });
+                        plugs.push(Plug { drain: index, mesh });
+                    }
                 }
-                fresh
+                let mut mesh = body;
+                for &index in &opened {
+                    ctl.check()?;
+                    let cutter = channel_cutter(&drains[index], &checks[index]);
+                    mesh = subtract(&mesh, &cutter)
+                        .map_err(|error| HollowFailure::DrainCut { index, error })?;
+                }
+                if let Some(struts) = &cavity.struts {
+                    ctl.check()?;
+                    let cutters: Vec<_> = opened
+                        .iter()
+                        .map(|&i| (i, strut_cutter(&drains[i], &checks[i])))
+                        .collect();
+                    append(
+                        &mut mesh,
+                        &remove_reached_struts(struts, &cutters, cavity.drain_target()),
+                    );
+                }
+                mesh
             }
         };
-        Ok(distances.clamped(band))
+        ctl.stage(Stage::Check)?;
+        let defects = edge_defects(&mesh);
+        if !defects.is_clean() {
+            return Err(HollowFailure::NotClosed(defects));
+        }
+        let result = mesh.signed_volume();
+        let counts = self.counts(plan, &cavity, mesh.triangle_count(), Some(result));
+        Ok(Carved {
+            mesh,
+            cavity: joined,
+            drains: checks,
+            plugs,
+            counts,
+        })
     }
 
-    /// What `hole` would do on the hollow of `settings`, measured as
-    /// [`Session::apply`] measures it: a drain reported as missing the
-    /// cavity is left out, one that reaches it is cut. Quick enough to ask
-    /// on every frame (a few dozen rays). `None` while the session holds no
-    /// cavity for `settings`: this never builds one.
-    pub fn drain_report(&self, settings: &HollowSettings, hole: &DrainHole) -> Option<DrainReport> {
-        let (built_for, built) = self.cached_cavity()?;
-        (built_for == *settings).then(|| self.measure(settings, &built, hole))
+    /// What `drain` does on the cavity of `plan`, as a carve would cut it;
+    /// `None` when that cavity is not the one kept (nothing is built here).
+    pub fn check_drain(&self, plan: &CavityPlan, drain: &DrainSpec) -> Option<DrainCheck> {
+        let cavity = self.cached(plan)?;
+        Some(self.check_on(&cavity, drain))
     }
 
-    /// Makes ready what [`Session::drain_report`] reads on the cavity of
-    /// `settings`, if the session holds it, so the first ask is as quick as
-    /// the rest. Whether it holds it.
-    pub fn prepare_drain_reports(&self, settings: &HollowSettings) -> bool {
-        match self.cached_cavity() {
-            Some((built_for, built)) if built_for == *settings => {
-                built.drain_target();
+    /// Builds what drain checks on the cavity of `plan` need (its tree), and
+    /// says whether that cavity is the one kept.
+    pub fn warm_drain_checks(&self, plan: &CavityPlan) -> bool {
+        match self.cached(plan) {
+            Some(cavity) => {
+                cavity.tree();
                 true
             }
-            _ => false,
+            None => false,
         }
     }
 
-    fn measure(
-        &self,
-        settings: &HollowSettings,
-        built: &BuiltCavity,
-        hole: &DrainHole,
-    ) -> DrainReport {
-        measure(
-            hole,
-            settings.wall_thickness_mm,
-            self.volume.source_surface(),
-            built.drain_target().1,
-        )
+    fn cached(&self, plan: &CavityPlan) -> Option<Arc<ShapedCavity>> {
+        let slot = self.cavity.lock().unwrap_or_else(|e| e.into_inner());
+        slot.as_ref()
+            .filter(|(kept, _)| kept == plan)
+            .map(|(_, cavity)| cavity.clone())
     }
 
-    /// The cells of this grid inside the model that `area` covers.
-    pub fn solid_area_voxels(&self, area: &SolidArea) -> Vec<usize> {
-        let grid = self.volume.grid();
-        let covers: Box<dyn Fn(Vec3) -> bool + Send + Sync> = match area {
-            SolidArea::Voxels(cells) => {
-                return cells
-                    .iter()
-                    .copied()
-                    .filter(|&i| self.volume.is_solid(i))
-                    .collect();
+    /// The cavity of `plan`: the one kept, or one made now, which is then
+    /// kept. Reports the stages a cavity goes through either way.
+    fn cavity_for(
+        &self,
+        plan: &CavityPlan,
+        ctl: Control<'_>,
+    ) -> Result<Arc<ShapedCavity>, HollowFailure> {
+        let struts = matches!(plan.fill, Fill::Struts { .. });
+        ctl.stage(Stage::Wall)?;
+        if let Some(cavity) = self.cached(plan) {
+            ctl.stage(Stage::Keep)?;
+            ctl.stage(Stage::Contour)?;
+            if struts {
+                ctl.stage(Stage::Infill)?;
             }
-            SolidArea::Sphere { center, radius_mm } => {
-                let c = Vec3::new(center[0], center[1], center[2]);
-                let r2 = radius_mm * radius_mm;
-                Box::new(move |p: Vec3| {
-                    let d = p.sub(c);
-                    d.dot(d) <= r2
-                })
-            }
-            SolidArea::Box { min, max } => {
-                let (lo, hi) = (*min, *max);
-                Box::new(move |p: Vec3| {
-                    let p = p.to_array();
-                    (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k])
-                })
-            }
-            SolidArea::Lasso(region) => match region.prepared() {
-                Some(region) => Box::new(move |p: Vec3| region.contains(p)),
-                None => return Vec::new(),
-            },
+            return Ok(cavity);
+        }
+        let cell = self.grid.cell_mm;
+        let wall_mm = if plan.wall_mm.is_finite() {
+            plan.wall_mm.max(0.0)
+        } else {
+            0.0
         };
-        (0..grid.cell_count())
-            .into_par_iter()
-            .filter(|&i| {
-                self.volume.is_solid(i) && {
-                    let (x, y, z) = grid.coords(i);
-                    covers(grid.center_world(x, y, z))
+        let channel = if plan.min_channel_mm.is_finite() {
+            plan.min_channel_mm.max(0.0)
+        } else {
+            0.0
+        };
+        let band = band_for(wall_mm + 0.5 * channel, cell);
+        let distances = self.wall_distances(band, ctl)?;
+        let dist = distances.clamped(band);
+        drop(distances);
+        let areas: Vec<KeepArea> = plan.keep_solid.iter().filter_map(KeepArea::of).collect();
+        let plan_read = CavityPlan {
+            wall_mm,
+            min_channel_mm: channel,
+            ..plan.clone()
+        };
+        let bodies = || -> Result<&[u32], Cancelled> { Ok(&self.bodies) };
+        let struts_asked = matches!(plan.fill, Fill::Struts { .. });
+        let shaped = shape(
+            &self.volume,
+            bodies,
+            &dist,
+            &plan_read,
+            &areas,
+            struts_asked,
+            ctl,
+        )?;
+        drop(dist);
+        let volume_mm3 = -shaped.wall.signed_volume();
+        let cavity = ShapedCavity {
+            wall: shaped.wall,
+            struts: None,
+            cells: shaped.cells,
+            volume_mm3,
+            wall_tree: OnceLock::new(),
+        };
+        let cavity = match plan.fill {
+            Fill::Empty => cavity,
+            Fill::Struts {
+                style,
+                spacing_mm,
+                radius_mm,
+            } => {
+                ctl.stage(Stage::Infill)?;
+                let built = Builder {
+                    style,
+                    spacing_mm,
+                    radius_mm,
+                    wall_mm,
+                    cavity: &cavity.wall,
+                    field: shaped.field.as_deref().unwrap_or(&[]),
+                    grid: self.volume.grid(),
+                    source_tree: self.volume.source_surface(),
+                    areas: &areas,
                 }
-            })
-            .collect()
-    }
-
-    /// What the cavity of `settings` is made to.
-    pub(crate) fn options(&self, settings: &HollowSettings) -> CavitySpec {
-        let mut blocked: Vec<usize> = settings
-            .solid_areas
-            .iter()
-            .flat_map(|area| self.solid_area_voxels(area))
-            .collect();
-        blocked.sort_unstable();
-        blocked.dedup();
-        let infill = match settings.fill {
-            HollowFill::Cavity => None,
-            HollowFill::Infill {
-                pattern,
-                cell_mm,
-                beam_radius_mm,
-            } => Some((pattern, cell_mm, beam_radius_mm)),
-        };
-        let solid_regions = settings
-            .solid_areas
-            .iter()
-            .filter_map(|area| match area {
-                SolidArea::Lasso(region) => Some(region.clone()),
-                _ => None,
-            })
-            .collect();
-        CavitySpec {
-            wall_mm: settings.wall_thickness_mm,
-            blocked,
-            infill,
-            min_width_mm: settings.min_cavity_width_mm.max(0.0),
-            solid_regions,
-        }
-    }
-
-    fn stats(
-        &self,
-        settings: &HollowSettings,
-        removed_voxels: usize,
-        output_triangles: usize,
-        cavity: &IndexedMesh,
-    ) -> HollowStats {
-        let cell = (self.grid.voxel_mm as f64).powi(3);
-        HollowStats {
-            grid: self.grid,
-            wall_thickness_mm: settings.wall_thickness_mm,
-            source_triangles: self.source_mesh().triangle_count(),
-            output_triangles,
-            occupied_voxels: self.volume.occupied_voxels(),
-            removed_voxels,
-            voxel_removed_volume_mm3: removed_voxels as f64 * cell,
-            source_volume_mm3: self.source_volume_mm3,
-            // The wall faces into the cavity: its volume comes out negative.
-            cavity_volume_mm3: -cavity.signed_volume(),
-            output_volume_mm3: None,
-            removed_volume_mm3: None,
-        }
-    }
-
-    /// The cavity `settings` carve, as [`Session::apply`] cuts it.
-    pub fn preview(
-        &self,
-        settings: &HollowSettings,
-        ctl: Control<'_>,
-    ) -> Result<HollowPreview, HollowError> {
-        self.preview_with_drains(settings, &[], ctl)
-    }
-
-    /// [`Session::preview`] with `drains` in place: the infill shows the
-    /// channels they clear (#339), as the hollow will have it. When that
-    /// clearing fails the infill shows whole, and the apply says why.
-    pub fn preview_with_drains(
-        &self,
-        settings: &HollowSettings,
-        drains: &[DrainHole],
-        ctl: Control<'_>,
-    ) -> Result<HollowPreview, HollowError> {
-        let built = self.cavity(settings, ctl)?;
-        let exact = &built.exact;
-        let mut infill = exact.infill.clone();
-        if infill.is_some() && !drains.is_empty() {
-            let reports: Vec<DrainReport> = drains
-                .iter()
-                .map(|hole| self.measure(settings, &built, hole))
-                .collect();
-            match self.drained_infill(&built, drains, &reports, ctl) {
-                Ok(Some(cleared)) => infill = Some(cleared.as_ref().clone()),
-                Ok(None) | Err(HollowError::Drain { .. }) => {}
-                Err(other) => return Err(other),
+                .build(ctl)?;
+                ShapedCavity {
+                    struts: Some(built),
+                    ..cavity
+                }
             }
-        }
-        Ok(HollowPreview {
-            cavity: exact.wall.clone(),
-            infill,
-            blocked_voxel_centers: exact.blocked_voxel_centers.clone(),
-            blocked_voxel_indices: exact.blocked_voxel_indices.clone(),
-            stats: self.stats(
-                settings,
-                exact.removed_voxels,
-                exact.wall.triangle_count(),
-                &exact.wall,
-            ),
-        })
+        };
+        let cavity = Arc::new(cavity);
+        *self.cavity.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((plan.clone(), cavity.clone()));
+        Ok(cavity)
     }
 
-    /// The infill of `built` with the channels of `drains` (as `reports`
-    /// measured them) cleared, kept for the next ask with the same drains.
-    /// `None` without infill or when no drain opens.
-    fn drained_infill(
-        &self,
-        built: &BuiltCavity,
-        drains: &[DrainHole],
-        reports: &[DrainReport],
-        ctl: Control<'_>,
-    ) -> Result<Option<Arc<IndexedMesh>>, HollowError> {
-        let Some(infill) = built.exact.infill.as_ref() else {
-            return Ok(None);
-        };
-        let channels: Vec<_> = drains
-            .iter()
-            .zip(reports)
-            .enumerate()
-            .filter(|(_, (_, report))| report.reaches_cavity)
-            .map(|(i, (hole, report))| (i, infill_cutter(hole, report)))
-            .collect();
-        if channels.is_empty() {
-            return Ok(None);
+    /// The exact wall distances out to `band` cells: the band kept when it
+    /// reaches that far, else measured now (from the one kept) and kept.
+    fn wall_distances(&self, band: f32, ctl: Control<'_>) -> Result<Arc<WallDistances>, Cancelled> {
+        if self.first_band.band() >= band {
+            return Ok(self.first_band.clone());
         }
+        let kept = self.wall.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(kept) = &kept
+            && kept.band() >= band
         {
-            let kept = built.drained.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((for_drains, cleared)) = kept.as_ref()
-                && for_drains == drains
-            {
-                return Ok(Some(cleared.clone()));
-            }
+            return Ok(kept.clone());
         }
-        ctl.check()?;
-        let cleared = Arc::new(clear_channels(infill, &channels, built.drain_target()));
-        *built.drained.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((drains.to_vec(), cleared.clone()));
-        Ok(Some(cleared))
+        let kept = kept.or_else(|| Some(self.first_band.clone()));
+        let measured = Arc::new(WallDistances::measure(
+            &self.volume,
+            band,
+            kept.as_deref(),
+            ctl,
+        )?);
+        let mut slot = self.wall.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_none_or(|old| old.band() < band) {
+            *slot = Some(measured.clone());
+        }
+        Ok(measured)
     }
 
-    /// The printable hollow with `drains` cut, or why it cannot be made.
-    pub fn apply(
+    /// Where `spec` meets `cavity` through the model's solid, if it does.
+    fn opening_on(&self, cavity: &ShapedCavity, spec: &DrainSpec, sides: usize) -> Option<Opening> {
+        let (center, axis) = drain_line(spec)?;
+        let start = center.sub(axis.scale(PROBE_START_MM));
+        let skin = surfaces_along(self.volume.source_surface(), start, axis);
+        // The ray starts outside the model and enters it near the click.
+        let entry = *skin.first()?;
+        if skin.len() % 2 == 1 || entry > 2.0 * PROBE_START_MM + SAME_SURFACE_MM {
+            return None;
+        }
+        let tree = cavity.tree();
+        let walls = surfaces_along(tree, start, axis);
+        let k = walls.iter().position(|&t| t > entry)?;
+        let enter = walls[k];
+        // Out of the solid into the air outside before the cavity: an arm,
+        // a gap, then the body.
+        if skin.get(1).is_some_and(|&out| out < enter) {
+            return None;
+        }
+        let leave = walls.get(k + 1).copied().unwrap_or(f32::INFINITY);
+        let probe = |offset: Vec3| -> Option<(f32, f32)> {
+            let hits = surfaces_along(tree, start.add(offset), axis);
+            let first = *hits.first()?;
+            Some((first, hits.get(1).copied().unwrap_or(f32::INFINITY)))
+        };
+        Some(opening_across(spec, axis, sides, (enter, leave), probe))
+    }
+
+    fn check_on(&self, cavity: &ShapedCavity, spec: &DrainSpec) -> DrainCheck {
+        let sides = drain_sides(spec);
+        check_of(spec, self.opening_on(cavity, spec, sides), sides)
+    }
+
+    fn counts(
         &self,
-        settings: &HollowSettings,
-        drains: &[DrainHole],
-        ctl: Control<'_>,
-    ) -> Result<HollowApplied, HollowError> {
-        let built = self.cavity(settings, ctl)?;
-        let exact = &built.exact;
-        ctl.stage(Stage::Join)?;
-        let cavity = built.surface().clone();
-        if !exact.closed {
-            return Err(HollowError::NotClosed(edge_defects(&cavity)));
+        plan: &CavityPlan,
+        cavity: &ShapedCavity,
+        output_triangles: usize,
+        result: Option<f64>,
+    ) -> HollowCounts {
+        let cell = f64::from(self.grid.cell_mm);
+        HollowCounts {
+            grid: self.grid,
+            wall_mm: plan.wall_mm,
+            source_triangles: self.source().triangle_count(),
+            output_triangles,
+            inside_cells: self.volume.occupied_voxels(),
+            cavity_cells: cavity.cells,
+            cavity_cells_volume_mm3: cavity.cells as f64 * cell * cell * cell,
+            source_volume_mm3: self.source_volume_mm3,
+            cavity_volume_mm3: cavity.volume_mm3,
+            result_volume_mm3: result,
+            resin_saved_mm3: result.map(|r| self.source_volume_mm3 - r),
         }
-        let shell = self
-            .shell
-            .get_or_init(|| SourceShell::of(self.source_mesh()));
-        if !shell.defects.is_clean() {
-            return Err(HollowError::NotClosed(shell.defects));
-        }
-        // Every drain is measured before any is cut, as drain_report does, so
-        // none depends on the others or their order.
-        let mut reports = Vec::with_capacity(drains.len());
-        let mut cut = Vec::new();
-        if !drains.is_empty() {
-            ctl.stage(Stage::Drains)?;
-            for (index, hole) in drains.iter().enumerate() {
-                ctl.check()?;
-                let report = self.measure(settings, &built, hole);
-                if report.reaches_cavity {
-                    cut.push((index, drain_cutter(hole, &report)));
-                }
-                reports.push(report);
-            }
-        }
-        // The model and the cavity on vertices of their own (welding across
-        // could move or join them): two closed meshes make a closed one. The
-        // infill overlaps the wall and itself, so with drains to cut it joins
-        // after them, its channels cleared.
-        let infill_after = exact.infill.is_some() && !cut.is_empty();
-        let model = shell.mesh.as_ref().unwrap_or(self.source_mesh());
-        let mut mesh = model.joined(if infill_after { &exact.wall } else { &cavity });
-        // A plug is what its drain takes out of the model and the wall, from
-        // the mesh before any drain is cut.
-        let mut plugs = Vec::new();
-        for (index, _) in &cut {
-            let hole = &drains[*index];
-            if let Some(clearance) = hole.plug_clearance_mm {
-                ctl.check()?;
-                let cutter = plug_cutter(hole, &reports[*index], clearance);
-                plugs.push(DrainPlug {
-                    drain: *index,
-                    mesh: intersect(&mesh, &cutter)
-                        .ok()
-                        .filter(|plug| !plug.triangles.is_empty()),
-                });
-            }
-        }
-        for (index, cutter) in &cut {
-            ctl.check()?;
-            mesh = subtract(&mesh, cutter).map_err(|error| HollowError::Drain {
-                index: *index,
-                error,
-            })?;
-        }
-        if infill_after && let Some(cleared) = self.drained_infill(&built, drains, &reports, ctl)? {
-            append(&mut mesh, &cleared);
-        }
-        // The model, the cavity and every cut were each checked closed.
-        ctl.stage(Stage::Check)?;
-        debug_assert!(is_edge_manifold(&mesh));
-        let output_volume = mesh.signed_volume();
-        let mut stats = self.stats(
-            settings,
-            exact.removed_voxels,
-            mesh.triangle_count(),
-            &cavity,
-        );
-        stats.output_volume_mm3 = Some(output_volume);
-        stats.removed_volume_mm3 = Some(self.source_volume_mm3 - output_volume);
-        Ok(HollowApplied {
-            mesh,
-            cavity,
-            drains: reports,
-            plugs,
-            stats,
-        })
+    }
+
+    /// The cavity kept and the plan it was made for.
+    #[cfg(test)]
+    pub(crate) fn cached_cavity(&self) -> Option<(CavityPlan, Arc<ShapedCavity>)> {
+        self.cavity
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The exact wall distances measured so far.
+    #[cfg(test)]
+    pub(crate) fn measured_wall(&self) -> Option<Arc<WallDistances>> {
+        self.wall.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "engine_basics.rs"]
 mod basics;
-#[cfg(test)]
-#[path = "engine_tests.rs"]
-mod tests;

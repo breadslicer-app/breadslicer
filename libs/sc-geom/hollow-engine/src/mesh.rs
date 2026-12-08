@@ -1,22 +1,22 @@
-//! The hollow's geometry types, in millimetres and `f32`: a point or
-//! direction ([`Vec3`]), a box ([`Aabb`]) and a mesh of triangles over shared
-//! corners ([`IndexedMesh`]). Welding and connectivity come from
-//! `bread-geometry`.
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: MIT
+ */
+
+//! Points, boxes and indexed triangle meshes, in millimetres.
 
 use std::ops::{Add, Mul, Neg, Sub};
 
-/// A point or a direction, in millimetres.
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+/// A point or a direction.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Vec3 {
     pub x: f32,
     pub y: f32,
     pub z: f32,
 }
 
-// The drain cut and its tests chain `a.add(b)` and `a.sub(b)` by name.
-#[allow(clippy::should_implement_trait)]
 impl Vec3 {
-    pub const ZERO: Self = Self::new(0.0, 0.0, 0.0);
+    pub const ZERO: Vec3 = Vec3::new(0.0, 0.0, 0.0);
 
     pub const fn new(x: f32, y: f32, z: f32) -> Self {
         Self { x, y, z }
@@ -26,132 +26,125 @@ impl Vec3 {
         [self.x, self.y, self.z]
     }
 
-    fn from_array([x, y, z]: [f32; 3]) -> Self {
-        Self { x, y, z }
+    // Called as methods all through the engine and its callers, which
+    // would each need the operator trait in scope.
+    #[allow(clippy::should_implement_trait)]
+    pub fn add(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x + o.x, self.y + o.y, self.z + o.z)
     }
 
-    fn each(self, other: Self, f: impl Fn(f32, f32) -> f32) -> Self {
-        Self::new(f(self.x, other.x), f(self.y, other.y), f(self.z, other.z))
+    // Called as methods all through the engine and its callers, which
+    // would each need the operator trait in scope.
+    #[allow(clippy::should_implement_trait)]
+    pub fn sub(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x - o.x, self.y - o.y, self.z - o.z)
     }
 
-    #[inline]
-    pub fn add(self, other: Self) -> Self {
-        self.each(other, |a, b| a + b)
+    pub fn scale(self, s: f32) -> Vec3 {
+        Vec3::new(self.x * s, self.y * s, self.z * s)
     }
 
-    #[inline]
-    pub fn sub(self, other: Self) -> Self {
-        self.each(other, |a, b| a - b)
+    pub fn dot(self, o: Vec3) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z
     }
 
-    #[inline]
-    pub fn scale(self, by: f32) -> Self {
-        Self::new(self.x * by, self.y * by, self.z * by)
-    }
-
-    #[inline]
-    pub fn dot(self, other: Self) -> f32 {
-        self.x * other.x + self.y * other.y + self.z * other.z
-    }
-
-    #[inline]
-    pub fn cross(self, other: Self) -> Self {
-        Self::new(
-            self.y * other.z - self.z * other.y,
-            self.z * other.x - self.x * other.z,
-            self.x * other.y - self.y * other.x,
+    pub fn cross(self, o: Vec3) -> Vec3 {
+        Vec3::new(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
         )
     }
 
-    #[inline]
     pub fn length(self) -> f32 {
         self.dot(self).sqrt()
     }
 
     /// The smaller of each coordinate.
-    #[inline]
-    pub fn min(self, other: Self) -> Self {
-        self.each(other, f32::min)
+    pub fn min(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x.min(o.x), self.y.min(o.y), self.z.min(o.z))
     }
 
     /// The larger of each coordinate.
-    #[inline]
-    pub fn max(self, other: Self) -> Self {
-        self.each(other, f32::max)
+    pub fn max(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x.max(o.x), self.y.max(o.y), self.z.max(o.z))
     }
 
-    /// Whether no coordinate is infinite or not a number.
+    /// Whether every coordinate is a number.
     pub fn finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
     }
 
-    /// The same direction at length 1, or `None` for one too short to tell.
-    pub fn normalized(self) -> Option<Self> {
-        let length = self.length();
-        (length > 1e-6).then(|| self.scale(1.0 / length))
+    /// The same direction, one long; `None` for a vector too short to have
+    /// a direction or one that is not finite.
+    pub fn normalized(self) -> Option<Vec3> {
+        let len = self.length();
+        (len.is_finite() && len > 1e-12).then(|| self.scale(1.0 / len))
     }
 
-    /// Two unit directions square to this unit axis and to each other, the
-    /// same every time for the same axis: the frame round beams and drains
-    /// are drawn in. The first lies across the world axis this one is least
-    /// along.
-    pub fn frame(self) -> (Self, Self) {
-        let [ax, ay, az] = [self.x.abs(), self.y.abs(), self.z.abs()];
-        let least = if ax <= ay && ax <= az {
-            Self::new(1.0, 0.0, 0.0)
-        } else if ay <= az {
-            Self::new(0.0, 1.0, 0.0)
+    /// Two unit vectors square to `self` and to each other, `(u, v, self)`
+    /// turning the right way (`u × v` along `self`).
+    ///
+    /// `u` is the direction of `REFERENCE × self`, so the pair is the same for
+    /// the same vector every time and turns smoothly as `self` turns, except
+    /// where `self` lies along `REFERENCE` (two directions no drain or strut
+    /// ever points in on purpose: they are not along any axis or diagonal of
+    /// the plate). Right there a second, equally odd reference takes over.
+    pub fn frame(self) -> (Vec3, Vec3) {
+        /// A direction off every axis and diagonal: (1, −2, 3) / √14.
+        const REFERENCE: Vec3 = Vec3::new(0.267_261_24, -0.534_522_5, 0.801_783_7);
+        /// The stand-in when `self` lies along `REFERENCE`: (−3, 1, 2) / √14.
+        const SECOND: Vec3 = Vec3::new(-0.801_783_7, 0.267_261_24, 0.534_522_5);
+        let n = self.normalized().unwrap_or(Vec3::new(0.0, 0.0, 1.0));
+        let across = REFERENCE.cross(n);
+        let across = if across.length() > 1e-4 {
+            across
         } else {
-            Self::new(0.0, 0.0, 1.0)
+            SECOND.cross(n)
         };
-        let u = self
-            .cross(least)
-            .normalized()
-            .unwrap_or(Self::new(1.0, 0.0, 0.0));
-        let v = self
-            .cross(u)
-            .normalized()
-            .unwrap_or(Self::new(0.0, 1.0, 0.0));
+        let u = across.normalized().unwrap_or(Vec3::new(1.0, 0.0, 0.0));
+        let v = n.cross(u);
         (u, v)
     }
 }
 
 impl Add for Vec3 {
-    type Output = Self;
-    fn add(self, other: Self) -> Self {
-        Vec3::add(self, other)
+    type Output = Vec3;
+    fn add(self, o: Vec3) -> Vec3 {
+        Vec3::add(self, o)
     }
 }
 
 impl Sub for Vec3 {
-    type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        Vec3::sub(self, other)
+    type Output = Vec3;
+    fn sub(self, o: Vec3) -> Vec3 {
+        Vec3::sub(self, o)
     }
 }
 
 impl Mul<f32> for Vec3 {
-    type Output = Self;
-    fn mul(self, by: f32) -> Self {
-        self.scale(by)
+    type Output = Vec3;
+    fn mul(self, s: f32) -> Vec3 {
+        self.scale(s)
     }
 }
 
 impl Neg for Vec3 {
-    type Output = Self;
-    fn neg(self) -> Self {
-        Self::new(-self.x, -self.y, -self.z)
+    type Output = Vec3;
+    fn neg(self) -> Vec3 {
+        self.scale(-1.0)
     }
 }
 
-/// A box along the axes; [`Aabb::empty`] holds no point until one grows it.
-#[derive(Copy, Clone, Debug, PartialEq)]
+/// A box along the axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aabb {
     pub min: Vec3,
     pub max: Vec3,
 }
 
 impl Aabb {
+    /// The box round nothing: any point grows it to that point.
     pub fn empty() -> Self {
         Self {
             min: Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY),
@@ -165,18 +158,20 @@ impl Aabb {
         self.max = self.max.max(p);
     }
 
-    /// Grows the box to hold `other`.
-    pub fn union(&mut self, other: &Aabb) {
-        self.min = self.min.min(other.min);
-        self.max = self.max.max(other.max);
+    pub fn union(&self, other: &Aabb) -> Aabb {
+        Aabb {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
     }
 
-    /// Corner to corner, 0 while it holds nothing.
+    /// The length of the box's diagonal; 0 for an empty box.
     pub fn diag(&self) -> f32 {
-        if self.min.x > self.max.x {
+        let d = self.max.sub(self.min);
+        if d.x < 0.0 || d.y < 0.0 || d.z < 0.0 {
             0.0
         } else {
-            self.max.sub(self.min).length()
+            d.length()
         }
     }
 
@@ -185,8 +180,8 @@ impl Aabb {
     }
 }
 
-/// Triangles over shared corners: each of `triangles` names three of
-/// `positions`.
+/// Triangles over shared corners; each triangle's corners turn
+/// counter-clockwise seen from the side it faces.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexedMesh {
     pub positions: Vec<Vec3>,
@@ -209,69 +204,60 @@ impl IndexedMesh {
         self.triangles.len()
     }
 
-    /// The box around its corners.
+    /// The box round every corner.
     pub fn bbox(&self) -> Aabb {
-        let mut bbox = Aabb::empty();
+        let mut b = Aabb::empty();
         for &p in &self.positions {
-            bbox.expand(p);
+            b.expand(p);
         }
-        bbox
+        b
     }
 
-    /// The three corners of triangle `face`.
+    /// The corners of triangle `face`.
     pub fn tri_positions(&self, face: u32) -> [Vec3; 3] {
-        self.triangles[face as usize].map(|i| self.positions[i as usize])
+        self.triangles[face as usize].map(|v| self.positions[v as usize])
     }
 
-    /// The corners as plain arrays, the way `bread-geometry` takes them.
-    pub fn corner_arrays(&self) -> Vec<[f32; 3]> {
-        self.positions.iter().map(|p| p.to_array()).collect()
-    }
-
-    /// The volume inside, worked in `f64`: positive when the triangles face
-    /// outward, negative when inward. By the divergence theorem, the sum
-    /// over triangles of the cone each makes with the origin.
+    /// The volume the triangles enclose, by the divergence theorem in double
+    /// precision: positive for a closed mesh facing out, negative for one
+    /// facing in.
     pub fn signed_volume(&self) -> f64 {
-        let wide = |p: Vec3| [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
-        let six_times: f64 = self
-            .triangles
+        let wide = |v: Vec3| [f64::from(v.x), f64::from(v.y), f64::from(v.z)];
+        self.triangles
             .iter()
             .map(|t| {
-                let [a, b, c] = t.map(|i| wide(self.positions[i as usize]));
-                // a · (b × c)
-                a[0] * (b[1] * c[2] - b[2] * c[1])
-                    + a[1] * (b[2] * c[0] - b[0] * c[2])
-                    + a[2] * (b[0] * c[1] - b[1] * c[0])
+                let [a, b, c] = t.map(|v| wide(self.positions[v as usize]));
+                (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                    / 6.0
             })
-            .sum();
-        six_times / 6.0
+            .sum()
     }
 
-    /// Leaves out the corners no triangle uses, keeping the order of the
-    /// rest.
+    /// Removes corners no triangle uses, numbering the rest again in their
+    /// order.
     pub fn drop_unused_corners(&mut self) {
-        let (kept, triangles) = bread_geometry::without_unused(
-            self.corner_arrays(),
-            std::mem::take(&mut self.triangles),
-        );
-        self.positions = kept.into_iter().map(Vec3::from_array).collect();
-        self.triangles = triangles;
+        let mut number = vec![u32::MAX; self.positions.len()];
+        for t in &self.triangles {
+            for &v in t {
+                number[v as usize] = 0;
+            }
+        }
+        let mut kept = Vec::new();
+        for (i, n) in number.iter_mut().enumerate() {
+            if *n == 0 {
+                *n = kept.len() as u32;
+                kept.push(self.positions[i]);
+            }
+        }
+        for t in &mut self.triangles {
+            *t = t.map(|v| number[v as usize]);
+        }
+        self.positions = kept;
     }
 
-    /// This mesh with its corners closer than `fraction` of its size (its
-    /// box's diagonal, `fraction` kept between 1e-7 and 1e-3) joined, and
-    /// without the triangles that leaves with no area.
-    pub fn welded(&self, fraction: f32) -> IndexedMesh {
-        let within = fraction.clamp(1e-7, 1e-3) * self.bbox().diag().max(1e-6);
-        let (positions, triangles) =
-            bread_geometry::weld(&self.corner_arrays(), &self.triangles, within);
-        IndexedMesh::new(
-            positions.into_iter().map(Vec3::from_array).collect(),
-            triangles,
-        )
-    }
-
-    /// This mesh and `other` as one, `other`'s triangles after these.
+    /// `self` followed by `other`, on corners of their own: `other`'s corners
+    /// after `self`'s, its triangles numbered past them.
     pub fn joined(&self, other: &IndexedMesh) -> IndexedMesh {
         let offset = self.positions.len() as u32;
         let mut positions = Vec::with_capacity(self.positions.len() + other.positions.len());
@@ -279,7 +265,64 @@ impl IndexedMesh {
         positions.extend_from_slice(&other.positions);
         let mut triangles = Vec::with_capacity(self.triangles.len() + other.triangles.len());
         triangles.extend_from_slice(&self.triangles);
-        triangles.extend(other.triangles.iter().map(|t| t.map(|i| i + offset)));
-        IndexedMesh::new(positions, triangles)
+        triangles.extend(other.triangles.iter().map(|t| t.map(|v| v + offset)));
+        IndexedMesh {
+            positions,
+            triangles,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_is_square_turns_the_right_way_and_repeats() {
+        for n in [
+            Vec3::new(0.0, 0.0, -1.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.3, -0.2, 0.9),
+            Vec3::new(0.267_261_24, -0.534_522_5, 0.801_783_7),
+            Vec3::new(-0.267_261_24, 0.534_522_5, -0.801_783_7),
+        ] {
+            let n = n.normalized().unwrap();
+            let (u, v) = n.frame();
+            assert!((u.length() - 1.0).abs() < 1e-5 && (v.length() - 1.0).abs() < 1e-5);
+            assert!(u.dot(v).abs() < 1e-5 && u.dot(n).abs() < 1e-5 && v.dot(n).abs() < 1e-5);
+            assert!(u.cross(v).dot(n) > 0.999);
+            assert_eq!(n.frame(), (u, v));
+        }
+        // Close directions give close frames.
+        let (a, _) = Vec3::new(0.0, 0.0, -1.0).frame();
+        let (b, _) = Vec3::new(1e-4, 0.0, -1.0).normalized().unwrap().frame();
+        assert!(a.sub(b).length() < 1e-3);
+    }
+
+    #[test]
+    fn joined_appends_and_volume_reads_the_facing() {
+        let tet = IndexedMesh::new(
+            vec![
+                Vec3::ZERO,
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.0, 0.0),
+                Vec3::new(0.0, 0.0, 1.0),
+            ],
+            vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+        );
+        assert!((tet.signed_volume() - 1.0 / 6.0).abs() < 1e-12);
+        let two = tet.joined(&tet);
+        assert_eq!(two.vertex_count(), 8);
+        assert_eq!(two.triangles[4], [4, 6, 5]);
+        let mut sparse = IndexedMesh::new(
+            vec![Vec3::ZERO, Vec3::new(9.0, 9.0, 9.0)]
+                .into_iter()
+                .chain(tet.positions.iter().copied())
+                .collect(),
+            tet.triangles.iter().map(|t| t.map(|v| v + 2)).collect(),
+        );
+        sparse.drop_unused_corners();
+        assert_eq!(sparse, tet);
     }
 }

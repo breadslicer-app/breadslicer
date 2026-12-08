@@ -1,20 +1,23 @@
-//! What the hollow asks of a mesh's surface: where a ray crosses it, how
-//! far a point lies from it and whether a point is inside it. Answered by
-//! the tree of [`bread_geometry`], which keeps its own copy of the
-//! triangles, so a question needs no mesh beside it.
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: MIT
+ */
+
+//! Rays and distances against a mesh's surface, through a tree of boxes
+//! (`bread-geometry`).
 
 use bread_geometry::{Edges, Tree};
 
 use crate::mesh::{IndexedMesh, Vec3};
 
-/// A mesh's surface, ready for questions.
-#[derive(Debug, Clone)]
-pub struct Surface {
-    tree: Tree,
+fn wide(v: Vec3) -> [f64; 3] {
+    [f64::from(v.x), f64::from(v.y), f64::from(v.z)]
 }
 
-fn wide(v: Vec3) -> [f64; 3] {
-    [v.x as f64, v.y as f64, v.z as f64]
+/// A mesh's surface, ready for many questions.
+#[derive(Clone, Debug)]
+pub struct Surface {
+    tree: Tree,
 }
 
 impl Surface {
@@ -25,29 +28,31 @@ impl Surface {
         }
     }
 
-    /// How many triangles the ray from `origin` along `dir` meets, edges and
-    /// corners included (a ray through a shared edge meets both triangles).
+    /// How many triangles the ray from `origin` along `dir` meets, their
+    /// edges and corners counted (a ray through an edge two triangles share
+    /// meets both).
     pub fn crossings(&self, origin: Vec3, dir: Vec3) -> usize {
         self.tree.crossings(wide(origin), wide(dir), Edges::Closed)
     }
 
-    /// How far along `dir` (in its lengths) the ray meets each triangle,
-    /// nearest first, with no gaps: a ray through an edge or a corner meets
-    /// every triangle there (the same distance can come more than once)
-    /// instead of slipping between them.
+    /// Where the ray from `origin` along `dir` meets each triangle, in units
+    /// of `dir`'s length, nearest first. A ray through an edge or a corner
+    /// meets every triangle there, so the same distance can repeat and the
+    /// ray never slips between two triangles.
     pub fn distances(&self, origin: Vec3, dir: Vec3) -> Vec<f32> {
         self.tree
             .hits(wide(origin), wide(dir), 0.0, f64::INFINITY, Edges::Closed)
-            .iter()
-            .map(|h| h.t as f32)
+            .into_iter()
+            .map(|hit| hit.t as f32)
             .collect()
     }
 
-    /// The distance from `p` to the surface, when it is under `max`.
+    /// The distance from `p` to the surface, when it is below `max`.
     pub fn nearest(&self, p: Vec3, max: f32) -> Option<f32> {
         self.tree
-            .nearest(wide(p), max as f64)
-            .map(|n| n.distance as f32)
+            .nearest(wide(p), f64::from(max))
+            .map(|near| near.distance as f32)
+            .filter(|&d| d < max)
     }
 
     /// Whether `p` lies inside the closed surface.

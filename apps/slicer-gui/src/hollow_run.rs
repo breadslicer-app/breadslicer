@@ -63,9 +63,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sc_geom::hollow::bread_hollow_engine::LassoRegion;
-use sc_geom::hollow::bread_hollow_engine::engine::{DEFAULT_PLUG_CLEARANCE_MM, DRAIN_PAST_WALL_MM};
 use sc_geom::hollow::bread_hollow_engine::{
-    DrainDepth, GridRequest, HollowFill, HollowSettings, InfillMode, ResolutionBound, Stage,
+    CavityPlan, DEFAULT_CELL_MM, DEFAULT_PLUG_CLEARANCE_MM, DEFAULT_WALL_MM, DrainDepth, Fill,
+    GridAsk, GridLimit, PAST_WALL_MM, Stage, StrutStyle,
 };
 use sc_geom::hollow::{
     DrillOutcome, DrillProbe, HOLLOW_ENGINE_VERSION, HollowKind, HollowOutcome, HollowPlug,
@@ -147,6 +147,22 @@ fn stage_text(stage: Stage) -> slint::SharedString {
 /// The narrowest cavity channel kept by default (#454).
 pub(crate) const DEFAULT_MIN_CAVITY_WIDTH_MM: f32 = 2.0;
 
+/// How far apart a new infill's struts stand, in mm.
+///
+/// Struts are for a cavity whose ceiling the wall alone would sag over:
+/// a broad, flat roof of a bust or a base. On a resin miniature a 2 mm
+/// wall bridges a few millimetres on its own, so struts every 8 mm put two
+/// or three across a 20 mm cavity, enough to carry its roof, while leaving
+/// room for the resin to run out between them. Measured on the 91 mm
+/// Wolverine (322 ml cavity): a lattice 8 mm apart of 0.5 mm radius keeps
+/// 16 ml (5 % of the cavity); 6 mm apart of 0.6 mm radius keeps 40 ml.
+pub(crate) const DEFAULT_STRUT_SPACING_MM: f32 = 8.0;
+
+/// The radius of a new infill's struts, in mm: 1 mm across, more than
+/// twice a support tip, so a strut prints whole and stiff over its run
+/// (16 diameters at 8 mm apart and 50° climb), and little resin.
+pub(crate) const DEFAULT_STRUT_RADIUS_MM: f32 = 0.5;
+
 /// The Hollow tab's settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HollowOptions {
@@ -179,11 +195,11 @@ impl Default for HollowOptions {
     fn default() -> Self {
         // The engine's defaults; the drain shapes off, Damian's clearance.
         Self {
-            wall_mm: 2.0,
-            voxel_mm: 0.65,
+            wall_mm: DEFAULT_WALL_MM,
+            voxel_mm: DEFAULT_CELL_MM,
             fill: 0,
-            cell_mm: 4.24,
-            beam_mm: 0.35,
+            cell_mm: DEFAULT_STRUT_SPACING_MM,
+            beam_mm: DEFAULT_STRUT_RADIUS_MM,
             drain_radius_mm: 1.5,
             drain_depth_set: false,
             drain_depth_mm: 3.0,
@@ -214,24 +230,24 @@ impl HollowOptions {
         }
     }
 
-    pub(crate) fn settings(&self) -> HollowSettings {
+    pub(crate) fn settings(&self) -> CavityPlan {
         let fill = match self.fill {
-            0 => HollowFill::Cavity,
-            n => HollowFill::Infill {
-                pattern: if n == 1 {
-                    InfillMode::Lattice
+            0 => Fill::Empty,
+            n => Fill::Struts {
+                style: if n == 1 {
+                    StrutStyle::Lattice
                 } else {
-                    InfillMode::Pillar
+                    StrutStyle::Columns
                 },
-                cell_mm: self.cell_mm,
-                beam_radius_mm: self.beam_mm,
+                spacing_mm: self.cell_mm,
+                radius_mm: self.beam_mm,
             },
         };
-        HollowSettings {
+        CavityPlan {
             fill,
-            wall_thickness_mm: self.wall_mm,
-            min_cavity_width_mm: self.min_width_mm,
-            ..HollowSettings::default()
+            wall_mm: self.wall_mm,
+            min_channel_mm: self.min_width_mm,
+            ..CavityPlan::default()
         }
     }
 }
@@ -360,8 +376,8 @@ impl LocalDrain {
             normalized(std::array::from_fn(|i| ahead[i] - center[i])),
             self.radius_mm,
         );
-        drain.depth = self.depth_mm.map_or(DrainDepth::Auto, DrainDepth::Mm);
-        drain.inner_radius_mm = self.inner_radius_mm;
+        drain.depth = self.depth_mm.map_or(DrainDepth::Auto, DrainDepth::Set);
+        drain.end_radius_mm = self.inner_radius_mm;
         drain.plug_clearance_mm = self.plug_clearance_mm;
         drain
     }
@@ -467,6 +483,15 @@ pub(crate) struct Hollowed {
     pub(crate) drilled: bool,
 }
 
+impl Hollowed {
+    /// A new drain is drilled into this hollow as it is, not hollowed again
+    /// from its original: it came hollow (#447), or an older engine made
+    /// its cavity, which this build's would not make the same (#446).
+    pub(crate) fn takes_drills(&self) -> bool {
+        self.drilled || self.engine != Some(HOLLOW_ENGINE_VERSION)
+    }
+}
+
 /// What a job runs. Each lands with the mesh it made ready for picking
 /// (#448), built on the job's thread.
 enum Work {
@@ -558,7 +583,7 @@ fn take_hollow(out: &mut HollowOutcome) -> Option<IndexedMesh> {
 fn take_drilled(out: &mut DrillOutcome) -> Option<IndexedMesh> {
     out.drains
         .iter()
-        .any(|d| d.reaches_cavity)
+        .any(|d| d.opens)
         .then(|| std::mem::replace(&mut out.mesh, no_mesh()))
 }
 
@@ -1615,11 +1640,11 @@ impl HollowRun {
     }
 
     /// Puts a new `drain` on the model, with `drains` (those it has so far):
-    /// a hollow made here is hollowed again with it (the engine knows its
-    /// cavity, and with its session kept that is the quicker way: 0.2 s
-    /// against 1.5 s on a 91 mm figure); a model that came hollow takes it
-    /// drilled into its mesh as it is (#447); a solid model keeps it for
-    /// when it is hollowed.
+    /// a hollow made here by this build's engine is hollowed again with it
+    /// (the engine knows its cavity, and with its session kept that is the
+    /// quicker way); a model that came hollow, or one an older engine
+    /// hollowed, takes it drilled into its mesh as it is (#447), so the
+    /// cavity it has stays; a solid model keeps it for when it is hollowed.
     fn add_drain(
         self: &Rc<Self>,
         leaf: NodeId,
@@ -1629,7 +1654,7 @@ impl HollowRun {
         mut drains: Vec<LocalDrain>,
     ) {
         match self.record_of(&mesh) {
-            Some(h) if h.drilled => {
+            Some(h) if h.takes_drills() => {
                 let onto = Onto {
                     drains: h.drains.clone(),
                     plugs: h.plugs.clone(),
@@ -1648,7 +1673,7 @@ impl HollowRun {
         let opens = self
             .probe_now(&mesh, world)
             .and_then(|probe| probe.report(world, &drain.to_world(world)))
-            .is_some_and(|report| report.reaches_cavity);
+            .is_some_and(|report| report.opens);
         if opens {
             self.drill(leaf, mesh.clone(), mesh, vec![drain], world, None);
         } else {
@@ -2050,9 +2075,9 @@ impl HollowRun {
         };
         let request = HollowRequest {
             kind: HollowKind::Apply,
-            grid: GridRequest {
-                voxel_size_mm: options.voxel_mm,
-                ..GridRequest::default()
+            grid: GridAsk {
+                cell_mm: options.voxel_mm,
+                ..GridAsk::default()
             },
             settings: options.settings(),
             drains: drains.iter().map(|d| d.to_world(world)).collect(),
@@ -2293,7 +2318,7 @@ impl HollowRun {
             .drains
             .iter()
             .zip(&out.drains)
-            .filter(|(_, report)| report.reaches_cavity)
+            .filter(|(_, report)| report.opens)
             .map(|(drain, _)| *drain)
             .collect();
         let missed = job.drains.len() - kept.len();
@@ -2310,13 +2335,13 @@ impl HollowRun {
         let kept_index = |drain: usize| {
             out.drains[..drain]
                 .iter()
-                .filter(|report| report.reaches_cavity)
+                .filter(|report| report.opens)
                 .count()
         };
         let capped = out
             .drains
             .iter()
-            .filter(|r| r.reaches_cavity && r.depth_capped)
+            .filter(|r| r.opens && r.stopped_before_far_side)
             .count();
         let plug_failures = out.plugs.iter().filter(|p| p.mesh.is_none()).count();
         let new_plugs: Vec<NewPlug> = out
@@ -2409,12 +2434,12 @@ impl HollowRun {
             primed,
         } = outcome;
         *self.prepared.borrow_mut() = Some(outcome.prepared.clone());
-        let joined_parts = outcome.prepared.session().joined_parts();
+        let joined_parts = outcome.prepared.model().parts_were_joined();
         if !self.still_on(&job) {
             return;
         }
         // A wall that takes the whole model hollows nothing (#448).
-        if outcome.stats.removed_voxels == 0 {
+        if outcome.counts.cavity_cells == 0 {
             self.dialogs.show_info(|| InfoTexts {
                 heading: ctr!("HollowRun", "No room to hollow this model"),
                 message: ctr!(
@@ -2436,7 +2461,7 @@ impl HollowRun {
             .drains
             .iter()
             .zip(&drains)
-            .filter(|(_, report)| report.reaches_cavity)
+            .filter(|(_, report)| report.opens)
             .map(|(drain, _)| *drain)
             .collect();
         let missed = job.drains.len() - kept.len();
@@ -2455,12 +2480,8 @@ impl HollowRun {
             return;
         }
         // The plugs, by their drain's index among the drains kept.
-        let kept_index = |drain: usize| {
-            drains[..drain]
-                .iter()
-                .filter(|report| report.reaches_cavity)
-                .count()
-        };
+        let kept_index =
+            |drain: usize| drains[..drain].iter().filter(|report| report.opens).count();
         let plug_failures = plugs.iter().filter(|p| p.mesh.is_none()).count();
         let new_plugs: Vec<NewPlug> = plugs
             .into_iter()
@@ -2476,7 +2497,7 @@ impl HollowRun {
         let made_plugs = new_plugs.len();
         let capped = drains
             .iter()
-            .filter(|r| r.reaches_cavity && r.depth_capped)
+            .filter(|r| r.opens && r.stopped_before_far_side)
             .count();
         let old_plugs = self.plugs_of(&job.before);
         let hollow = made;
@@ -2490,10 +2511,10 @@ impl HollowRun {
         ) else {
             return;
         };
-        let stats = &outcome.stats;
+        let stats = &outcome.counts;
         let ml = |mm3: f64| mm3 / 1000.0;
         let source = ml(stats.source_volume_mm3);
-        let saved = ml(stats.removed_volume_mm3.unwrap_or(0.0));
+        let saved = ml(stats.resin_saved_mm3.unwrap_or(0.0));
         let percent = if source > 0.0 {
             saved / source * 100.0
         } else {
@@ -2505,31 +2526,31 @@ impl HollowRun {
             format!("{saved:.1}"),
             format!("{source:.1}"),
             format!("{percent:.0}"),
-            format!("{:.1}", stats.wall_thickness_mm),
-            format!("{:.2}", stats.grid.voxel_mm),
+            format!("{:.1}", stats.wall_mm),
+            format!("{:.2}", stats.grid.cell_mm),
         )
         .to_string();
         // Say why the voxel came out larger than asked (#263).
-        let coarsened = match stats.grid.bound {
-            Some(ResolutionBound::Coarsened { max, .. }) => Some(
+        let coarsened = match stats.grid.limit {
+            Some(GridLimit::TooManyPerSide { most, .. }) => Some(
                 ctr!(
                     "HollowRun",
                     "The voxel was enlarged from {} mm: at most {} voxels per side.",
-                    format!("{:.2}", stats.grid.requested_voxel_mm),
-                    max,
+                    format!("{:.2}", stats.grid.asked_cell_mm),
+                    most,
                 )
                 .to_string(),
             ),
-            Some(ResolutionBound::MemoryLimited { limit_bytes, .. }) => Some(
+            Some(GridLimit::OverMemory { budget_bytes, .. }) => Some(
                 ctr!(
                     "HollowRun",
                     "The voxel was enlarged from {} mm so the hollow fits in {} GB of memory.",
-                    format!("{:.2}", stats.grid.requested_voxel_mm),
-                    format!("{:.0}", limit_bytes as f64 / (1u64 << 30) as f64),
+                    format!("{:.2}", stats.grid.asked_cell_mm),
+                    format!("{:.1}", budget_bytes as f64 / (1u64 << 30) as f64),
                 )
                 .to_string(),
             ),
-            Some(ResolutionBound::Refined { .. }) | None => None,
+            Some(GridLimit::TooFewPerSide { .. }) | None => None,
         };
         if let Some(why) = coarsened {
             summary.push(' ');
@@ -2877,7 +2898,7 @@ impl HollowRun {
         let matrix = matrix_of(&world);
         // Until the engine has measured a drain, the depth it gets on a
         // flat wall (#315).
-        let fallback_depth = options.wall_mm + DRAIN_PAST_WALL_MM;
+        let fallback_depth = options.wall_mm + PAST_WALL_MM;
         let mut preview = self.preview.borrow_mut();
         let mut hover_depth = if options.drain_depth_set {
             options.drain_depth_mm
@@ -2889,7 +2910,8 @@ impl HollowRun {
             .get()
             .filter(|_| ui.get_hollow_drain_tool())
             .map(|hover| {
-                let (reach, depth) = if came_hollow {
+                let drills = came_hollow || self.record_of(&mesh).is_some_and(|h| h.takes_drills());
+                let (reach, depth) = if drills {
                     probe_reach(probe.as_deref(), hover, &world, &options)
                 } else {
                     drain_reach(preview.ready.as_ref(), key, hover, &world, &options)
@@ -2907,7 +2929,7 @@ impl HollowRun {
                     .map(|d| {
                         probe
                             .report(&world, &d.to_world(&world))
-                            .map_or((fallback_depth, true), |r| (r.depth_mm, r.reaches_cavity))
+                            .map_or((fallback_depth, true), |r| (r.depth_mm, r.opens))
                     })
                     .collect::<Vec<(f32, bool)>>()
             });
@@ -3210,9 +3232,9 @@ impl HollowRun {
         }
         let request = HollowRequest {
             kind: HollowKind::Preview,
-            grid: GridRequest {
-                voxel_size_mm: key.options.voxel_mm,
-                ..GridRequest::default()
+            grid: GridAsk {
+                cell_mm: key.options.voxel_mm,
+                ..GridAsk::default()
             },
             settings: key.options.settings(),
             // With infill, the drains clear their channels through it.
@@ -3253,11 +3275,11 @@ fn drain_reach(
     else {
         return (DrainReach::Unknown, None);
     };
-    match prepared.drain_report(world, &options.settings(), &drain.to_world(world)) {
-        Some(report) if report.reaches_cavity && report.depth_capped => {
+    match prepared.check_drain(world, &options.settings(), &drain.to_world(world)) {
+        Some(report) if report.opens && report.stopped_before_far_side => {
             (DrainReach::Capped, Some(report.depth_mm))
         }
-        Some(report) if report.reaches_cavity => (DrainReach::Opens, Some(report.depth_mm)),
+        Some(report) if report.opens => (DrainReach::Opens, Some(report.depth_mm)),
         Some(report) => (DrainReach::Misses, Some(report.depth_mm)),
         None => (DrainReach::Unknown, None),
     }
@@ -3280,10 +3302,10 @@ fn probe_reach(
         return (DrainReach::Unknown, None);
     };
     match probe.report(world, &drain.to_world(world)) {
-        Some(report) if report.reaches_cavity && report.depth_capped => {
+        Some(report) if report.opens && report.stopped_before_far_side => {
             (DrainReach::Capped, Some(report.depth_mm))
         }
-        Some(report) if report.reaches_cavity => (DrainReach::Opens, Some(report.depth_mm)),
+        Some(report) if report.opens => (DrainReach::Opens, Some(report.depth_mm)),
         Some(report) => (DrainReach::Misses, Some(report.depth_mm)),
         None => (DrainReach::Unknown, None),
     }
@@ -3361,8 +3383,8 @@ fn drain_depths(
         .iter()
         .map(|d| {
             prepared
-                .drain_report(world, &settings, &d.to_world(world))
-                .map(|r| (r.depth_mm, r.reaches_cavity))
+                .check_drain(world, &settings, &d.to_world(world))
+                .map(|r| (r.depth_mm, r.opens))
         })
         .collect();
     let depths = depths?;
@@ -3377,7 +3399,7 @@ fn prepare_drain_reports(prepared: &Arc<PreparedHollow>, key: &PreviewKey) {
     let settings = key.options.settings();
     let _ = std::thread::Builder::new()
         .name("hollow-drain-bvh".to_owned())
-        .spawn(move || prepared.session().prepare_drain_reports(&settings));
+        .spawn(move || prepared.model().warm_drain_checks(&settings));
 }
 
 /// The 4x4 of a transform, to tell poses apart.
@@ -3651,12 +3673,12 @@ mod tests {
     #[test]
     fn options_build_the_engine_settings() {
         let mut o = HollowOptions::default();
-        assert_eq!(o.settings().fill, HollowFill::Cavity);
+        assert_eq!(o.settings().fill, Fill::Empty);
         o.fill = 2;
         assert!(matches!(
             o.settings().fill,
-            HollowFill::Infill {
-                pattern: InfillMode::Pillar,
+            Fill::Struts {
+                style: StrutStyle::Columns,
                 ..
             }
         ));
@@ -4134,7 +4156,7 @@ mod tests {
                 let preview = run.preview.borrow();
                 let (_, _, prepared) = preview.ready.as_ref().unwrap();
                 prepared
-                    .drain_report(&world, &options.settings(), &drain.to_world(&world))
+                    .check_drain(&world, &options.settings(), &drain.to_world(&world))
                     .unwrap()
                     .depth_mm
             };
@@ -4232,8 +4254,8 @@ mod tests {
         assert_eq!(drain.inner_radius_mm, Some(0.8));
         assert_eq!(drain.plug_clearance_mm, Some(0.15));
         let world = drain.to_world(&Transform3D::Identity);
-        assert_eq!(world.depth, DrainDepth::Mm(4.5));
-        assert_eq!(world.inner_radius_mm, Some(0.8));
+        assert_eq!(world.depth, DrainDepth::Set(4.5));
+        assert_eq!(world.end_radius_mm, Some(0.8));
         assert_eq!(world.plug_clearance_mm, Some(0.15));
         // Off, each part is gone from new drains, its value kept.
         let plain = LocalDrain::at([0.0; 3], [0.0, 0.0, 1.0], 1.5, &Transform3D::Identity)
@@ -4960,6 +4982,54 @@ mod tests {
             assert!(document.redo().unwrap());
             run.on_clear_drains();
             assert!(Arc::ptr_eq(&mesh_on(&ctrl, leaf), &came), "back as it came");
+        });
+    }
+
+    /// A hollow an older engine made (#446) takes a new drain drilled into
+    /// it as it is: its cavity is not made over by this build's engine, so
+    /// only the hole's material goes, and its record keeps that engine.
+    #[test]
+    fn a_hollow_from_an_older_engine_takes_a_drain_as_it_is() {
+        on_fresh_slint_thread(|| {
+            let (_window, ctrl, run, leaf) = hollow_tab_with(cube_of(30.0, false), 15.0);
+            run.on_apply();
+            land_job(&run);
+            let hollow = mesh_on(&ctrl, leaf);
+            let older = HOLLOW_ENGINE_VERSION - 1;
+            run.hollowed
+                .borrow_mut()
+                .iter_mut()
+                .find(|h| Arc::ptr_eq(&h.hollow, &hollow))
+                .expect("its record")
+                .engine = Some(older);
+            run.on_drain_click([50.0, 50.0, 0.0], [0.0, 0.0, -1.0]);
+            land_job(&run);
+            let drained = mesh_on(&ctrl, leaf);
+            assert!(!Arc::ptr_eq(&drained, &hollow));
+            assert!(drained.is_sliceable());
+            let record = run.record_of(&drained).expect("its record");
+            assert_eq!(record.engine, Some(older), "not hollowed again");
+            assert!(!record.drilled);
+            assert_eq!(record.drains.len(), 1);
+            let volume = |m: &IndexedMesh| {
+                m.faces()
+                    .iter()
+                    .map(|f| {
+                        let [a, b, c] = f.vertices.map(|v| {
+                            m.vertices()[u32::from(v) as usize]
+                                .as_array()
+                                .map(f64::from)
+                        });
+                        (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                            + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                            / 6.0
+                    })
+                    .sum::<f64>()
+            };
+            // The hole through the 2 mm floor, and nothing of the cavity.
+            let hole = std::f64::consts::PI * 1.5f64.powi(2) * 2.0;
+            let lost = volume(&hollow) - volume(&drained);
+            assert!((lost - hole).abs() < 0.25 * hole, "{lost} vs {hole}");
         });
     }
 

@@ -1,11 +1,1 @@
-Breadslicer hollowing engine
-============================
-
-Written for Breadslicer by SynrgStudio. It replaces an earlier engine that
-began as a port of DragonFruit's voxel hollowing; none of that code is kept:
-the geometry it stands on is bread-geometry, and the voxels, wall distances,
-cavity, contour, infill, drains, drilling and the session are Breadslicer's
-own. The crate is MIT (see COPYING).
-
-Breadslicer is AGPL-3.0; MIT code is compatible with it.
-No code from Lychee or any other closed slicer is included.
+Hollowing for Breadslicer, written by SynrgStudio.

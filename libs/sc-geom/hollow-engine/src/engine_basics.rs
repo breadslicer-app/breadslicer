@@ -1,235 +1,429 @@
-//! What a session promises before anything else: the grid it builds and
-//! why it differs from the one asked for, what it refuses, that the hollow
-//! is the preview's cavity, solid areas, a drain in and a drain left out,
-//! the infills, stopping, and the stages it reports.
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: MIT
+ */
 
-use std::sync::Mutex;
+//! The engine's behaviour on simple shapes: the grid it picks, what the
+//! cavity keeps and leaves, what struts look like, progress and stopping,
+//! and that the same request always gives the same bits.
 
 use super::*;
 use crate::control::CancelToken;
-use crate::shapes::{icosphere, tessellated_box};
-use crate::topology::{corner_pieces, is_edge_manifold};
+use crate::drains::DrainDepth;
+use crate::grid::{GridLimit, LEAST_CELLS_PER_SIDE};
+use crate::plan::{KeepSolid, StrutStyle};
+use crate::shapes::{icosphere, merged, tessellated_box};
+use crate::shells::surfaces_cross;
+use crate::struts::LATTICE_CLIMB_DEG;
+use crate::topology::{corner_pieces, edge_pieces, is_edge_manifold};
 
-fn asking(voxel_size_mm: f32) -> GridRequest {
-    GridRequest {
-        voxel_size_mm,
-        ..GridRequest::default()
-    }
-}
-
-/// The longest side of a ball's box.
-fn longest(mesh: &IndexedMesh) -> f32 {
-    let size = mesh.bbox().max.sub(mesh.bbox().min);
-    size.x.max(size.y).max(size.z)
-}
-
-#[test]
-fn the_grid_built_is_told_and_why_it_is_not_the_one_asked() {
-    let ball = icosphere(15.0, 3);
-    let side = longest(&ball);
-    let fits = Session::build(ball.clone(), &asking(0.3), None, Control::none()).unwrap();
-    let wanted = (side / 0.3).round() as u16;
-    assert_eq!(fits.grid().resolution, wanted);
-    assert_eq!(fits.grid().bound, None);
-    assert!((fits.grid().voxel_mm * wanted as f32 - side).abs() < 1e-3);
-
-    let capped = GridRequest {
-        max_resolution: 100,
-        ..asking(0.05)
+fn ball(cell: f32) -> HollowModel {
+    let ask = GridAsk {
+        cell_mm: cell,
+        ..GridAsk::default()
     };
-    let coarse = Session::build(ball.clone(), &capped, None, Control::none()).unwrap();
-    assert_eq!(
-        coarse.grid().bound,
-        Some(ResolutionBound::Coarsened {
-            wanted: (side / 0.05).round() as u32,
-            max: 100
-        })
-    );
-    assert!((coarse.grid().voxel_mm * 100.0 - side).abs() < 1e-3);
-
-    let rough = Session::build(ball, &asking(5.0), None, Control::none()).unwrap();
-    assert_eq!(
-        rough.grid().bound,
-        Some(ResolutionBound::Refined {
-            wanted: (side / 5.0).round() as u32,
-            min: 24
-        })
-    );
-    assert_eq!(rough.grid().resolution, 24);
+    HollowModel::prepare(icosphere(20.0, 3), &ask, None, Control::none()).unwrap()
 }
 
-#[test]
-fn a_fine_voxel_within_the_cap_is_kept() {
-    let request = GridRequest {
-        max_resolution: 200,
-        ..asking(0.1)
-    };
-    let session = Session::build(icosphere(8.0, 3), &request, None, Control::none()).unwrap();
-    assert_eq!(session.grid().bound, None);
-    assert!((session.grid().voxel_mm - 0.1).abs() < 2e-3);
-}
-
-#[test]
-fn too_many_cells_are_refused_before_the_grid_is_made() {
-    let refused = Session::build(icosphere(15.0, 2), &asking(0.5), Some(500), Control::none());
-    match refused {
-        Err(HollowError::GridTooLarge { cells, limit_cells }) => {
-            assert_eq!(limit_cells, 500);
-            assert!(cells > 500);
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-#[test]
-fn the_hollow_carries_the_cavity_the_preview_shows() {
-    let session = Session::build(icosphere(20.0, 3), &asking(0.65), None, Control::none()).unwrap();
-    let settings = HollowSettings::default();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    assert!(preview.cavity.signed_volume() < 0.0, "the wall faces in");
-    let hollow = session.apply(&settings, &[], Control::none()).unwrap();
-    assert!(is_edge_manifold(&hollow.mesh));
-    assert_eq!(hollow.cavity, preview.cavity);
-    assert_eq!(hollow.stats.removed_voxels, preview.stats.removed_voxels);
-    let cavity = hollow.stats.cavity_volume_mm3;
-    let saved = hollow.stats.removed_volume_mm3.unwrap();
-    assert!((saved - cavity).abs() <= 1e-6 * cavity);
-    // About a ball 2 mm smaller.
-    let ideal = 4.0 / 3.0 * std::f64::consts::PI * 18f64.powi(3);
-    assert!(
-        (cavity / ideal - 1.0).abs() < 0.08,
-        "{cavity} against {ideal}"
-    );
-}
-
-#[test]
-fn a_solid_area_keeps_its_material() {
-    let session = Session::build(icosphere(20.0, 3), &asking(0.65), None, Control::none()).unwrap();
-    let plain = session
-        .apply(&HollowSettings::default(), &[], Control::none())
-        .unwrap();
-    let settings = HollowSettings {
-        solid_areas: vec![SolidArea::Box {
-            min: [-4.0, -4.0, -4.0],
-            max: [4.0, 4.0, 4.0],
-        }],
-        ..HollowSettings::default()
-    };
-    let kept = session.apply(&settings, &[], Control::none()).unwrap();
-    assert!(is_edge_manifold(&kept.mesh));
-    assert!(kept.stats.removed_voxels < plain.stats.removed_voxels);
-    assert!(kept.stats.output_volume_mm3 > plain.stats.output_volume_mm3);
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    assert!(!preview.blocked_voxel_indices.is_empty());
-}
-
-#[test]
-fn a_drain_from_below_opens_the_cavity_to_the_outside() {
-    let session = Session::build(icosphere(20.0, 3), &asking(0.65), None, Control::none()).unwrap();
-    let settings = HollowSettings::default();
-    let drain = DrainHole::new([0.3, -0.2, -20.0], [0.0, 0.0, 1.0], 1.2);
-    let hollow = session.apply(&settings, &[drain], Control::none()).unwrap();
-    let report = hollow.drains[0];
-    assert!(report.reaches_cavity && report.auto_depth, "{report:?}");
-    // Through the 2 mm wall and a little past it (the facets sit inside the
-    // ball, so a hair more).
-    assert!((2.0..=3.0).contains(&report.depth_mm), "{report:?}");
-    assert!(is_edge_manifold(&hollow.mesh));
-    assert_eq!(corner_pieces(&hollow.mesh).1, 1);
-    let sealed = session.apply(&settings, &[], Control::none()).unwrap();
-    assert_eq!(corner_pieces(&sealed.mesh).1, 2);
-    assert!(hollow.stats.output_volume_mm3 < sealed.stats.output_volume_mm3);
-}
-
-#[test]
-fn a_drain_set_too_shallow_is_left_uncut() {
-    let session = Session::build(icosphere(20.0, 3), &asking(0.65), None, Control::none()).unwrap();
-    let settings = HollowSettings::default();
-    let mut drain = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.2);
-    drain.depth = DrainDepth::Mm(0.4);
-    let hollow = session.apply(&settings, &[drain], Control::none()).unwrap();
-    assert!(!hollow.drains[0].reaches_cavity);
-    let sealed = session.apply(&settings, &[], Control::none()).unwrap();
-    assert_eq!(hollow.mesh, sealed.mesh, "a dimple drains nothing");
-}
-
-#[test]
-fn both_infills_come_out_closed() {
-    let block = tessellated_box([0.0; 3], [28.0, 32.0, 18.0], 4);
-    let session = Session::build(block, &GridRequest::default(), None, Control::none()).unwrap();
-    for pattern in [InfillMode::Pillar, InfillMode::Lattice] {
-        let settings = HollowSettings {
-            fill: HollowFill::Infill {
-                pattern,
-                cell_mm: 6.0,
-                beam_radius_mm: 0.6,
-            },
-            ..HollowSettings::default()
-        };
-        let hollow = session.apply(&settings, &[], Control::none()).unwrap();
-        assert!(is_edge_manifold(&hollow.mesh), "{pattern:?}");
-        assert!(
-            corner_pieces(&hollow.mesh).1 > 2,
-            "{pattern:?}: the beams stand apart"
-        );
-    }
-}
-
-#[test]
-fn a_stop_asked_for_stops_building_and_hollowing() {
-    let stop = CancelToken::new();
-    stop.cancel();
-    let built = Session::build(
-        icosphere(10.0, 2),
-        &GridRequest::default(),
-        None,
-        Control::new(Some(&stop), None),
-    );
-    assert_eq!(built.unwrap_err(), HollowError::Cancelled);
-    let session = Session::build(icosphere(10.0, 2), &asking(1.0), None, Control::none()).unwrap();
-    let hollow = session.apply(
-        &HollowSettings::default(),
-        &[],
-        Control::new(Some(&stop), None),
-    );
-    assert_eq!(hollow.unwrap_err(), HollowError::Cancelled);
-}
-
-#[test]
-fn every_stage_is_told_in_its_order() {
-    let told = Mutex::new(Vec::new());
-    let tell = |stage: Stage| told.lock().unwrap().push(stage);
-    let session = Session::build(
-        icosphere(12.0, 2),
-        &GridRequest::default(),
-        None,
-        Control::new(None, Some(&tell)),
-    )
-    .unwrap();
-    let drain = DrainHole::new([0.0, 0.0, -12.0], [0.0, 0.0, 1.0], 1.0);
-    session
-        .apply(
-            &HollowSettings::default(),
-            &[drain],
-            Control::new(None, Some(&tell)),
-        )
-        .unwrap();
-    use Stage::*;
-    assert_eq!(
-        told.into_inner().unwrap(),
-        [
-            Crossings, Inside, Depth, Wall, Keep, Contour, Join, Drains, Check
-        ]
-    );
-}
-
-#[test]
-fn a_model_with_no_triangles_is_refused() {
-    let built = Session::build(
-        IndexedMesh::default(),
-        &GridRequest::default(),
+fn block() -> HollowModel {
+    HollowModel::prepare(
+        tessellated_box([-20.0; 3], [20.0; 3], 6),
+        &GridAsk::default(),
         None,
         Control::none(),
+    )
+    .unwrap()
+}
+
+fn struts(style: StrutStyle) -> CavityPlan {
+    CavityPlan {
+        fill: Fill::Struts {
+            style,
+            spacing_mm: 6.0,
+            radius_mm: 0.6,
+        },
+        ..CavityPlan::default()
+    }
+}
+
+#[test]
+fn the_grid_is_the_cell_asked_or_says_why_not() {
+    let sphere = icosphere(20.0, 3);
+    let prepare = |ask: GridAsk, max: Option<usize>| {
+        HollowModel::prepare(sphere.clone(), &ask, max, Control::none())
+    };
+    let fine = prepare(
+        GridAsk {
+            cell_mm: 0.5,
+            ..GridAsk::default()
+        },
+        None,
+    )
+    .unwrap();
+    let grid = fine.grid();
+    assert_eq!(grid.limit, None);
+    assert_eq!(grid.cells_on_longest_side, 80);
+    assert!((grid.cell_mm * 80.0 - 40.0).abs() < 1e-3, "{grid:?}");
+
+    let coarse = prepare(
+        GridAsk {
+            cell_mm: 10.0,
+            ..GridAsk::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        coarse.grid().limit,
+        Some(GridLimit::TooFewPerSide {
+            wanted: 4,
+            least: LEAST_CELLS_PER_SIDE
+        })
     );
-    assert_eq!(built.unwrap_err(), HollowError::EmptyMesh);
+    assert_eq!(coarse.grid().cells_on_longest_side, LEAST_CELLS_PER_SIDE);
+
+    let capped = prepare(
+        GridAsk {
+            cell_mm: 0.1,
+            max_cells_per_side: 50,
+            ..GridAsk::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        capped.grid().limit,
+        Some(GridLimit::TooManyPerSide {
+            wanted: 400,
+            most: 50
+        })
+    );
+    assert!((capped.grid().cell_mm - 0.8).abs() < 1e-4);
+
+    // A limit on cells refuses the grid before anything is built.
+    let refused = prepare(GridAsk::default(), Some(1000)).unwrap_err();
+    assert!(
+        matches!(refused, HollowFailure::GridTooLarge { cells, limit_cells: 1000 } if cells > 1000),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn an_empty_mesh_has_nothing_to_hollow() {
+    let err = HollowModel::prepare(
+        IndexedMesh::default(),
+        &GridAsk::default(),
+        None,
+        Control::none(),
+    )
+    .unwrap_err();
+    assert_eq!(err, HollowFailure::NoTriangles);
+    assert!(!err.to_string().is_empty());
+}
+
+#[test]
+fn the_carve_carries_the_view_s_cavity() {
+    let model = ball(0.6);
+    for fill in [
+        Fill::Empty,
+        struts(StrutStyle::Lattice).fill,
+        struts(StrutStyle::Columns).fill,
+    ] {
+        for wall in [1.5, 2.0, 3.0] {
+            for keep in [false, true] {
+                let plan = CavityPlan {
+                    fill,
+                    wall_mm: wall,
+                    keep_solid: if keep {
+                        vec![KeepSolid::Ball {
+                            center: [0.0, 0.0, 5.0],
+                            radius_mm: 4.0,
+                        }]
+                    } else {
+                        Vec::new()
+                    },
+                    ..CavityPlan::default()
+                };
+                let case = format!("{fill:?}, wall {wall}, keep {keep}");
+                let view = model.show(&plan, Control::none()).unwrap();
+                let carved = model.carve(&plan, &[], Control::none()).unwrap();
+                let shown = match &view.struts {
+                    Some(struts) => view.wall.joined(struts),
+                    None => view.wall.clone(),
+                };
+                assert_eq!(carved.cavity, shown, "{case}");
+                assert_eq!(
+                    carved.mesh.triangle_count(),
+                    model.source().triangle_count() + shown.triangle_count(),
+                    "{case}"
+                );
+                assert_eq!(carved.mesh, model.source().joined(&shown), "{case}");
+                assert_eq!(carved.counts.cavity_cells, view.counts.cavity_cells);
+                assert!(is_edge_manifold(&carved.mesh), "{case}");
+                assert!(
+                    view.wall.signed_volume() < 0.0,
+                    "{case}: faces into the cavity"
+                );
+                if fill != Fill::Empty {
+                    assert!(
+                        view.struts
+                            .as_ref()
+                            .is_some_and(|s| !s.triangles.is_empty())
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ball_kept_solid_keeps_its_material() {
+    let model = block();
+    let (center, radius) = ([4.0f32, -3.0, 2.0], 7.0f32);
+    let plan = CavityPlan {
+        keep_solid: vec![KeepSolid::Ball {
+            center,
+            radius_mm: radius,
+        }],
+        ..CavityPlan::default()
+    };
+    let view = model.show(&plan, Control::none()).unwrap();
+    let c = Vec3::new(center[0], center[1], center[2]);
+    let mut on = 0;
+    for p in &view.wall.positions {
+        let inside = radius - p.sub(c).length();
+        assert!(inside <= 0.05, "{p:?} is {inside} mm inside");
+        if inside.abs() <= 0.05 {
+            on += 1;
+        }
+    }
+    assert!(on > 50, "{on} on the ball");
+    let plain = model.show(&CavityPlan::default(), Control::none()).unwrap();
+    assert!(view.counts.cavity_volume_mm3 < plain.counts.cavity_volume_mm3);
+}
+
+#[test]
+fn a_drain_from_below_opens_the_cavity_and_a_short_one_is_left_out() {
+    let model = block();
+    let plan = CavityPlan::default();
+    let plain = model.carve(&plan, &[], Control::none()).unwrap();
+    let drain = DrainSpec::new([0.7, -1.3, -20.0], [0.0, 0.0, 1.0], 1.5);
+    let carved = model.carve(&plan, &[drain], Control::none()).unwrap();
+    assert!(carved.drains[0].opens);
+    assert!(is_edge_manifold(&carved.mesh));
+    assert_eq!(corner_pieces(&carved.mesh).1, 1);
+    let mut short = drain;
+    short.depth = DrainDepth::Set(1.0);
+    let left = model.carve(&plan, &[short], Control::none()).unwrap();
+    assert!(!left.drains[0].opens);
+    assert_eq!(left.mesh, plain.mesh);
+}
+
+/// The struts each a closed shell facing out, inside the model, each held
+/// by the wall or by one that is.
+fn check_struts(model: &HollowModel, plan: &CavityPlan) -> Vec<IndexedMesh> {
+    let view = model.show(plan, Control::none()).unwrap();
+    let struts = view.struts.clone().unwrap();
+    assert!(is_edge_manifold(&struts));
+    let (labels, count) = edge_pieces(&struts);
+    assert!(count > 3, "{count} struts");
+    let wall_tree = Surface::new(&view.wall);
+    let source_tree = model.volume().source_surface();
+    let mut shells = vec![IndexedMesh::default(); count];
+    for (tri, &l) in struts.triangles.iter().zip(&labels) {
+        shells[l as usize].triangles.push(*tri);
+    }
+    for shell in &mut shells {
+        shell.positions = struts.positions.clone();
+        shell.drop_unused_corners();
+        assert!(shell.signed_volume() > 0.0, "a strut faces out");
+        for &p in &shell.positions {
+            assert!(source_tree.contains(p), "{p:?} is outside the model");
+            assert!(
+                source_tree.nearest(p, 0.5 * plan.wall_mm - 1e-3).is_none(),
+                "{p:?} is too near the skin"
+            );
+        }
+    }
+    let mut holds: Vec<bool> = shells
+        .iter()
+        .map(|s| s.positions.iter().any(|&p| !wall_tree.contains(p)))
+        .collect();
+    loop {
+        let mut changed = false;
+        for i in 0..shells.len() {
+            if !holds[i]
+                && (0..shells.len()).any(|j| holds[j] && surfaces_cross(&shells[i], &shells[j]))
+            {
+                holds[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    assert!(holds.iter().all(|h| *h), "a strut floats");
+    let carved = model.carve(plan, &[], Control::none()).unwrap();
+    assert!(is_edge_manifold(&carved.mesh));
+    shells
+}
+
+/// Each strut's direction, from the middle of one end's ring to the other's
+/// (a strut's corners are its two rings, in order).
+fn strut_axes(struts: &[IndexedMesh]) -> Vec<Vec3> {
+    struts
+        .iter()
+        .map(|s| {
+            let half = s.positions.len() / 2;
+            let middle = |ring: &[Vec3]| {
+                ring.iter()
+                    .fold(Vec3::ZERO, |a, &p| a.add(p))
+                    .scale(1.0 / ring.len() as f32)
+            };
+            middle(&s.positions[half..]).sub(middle(&s.positions[..half]))
+        })
+        .collect()
+}
+
+#[test]
+fn columns_stand_upright_and_a_lattice_climbs() {
+    let model = block();
+    let columns = check_struts(&model, &struts(StrutStyle::Columns));
+    for d in strut_axes(&columns) {
+        assert!(d.x.abs() < 1e-3 && d.y.abs() < 1e-3 && d.z > 0.0, "{d:?}");
+    }
+    let lattice = check_struts(&model, &struts(StrutStyle::Lattice));
+    let least = LATTICE_CLIMB_DEG.to_radians().sin() - 1e-3;
+    for d in strut_axes(&lattice) {
+        assert!(d.z.abs() / d.length() >= least, "{d:?}");
+    }
+    // Every radius and spacing the app offers works.
+    for (spacing_mm, radius_mm) in [(1.0, 0.1), (30.0, 5.0), (3.0, 2.5), (12.0, 0.1)] {
+        for style in [StrutStyle::Lattice, StrutStyle::Columns] {
+            let plan = CavityPlan {
+                fill: Fill::Struts {
+                    style,
+                    spacing_mm,
+                    radius_mm,
+                },
+                ..CavityPlan::default()
+            };
+            let carved = model.carve(&plan, &[], Control::none()).unwrap();
+            assert!(is_edge_manifold(&carved.mesh), "{plan:?}");
+        }
+    }
+}
+
+#[test]
+fn a_stop_stops_and_every_stage_is_told_once_in_order() {
+    let token = CancelToken::new();
+    token.cancel();
+    let stopped = HollowModel::prepare(
+        icosphere(20.0, 3),
+        &GridAsk::default(),
+        None,
+        Control::new(Some(&token), None),
+    );
+    assert_eq!(stopped.unwrap_err(), HollowFailure::Cancelled);
+    let seen = Mutex::new(Vec::new());
+    let note = |stage: Stage| seen.lock().unwrap().push(stage);
+    let take = || std::mem::take(&mut *seen.lock().unwrap());
+    let model = HollowModel::prepare(
+        icosphere(20.0, 3),
+        &GridAsk::default(),
+        None,
+        Control::new(None, Some(&note)),
+    )
+    .unwrap();
+    assert_eq!(
+        take(),
+        [Stage::Crossings, Stage::Inside, Stage::Depth, Stage::Wall]
+    );
+    let plan = CavityPlan::default();
+    let ctl = Control::new(None, Some(&note));
+    model.show(&plan, ctl).unwrap();
+    assert_eq!(take(), [Stage::Wall, Stage::Keep, Stage::Contour]);
+    let drain = DrainSpec::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
+    // From the cavity kept, the same stages.
+    model.carve(&plan, &[drain], ctl).unwrap();
+    assert_eq!(
+        take(),
+        [
+            Stage::Wall,
+            Stage::Keep,
+            Stage::Contour,
+            Stage::Join,
+            Stage::Drains,
+            Stage::Check
+        ]
+    );
+    let lattice = struts(StrutStyle::Lattice);
+    model.carve(&lattice, &[], ctl).unwrap();
+    assert_eq!(
+        take(),
+        [
+            Stage::Wall,
+            Stage::Keep,
+            Stage::Contour,
+            Stage::Infill,
+            Stage::Join,
+            Stage::Check
+        ]
+    );
+    assert_eq!(
+        model
+            .carve(&plan, &[], Control::new(Some(&token), None))
+            .unwrap_err(),
+        HollowFailure::Cancelled
+    );
+    // Stopped, nothing was kept of it: the lattice's cavity is still there.
+    assert_eq!(model.cached_cavity().unwrap().0, lattice);
+}
+
+#[test]
+fn separate_bodies_get_a_cavity_each() {
+    let two = merged(&[
+        tessellated_box([-30.0, -10.0, -10.0], [-5.0, 10.0, 10.0], 6),
+        tessellated_box([5.0, -10.0, -10.0], [30.0, 10.0, 10.0], 6),
+    ]);
+    let model = HollowModel::prepare(two, &GridAsk::default(), None, Control::none()).unwrap();
+    let carved = model
+        .carve(&CavityPlan::default(), &[], Control::none())
+        .unwrap();
+    assert_eq!(corner_pieces(&carved.cavity).1, 2);
+    assert!(is_edge_manifold(&carved.mesh));
+}
+
+#[test]
+fn the_same_request_gives_the_same_bits_on_any_thread_count() {
+    let plan = struts(StrutStyle::Lattice);
+    let drain = DrainSpec::new([0.3, 0.2, -20.0], [0.0, 0.0, 1.0], 1.5);
+    let run = || {
+        let model = block();
+        model.carve(&plan, &[drain], Control::none()).unwrap()
+    };
+    let one = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap()
+        .install(run);
+    let many = run();
+    assert_eq!(one.mesh, many.mesh);
+    assert_eq!(one.cavity, many.cavity);
+    assert_eq!(one.drains, many.drains);
+}
+
+#[test]
+fn a_plate_too_thin_for_the_wall_has_no_room() {
+    let plate = tessellated_box([-20.0, -20.0, 0.0], [20.0, 20.0, 3.5], 4);
+    let model =
+        HollowModel::prepare(plate.clone(), &GridAsk::default(), None, Control::none()).unwrap();
+    let plan = CavityPlan::default();
+    let view = model.show(&plan, Control::none()).unwrap();
+    assert_eq!(view.counts.cavity_cells, 0);
+    assert!(view.wall.triangles.is_empty());
+    let carved = model.carve(&plan, &[], Control::none()).unwrap();
+    assert_eq!(carved.counts.cavity_cells, 0);
+    assert_eq!(carved.mesh, plate);
 }
