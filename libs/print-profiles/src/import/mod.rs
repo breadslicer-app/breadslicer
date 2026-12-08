@@ -38,7 +38,7 @@ mod workshop;
 #[cfg(test)]
 mod tests;
 
-pub use chitubox::read_chitubox;
+pub use chitubox::{read_chitubox, read_chitubox_cfg};
 pub use lychee::{read_lychee, read_lychee_resins};
 pub use workshop::read_photon_workshop;
 
@@ -87,7 +87,7 @@ impl std::fmt::Display for ImportError {
 
 impl std::error::Error for ImportError {}
 
-/// Reads `bytes`, a file named with `extension` (`lyp`, `pwsp` or `cfgx`).
+/// Reads `bytes`, a file named with `extension` (`lyp`, `pwsp`, `cfgx` or `cfg`).
 pub fn read_printer_settings(
     extension: &str,
     bytes: &[u8],
@@ -96,6 +96,7 @@ pub fn read_printer_settings(
         "lyp" => read_lychee(bytes),
         "pwsp" => read_photon_workshop(bytes),
         "cfgx" => read_chitubox(bytes),
+        "cfg" => read_chitubox_cfg(bytes),
         other => Err(ImportError::Unreadable(format!(
             "files ending in .{other} are not printer settings"
         ))),

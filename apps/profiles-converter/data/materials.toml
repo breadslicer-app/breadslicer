@@ -50,6 +50,7 @@ physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
 source = "https://siraya.tech/pages/blu-tough-nylon-black-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
+aliases = ["siraya-tech-blu-nylon-like-nylon-black"]
 
 [siraya-tech-blu-nylon-mecha]
 source = "https://siraya.tech/pages/wear-resistant-blu-nylon-mecha-tds"
@@ -68,6 +69,7 @@ physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
 
 # As of 2026-09-10 the Cast sheet tabulated Purple apart from the two
 # blues, and neither table carried a liquid density row.
+aliases = ["siraya-tech-build"]
 
 [siraya-tech-cast-purple]
 source = "https://siraya.tech/pages/cast-castable-resin-tds"
@@ -114,7 +116,7 @@ discarded = true
 source = "https://siraya.tech/pages/abs-like-fast-resin-tds-for-basic-fast"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
-aliases = ["siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-gr"]
+aliases = ["siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-gr", "siraya-tech-fast-grey-white-green-smoky-black-creamy-metal-gray", "siraya-tech-fast-grey-white-green-smoky-black-creamy", "siraya-tech-fast-all-except-navy-grey", "siraya-tech-fast"]
 
 [siraya-tech-fast-mecha-white]
 source = "https://siraya.tech/pages/fast-mecha-white-tds-abs-like-scratch-resistant-resin"
@@ -125,6 +127,7 @@ physical = { liquid_density_g_per_cm3 = 1.15, cured_density_g_per_cm3 = 1.25 }
 source = "https://siraya.tech/pages/abs-like-fast-resin-tds-for-basic-fast"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
+aliases = ["siraya-tech-fast-navy-grey-only"]
 
 [siraya-tech-fast-tough-grey]
 source = "https://siraya.tech/pages/abs-like-fast-tough-tds-abslike-upgrade"
@@ -181,7 +184,7 @@ physical = { liquid_density_g_per_cm3 = 1.22, cured_density_g_per_cm3 = 1.6 }
 source = "https://siraya.tech/pages/simple-water-washable-resin-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
-aliases = ["siraya-tech-simple-grey-clear-smoky-black"]
+aliases = ["siraya-tech-simple-grey-clear-smoky-black", "siraya-tech-simple"]
 
 [siraya-tech-simple-v2-aqua-grey]
 source = "https://siraya.tech/pages/simple-water-washable-v2-tds"
@@ -227,3 +230,11 @@ physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.2 }
 source = "https://siraya.tech/pages/65d-flexible-resin-tenacious-clear-and-obsidian-black-tds"
 read_on = "2026-09-10"
 physical = { liquid_density_g_per_cm3 = 1.1, cured_density_g_per_cm3 = 1.15 }
+
+# Some of Siraya Tech's older exports name a profile "Blu" alone, which
+# could be any of the Blu resins; which one it calibrates is not said.
+
+[siraya-tech-blu]
+source = "https://siraya.tech/pages/print-settings-download"
+read_on = "2026-12-07"
+discarded = true

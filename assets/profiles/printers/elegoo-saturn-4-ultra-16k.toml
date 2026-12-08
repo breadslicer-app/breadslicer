@@ -26,7 +26,7 @@ y = false
 [capabilities]
 supports_grayscale = true
 two_stage_lift = false
-has_camera = false
+has_camera = true
 tilting_vat = true
 network_protocol = "sdcp"
 

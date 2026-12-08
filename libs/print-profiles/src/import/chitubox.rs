@@ -135,6 +135,77 @@ fn resin(slice: &Value, brand: &str) -> ImportedResin {
 pub fn read_chitubox(bytes: &[u8]) -> Result<Vec<ImportedPrinter>, ImportError> {
     let value: Value = serde_json::from_slice(bytes)
         .map_err(|e| ImportError::Unreadable(format!("not a CHITUBOX export ({e})")))?;
+    read_value(&value)
+}
+
+/// The printer and resins of a `.cfg` file, the export of CHITUBOX before
+/// `.cfgx`: lines of `key:value`, the printer's and the resin in use bare,
+/// and each resin's prefixed by its name between `@@` (`@@Resin@@key:value`).
+/// A resin lists only what it sets; what it leaves out (the bottom layer
+/// count, the layer height, the light's power…) is the bare section's.
+/// Its keys are the `.cfgx` ones in camel case (`normalExposureTime`), so
+/// the file is read as the `.cfgx` that says the same.
+pub fn read_chitubox_cfg(bytes: &[u8]) -> Result<Vec<ImportedPrinter>, ImportError> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut bare = serde_json::Map::new();
+    let mut named: Vec<(String, serde_json::Map<String, Value>)> = Vec::new();
+    for line in text.lines() {
+        let (owner, rest) = match line.strip_prefix("@@").and_then(|l| l.split_once("@@")) {
+            Some((owner, rest)) => (Some(owner), rest),
+            None => (None, line),
+        };
+        let Some((key, value)) = rest.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim();
+        let value = match value.parse::<f64>() {
+            Ok(n) if n.is_finite() => Value::from(n),
+            _ => Value::from(value),
+        };
+        let fields = match owner {
+            None => &mut bare,
+            Some(owner) => match named.iter().position(|(n, _)| n == owner) {
+                Some(at) => &mut named[at].1,
+                None => {
+                    named.push((owner.to_owned(), serde_json::Map::new()));
+                    &mut named.last_mut().expect("just pushed").1
+                }
+            },
+        };
+        fields.insert(key, value);
+    }
+    if named.is_empty() || !bare.contains_key("resolutionx") {
+        return Err(ImportError::Unreadable(
+            "not a CHITUBOX settings file".to_owned(),
+        ));
+    }
+    let info = serde_json::json!({
+        "machinename": bare.get("machinetype").cloned().unwrap_or_default(),
+        "resolutionx": bare.get("resolutionx").cloned().unwrap_or_default(),
+        "resolutiony": bare.get("resolutiony").cloned().unwrap_or_default(),
+        "machinewidth": bare.get("machinewidth").cloned().unwrap_or_default(),
+        "machinedepth": bare.get("machinedepth").cloned().unwrap_or_default(),
+    });
+    let slices: Vec<Value> = named
+        .into_iter()
+        .map(|(name, own)| {
+            let mut fields = bare.clone();
+            fields.extend(own);
+            // The light's power sits with the print settings here; the
+            // `.cfgx` keeps it under `advanced`.
+            let fields = Value::Object(fields);
+            serde_json::json!({ "name": name, "print": fields, "advanced": fields })
+        })
+        .collect();
+    read_value(&serde_json::json!({
+        "printerinfo": info,
+        "material": [{ "name": "Default", "slice": slices }],
+    }))
+}
+
+/// The printer and resins of a CHITUBOX export, as a `.cfgx` lays them out.
+fn read_value(value: &Value) -> Result<Vec<ImportedPrinter>, ImportError> {
     let info = value
         .get("printerinfo")
         .ok_or_else(|| ImportError::Unreadable("not a CHITUBOX export".to_owned()))?;

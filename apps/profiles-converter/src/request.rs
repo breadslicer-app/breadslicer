@@ -120,7 +120,7 @@ mod tests {
 
     fn raw() -> RawCliArgs {
         RawCliArgs {
-            format: SourceFormat::DragonFruit,
+            format: SourceFormat::SirayaProfiles,
             inputs: Vec::new(),
             out: PathBuf::from("/dst"),
             with_images: false,
@@ -145,7 +145,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             request.summary(),
-            "format: dragonfruit; inputs: 2; output: /dst; images: off; printer library: none; material curation: none",
+            "format: siraya-profiles; inputs: 2; output: /dst; images: off; printer library: none; material curation: none",
         );
     }
 
@@ -159,7 +159,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             request.summary(),
-            "format: dragonfruit; inputs: 1; output: /dst; images: off; printer library: /lib; material curation: none",
+            "format: siraya-profiles; inputs: 1; output: /dst; images: off; printer library: /lib; material curation: none",
         );
         assert_eq!(request.printer_library(), Some(Path::new("/lib")));
     }
@@ -174,7 +174,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             request.summary(),
-            "format: dragonfruit; inputs: 1; output: /dst; images: off; printer library: none; material curation: /data/materials.toml",
+            "format: siraya-profiles; inputs: 1; output: /dst; images: off; printer library: none; material curation: /data/materials.toml",
         );
         assert_eq!(
             request.material_curation(),
@@ -192,7 +192,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             request.summary(),
-            "format: dragonfruit; inputs: 1; output: /dst; images: on; printer library: none; material curation: none",
+            "format: siraya-profiles; inputs: 1; output: /dst; images: on; printer library: none; material curation: none",
         );
     }
 }

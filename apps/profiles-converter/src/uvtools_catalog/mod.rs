@@ -47,11 +47,23 @@ use sc_print_profiles::{
 };
 use semver::Version;
 
-use crate::dragonfruit::printer::printer_id_of;
 use crate::printer_library::PrinterLibrary;
 use crate::profile::{ConvertedPrinter, ConvertedProfile};
 use crate::reader::{ProfileReader, SourceReading};
 use crate::source_note::SourceNote;
+
+/// The id of a printer: its maker and name, the letters and digits of each
+/// word in lower case, joined by dashes (`ELEGOO Saturn 4 Ultra` is
+/// `elegoo-saturn-4-ultra`).
+fn printer_id_of(manufacturer: &str, name: &str) -> Option<PrinterId> {
+    let slug = format!("{manufacturer} {name}")
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>()
+        .join("-");
+    PrinterId::new(&slug).ok()
+}
 
 use self::ini::IniFile;
 
@@ -524,7 +536,7 @@ impl<'a> Run<'a> {
         let name = model_name(brand, model);
         let id = match self.shipped_under_another_name(&entry.title) {
             Some(id) => id,
-            None => printer_id_of(&manufacturer, &name).map_err(|_| unnamed())?,
+            None => printer_id_of(&manufacturer, &name).ok_or_else(unnamed)?,
         };
         let catalogued = Catalogued {
             hardware: entry.hardware(path)?,

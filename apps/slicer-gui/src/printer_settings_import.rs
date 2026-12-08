@@ -156,7 +156,7 @@ pub(crate) fn import_file(
     }
     let source = if extension.eq_ignore_ascii_case("lyp") {
         "lychee"
-    } else if extension.eq_ignore_ascii_case("cfgx") {
+    } else if extension.eq_ignore_ascii_case("cfgx") || extension.eq_ignore_ascii_case("cfg") {
         "chitubox"
     } else {
         "workshop"
@@ -242,7 +242,7 @@ pub(crate) fn wire(
                     "Lychee, Photon Workshop or CHITUBOX printer settings"
                 )
                 .to_string(),
-                &["lyp", "lyr", "pwsp", "cfgx"],
+                &["lyp", "lyr", "pwsp", "cfgx", "cfg"],
             );
         let (catalog, prefs, dialogs) = (catalog.clone(), prefs.clone(), dialogs.clone());
         if let Err(err) = slint::spawn_local(async move {
