@@ -16,8 +16,6 @@ the source as their licenses require:
   surface analysis (libs/sc-geom/surface-analysis) derives from its
   AGPL-3.0-or-later overhang analysis (see its NOTICE).
   Files that derive from DragonFruit name their DragonFruit source at the top.
-  The product images of the bundled Anycubic and ELEGOO printers come from
-  its MIT printer plugins; see assets/profiles/images/README.md.
 
 - UVtools (Copyright 2020-2026 PTRTECH, Tiago Conceição (sn4k3) and UVtools
   contributors; AGPL-3.0-or-later): the Creality CXDLP printer-file writer,

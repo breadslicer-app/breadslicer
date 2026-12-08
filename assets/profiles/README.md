@@ -41,9 +41,7 @@ their makers: the 11 machines ELEGOO publishes a 2 stage platform move for
 declare it, and the ELEGOO machines that take files over Wi-Fi (the Mars 4
 Ultra, Mars 5 Ultra, Saturn 3 Ultra, Saturn 4 Ultra and Saturn 4 Ultra 16K)
 speak SDCP, the camera on the Mars 5 Ultra and both Saturn 4 Ultra machines
-included. Their photos come from the printer plugins the Open Resin Alliance
-publishes for the DragonFruit slicer, under the MIT license, whose text is
-vendored in `images/LICENSE-MIT.txt` (see `images/README.md`).
+included. Their photos are the makers' own (see `images/README.md`).
 
 Against the first figures these profiles had, UVtools made every Anycubic machine
 mirror in X, laid the Photon S, Photon Zero, Photon Mono, Mono SE and

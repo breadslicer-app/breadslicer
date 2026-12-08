@@ -4,7 +4,6 @@ manufacturer = "Anycubic"
 family = "Photon Mono M"
 name = "Photon Mono M7 Max"
 profile_version = "1.0.0"
-image_asset_path = "images/anycubic-photon-mono-m7-max.png"
 
 [hardware.build_volume]
 x_mm = 298.08

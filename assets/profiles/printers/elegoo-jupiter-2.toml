@@ -4,7 +4,6 @@ manufacturer = "ELEGOO"
 family = "Jupiter"
 name = "Jupiter 2"
 profile_version = "1.0.0"
-image_asset_path = "images/elegoo-jupiter-2.png"
 
 [hardware.build_volume]
 x_mm = 302.4
