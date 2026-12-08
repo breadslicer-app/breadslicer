@@ -3358,37 +3358,6 @@ mod window_wiring_tests {
         assert_eq!(steps, expected);
     }
 
-    /// A zone preset's adaptive base and braces that follow their trunks
-    /// (#471): off from the box, on, off again, kept by the preset.
-    #[test]
-    fn a_zone_presets_base_and_braces_turn_on_and_off_in_the_tab() {
-        let steps = on_fresh_slint_thread(|| {
-            let app = test_app(PreferencesSnapshot::for_tests());
-            let (window, _pending_load, controller) = new_window(&app);
-            let _drivers = app.install_window_drivers(&window, &controller);
-            let read = |w: &MainWindow| {
-                (w.get_support_adaptive_base(), w.get_support_braces_follow())
-            };
-            window.invoke_support_preset_picked(0);
-            let mut steps = vec![read(&window)];
-            window.invoke_support_option_changed(20, 1.0);
-            window.invoke_support_option_changed(21, 1.0);
-            steps.push(read(&window));
-            window.invoke_support_option_changed(20, 0.0);
-            window.invoke_support_option_changed(21, 0.0);
-            steps.push(read(&window));
-            steps
-        });
-        assert_eq!(
-            steps,
-            [
-                (false, false),
-                (true, true),
-                (false, false)
-            ]
-        );
-    }
-
     /// The shape panel (#564): a preset shows its support drawn, its sizes
     /// and their numbers; a number changed makes the preset the person's
     /// own, made from the built-in one, each size with its own numbers and
@@ -5618,10 +5587,6 @@ mod window_wiring_tests {
                     _ => 1.0,
                 };
                 window.invoke_support_option_changed(9, code);
-            }
-            // `BREADSLICER_ONE_RAFT_WALL=0/1`: the raft's wall off or on.
-            if let Ok(wall) = std::env::var("BREADSLICER_ONE_RAFT_WALL") {
-                window.invoke_support_option_changed(11, if wall == "0" { 0.0 } else { 1.0 });
             }
 
             let t = Instant::now();

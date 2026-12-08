@@ -86,7 +86,9 @@ fn keys_no_field_reads_are_passed_over() {
         p.rules.overhang.spacing_mm,
         OverhangRule::default().spacing_mm
     );
-    assert!(s.raft_pads && s.raft_tabs);
+    // Keys the panel no longer has are read past and not written back.
+    assert!(!written.contains("raftPads") && !written.contains("raftHolesMm"));
+    assert!(!written.contains("keepLongIslandBranches"));
 }
 
 #[test]

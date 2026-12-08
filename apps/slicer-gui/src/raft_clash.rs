@@ -209,13 +209,9 @@ mod raft_clash_tests {
             ..Default::default()
         };
         assert_eq!(raft_clash(&off, 0.05, Some(0.0)), None);
-        let thin = SupportSettings {
-            raft_wall: false,
-            ..options.clone()
-        };
-        assert_eq!(raft_clash(&thin, 0.05, Some(0.6)), None);
+        assert_eq!(raft_clash(&options, 0.05, Some(0.6)), None);
         assert_eq!(
-            raft_clash(&thin, 0.05, Some(0.4)).map(|c| c.layers),
+            raft_clash(&options, 0.05, Some(0.4)).map(|c| c.layers),
             Some(10)
         );
     }

@@ -147,10 +147,6 @@ impl SupportRequest {
         if let Some((_, own)) = self.own_rafts.iter().find(|(m, _)| *m == model) {
             s.raft = own.raft;
             s.raft_thickness_mm = own.raft_thickness_mm;
-            s.raft_wall = own.raft_wall;
-            s.raft_holes_mm = own.raft_holes_mm;
-            s.raft_pads = own.raft_pads;
-            s.raft_tabs = own.raft_tabs;
             s.one_raft = false;
         }
         s

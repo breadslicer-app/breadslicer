@@ -4259,30 +4259,6 @@ msgid ""
 "shorter."
 msgstr ""
 
-#: ui/workspace/inspectors.slint:3338
-msgctxt "Inspector"
-msgid "Adaptive base"
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3345
-msgctxt "Inspector"
-msgid ""
-"A tall support stands on a wider base: from 20 mm up it grows, to one and a "
-"half times at 60 mm."
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3348
-msgctxt "Inspector"
-msgid "Braces as thick as their trunks"
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3355
-msgctxt "Inspector"
-msgid ""
-"A brace is 0.8 of the thinner trunk it joins, instead of the preset's "
-"diameter."
-msgstr ""
-
 #: ui/workspace/inspectors.slint:3361
 msgctxt "Inspector"
 msgid ""
@@ -4400,28 +4376,6 @@ msgstr ""
 msgctxt "Inspector"
 msgid ""
 "One raft of lines under every model of the plate, drawn again as they move."
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3488
-msgctxt "Inspector"
-msgid "A pad under each support"
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3496
-msgctxt "Inspector"
-msgid "Holes between supports"
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3506
-msgctxt "Inspector"
-msgid "Peel tabs"
-msgstr ""
-
-#: ui/workspace/inspectors.slint:3514
-msgctxt "Inspector"
-msgid ""
-"Less raft to peel off the film: holes 0 for none. Print one to see how it "
-"holds before using it on a plate."
 msgstr ""
 
 #: ui/workspace/inspectors.slint:3519

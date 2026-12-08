@@ -379,10 +379,6 @@ impl SupportSession {
         let mut recipe = self.recipe.clone();
         recipe.settings.raft = options.raft;
         recipe.settings.raft_thickness_mm = options.raft_thickness_mm;
-        recipe.settings.raft_wall = options.raft_wall;
-        recipe.settings.raft_holes_mm = options.raft_holes_mm;
-        recipe.settings.raft_pads = options.raft_pads;
-        recipe.settings.raft_tabs = options.raft_tabs;
         recipe.settings.one_raft = options.one_raft;
         if raft == self.set.raft && recipe == self.recipe {
             return None;

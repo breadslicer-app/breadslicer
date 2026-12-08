@@ -9421,26 +9421,6 @@ msgctxt "Inspector"
 msgid "No support starts on the model: what cannot reach the plate is left out, and Review lists it."
 msgstr "Ningún soporte arranca sobre el modelo: lo que no llega a la plataforma queda afuera y la Revisión lo lista."
 
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A pad under each support"
-msgstr "Una almohadilla bajo cada soporte"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Holes between supports"
-msgstr "Agujeros entre soportes"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Peel tabs"
-msgstr "Pestañas para despegar"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Less raft to peel off the film: holes 0 for none. Print one to see how it holds before using it on a plate."
-msgstr "Menos balsa que despegar del film: agujeros 0 para ninguno. Imprimí una para ver cómo agarra antes de usarla en una cama."
-
 #: ui/mesh-viewer.slint
 msgctxt "MeshViewer"
 msgid "Group (Ctrl+G)"
@@ -9475,26 +9455,6 @@ msgstr "Desagrupados: cada modelo vuelve a estar solo."
 msgctxt "Workspace"
 msgid "No group is picked."
 msgstr "No hay ningún grupo elegido."
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Adaptive base"
-msgstr "Base adaptable"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A tall support stands on a wider base: from 20 mm up it grows, to one and a half times at 60 mm."
-msgstr "Un soporte alto apoya en una base más ancha: crece desde los 20 mm hasta una vez y media a los 60 mm."
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Braces as thick as their trunks"
-msgstr "Refuerzos según el tronco"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A brace is 0.8 of the thinner trunk it joins, instead of the preset's diameter."
-msgstr "Un refuerzo mide 0,8 del tronco más fino que une, en vez del diámetro del preset."
 
 #: ui/mesh-viewer.slint
 msgctxt "MeshViewer"

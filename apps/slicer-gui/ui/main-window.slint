@@ -314,9 +314,6 @@ export component MainWindow inherits Window {
     in property <bool> support-bracing: true;
     in property <int> support-raft-index: 0;
     in property <float> support-raft-thickness;
-    in property <bool> support-raft-pads;
-    in property <float> support-raft-holes;
-    in property <bool> support-raft-tabs;
     // The zone preset's summary (#360), empty without one.
     in property <string> support-zone-summary;
     // The shape of a support (#564).
@@ -377,10 +374,6 @@ export component MainWindow inherits Window {
     // spacing its preset recommends in words, empty when none does.
     in property <bool> support-grid-on;
     in property <bool> support-plate-only;
-    // A zone preset's mini supports, adaptive base and braces that follow
-    // their trunks (#471).
-    in property <bool> support-adaptive-base;
-    in property <bool> support-braces-follow;
     in property <float> support-grid-spacing: 7;
     in property <string> support-grid-hint;
     // Models with supports made on another grid (#576), and the press that
@@ -3873,15 +3866,10 @@ export component MainWindow inherits Window {
                                     bracing: root.support-bracing;
                                     raft-index: root.support-raft-index;
                                     raft-thickness: root.support-raft-thickness;
-                                    raft-pads: root.support-raft-pads;
-                                    raft-holes: root.support-raft-holes;
-                                    raft-tabs: root.support-raft-tabs;
                                     one-raft: root.arrange-one-raft;
                                     zone-summary: root.support-zone-summary;
                                     grid-on: root.support-grid-on;
                                     plate-only: root.support-plate-only;
-                                    adaptive-base: root.support-adaptive-base;
-                                    braces-follow: root.support-braces-follow;
                                     grid-spacing: root.support-grid-spacing;
                                     grid-hint: root.support-grid-hint;
                                     grid-stale: root.support-grid-stale;

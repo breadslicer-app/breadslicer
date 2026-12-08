@@ -2284,10 +2284,6 @@ export component SupportsInspector inherits VerticalLayout {
     in property <bool> bracing;
     in property <int> raft-index;
     in property <float> raft-thickness;
-    // A solid raft's other shapes (#138, #99).
-    in property <bool> raft-pads;
-    in property <float> raft-holes;
-    in property <bool> raft-tabs;
     // One raft for all (#556).
     in property <bool> one-raft;
     // A zone preset's summary (#360), empty without one: the preset sizes
@@ -2298,10 +2294,6 @@ export component SupportsInspector inherits VerticalLayout {
     in property <bool> grid-on;
     // Every support stands on the plate (#471): none on the model below.
     in property <bool> plate-only;
-    // Mini supports, an adaptive base, braces as thick as their trunks
-    // allow (#471).
-    in property <bool> adaptive-base;
-    in property <bool> braces-follow;
     in property <float> grid-spacing: 7;
     in property <string> grid-hint;
     // How many models have supports made on another grid than this one
@@ -3322,26 +3314,6 @@ export component SupportsInspector inherits VerticalLayout {
         if root.plate-only: Note {
             text: @tr("Inspector" => "No support starts on the model: what cannot reach the plate is left out, and Review lists it.");
         }
-        CheckBox {
-            text: @tr("Inspector" => "Adaptive base");
-            checked: root.adaptive-base;
-            toggled => {
-                root.option-changed(20, self.checked ? 1 : 0);
-            }
-        }
-        if root.adaptive-base: Note {
-            text: @tr("Inspector" => "A tall support stands on a wider base: from 20 mm up it grows, to one and a half times at 60 mm.");
-        }
-        CheckBox {
-            text: @tr("Inspector" => "Braces as thick as their trunks");
-            checked: root.braces-follow;
-            toggled => {
-                root.option-changed(21, self.checked ? 1 : 0);
-            }
-        }
-        if root.braces-follow: Note {
-            text: @tr("Inspector" => "A brace is 0.8 of the thinner trunk it joins, instead of the preset's diameter.");
-        }
         if root.grid-hint != "" && !root.one-raft: Note {
             text: root.grid-hint;
         }
@@ -3463,35 +3435,6 @@ export component SupportsInspector inherits VerticalLayout {
             committed(v) => {
                 root.option-changed(10, v);
             }
-        }
-        CheckBox {
-            text: @tr("Inspector" => "A pad under each support");
-            checked: root.raft-pads;
-            enabled: root.raft-index == 0;
-            toggled => {
-                root.option-changed(16, self.checked ? 1 : 0);
-            }
-        }
-        NumberField {
-            label: @tr("Inspector" => "Holes between supports");
-            unit: "mm";
-            decimals: 1;
-            value: root.raft-holes;
-            enabled: root.raft-index == 0;
-            committed(v) => {
-                root.option-changed(17, v);
-            }
-        }
-        CheckBox {
-            text: @tr("Inspector" => "Peel tabs");
-            checked: root.raft-tabs;
-            enabled: root.raft-index == 0;
-            toggled => {
-                root.option-changed(18, self.checked ? 1 : 0);
-            }
-        }
-        if root.raft-index == 0 && (root.raft-pads || root.raft-holes > 0 || root.raft-tabs): Note {
-            text: @tr("Inspector" => "Less raft to peel off the film: holes 0 for none. Print one to see how it holds before using it on a plate.");
         }
     }
 

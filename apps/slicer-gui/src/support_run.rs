@@ -4161,9 +4161,6 @@ impl SupportRun {
             RaftMode::Off => 2,
         });
         ui.set_support_raft_thickness(own.thickness_mm as f32);
-        ui.set_support_raft_pads(own.pads);
-        ui.set_support_raft_holes(own.holes_mm as f32);
-        ui.set_support_raft_tabs(own.tabs);
     }
 
     /// What a model with no supports yet is measured with by Fill bed and
@@ -4288,12 +4285,6 @@ impl SupportRun {
         ui.set_support_zone_summary(zone_summary(&o));
         ui.set_support_grid_on(o.preset.as_ref().is_some_and(|z| z.grid_mm.is_some()));
         ui.set_support_plate_only(o.preset.as_ref().is_some_and(|z| z.rules.plate_only));
-        ui.set_support_adaptive_base(o.preset.as_ref().is_some_and(|z| z.rules.adaptive_base));
-        ui.set_support_braces_follow(
-            o.preset
-                .as_ref()
-                .is_some_and(|z| z.rules.braces_follow_trunks),
-        );
         ui.set_support_grid_spacing(shown_grid_mm(&o) as f32);
         ui.set_support_grid_hint(grid_hint(&o));
         ui.set_support_lift_on_plate_label(lift_on_plate_label(support_lift_mm(
@@ -5562,12 +5553,12 @@ impl SupportRun {
     /// An option edited in the Supports tab (codes in the order of its
     /// fields: sizing, density, angle, size scale, smallest island,
     /// coverage, stabilization, bracing, smooth, raft bottom, raft
-    /// thickness, raft wall), then a zone preset's grid (#464): 12 turns it
+    /// thickness), then a zone preset's grid (#464): 12 turns it
     /// on at the spacing `value` (off at 0), 13 sets its spacing.
     fn on_option(&self, code: i32, value: f32) {
         // With some models picked, their raft alone changes (#198): it
         // becomes theirs, and the tab's raft stays the other models'.
-        if matches!(code, 9..=11 | 16..=18)
+        if matches!(code, 9 | 10)
             && let Some(targets) = self.target_models()
         {
             let mut own = self.raft_of(targets[0]);
@@ -5579,11 +5570,7 @@ impl SupportRun {
                         _ => RaftMode::Solid,
                     }
                 }
-                10 => own.thickness_mm = f64::from(value),
-                11 => own.wall = value != 0.0,
-                16 => own.pads = value != 0.0,
-                17 => own.holes_mm = f64::from(value).max(0.0),
-                _ => own.tabs = value != 0.0,
+                _ => own.thickness_mm = f64::from(value),
             }
             {
                 let mut owns = self.own_rafts.borrow_mut();
@@ -5629,22 +5616,7 @@ impl SupportRun {
                 };
                 zones.rules.plate_only = on;
             }
-            // An adaptive base, braces that follow their trunks (#471).
-            20 | 21 => {
-                let Some(zones) = o.preset.as_mut() else {
-                    return;
-                };
-                match code {
-                    20 => zones.rules.adaptive_base = on,
-                    _ => zones.rules.braces_follow_trunks = on,
-                }
-            }
             10 => o.raft_thickness_mm = v,
-            11 => o.raft_wall = on,
-            // A solid raft's other shapes (#138, #99).
-            16 => o.raft_pads = on,
-            17 => o.raft_holes_mm = v.max(0.0),
-            18 => o.raft_tabs = on,
             12 | 13 => {
                 let shown = shown_grid_mm(&o);
                 let Some(zones) = o.preset.as_mut() else {
@@ -9228,10 +9200,6 @@ impl SupportRun {
 struct OwnRaft {
     raft: RaftMode,
     thickness_mm: f64,
-    wall: bool,
-    pads: bool,
-    holes_mm: f64,
-    tabs: bool,
     /// Drawn apart, under one raft with others (#475, #556).
     apart: bool,
 }
@@ -9241,10 +9209,6 @@ impl OwnRaft {
         Self {
             raft: options.raft,
             thickness_mm: options.raft_thickness_mm,
-            wall: options.raft_wall,
-            pads: options.raft_pads,
-            holes_mm: options.raft_holes_mm,
-            tabs: options.raft_tabs,
             apart: options.one_raft,
         }
     }
@@ -9254,10 +9218,6 @@ impl OwnRaft {
         SupportSettings {
             raft: self.raft,
             raft_thickness_mm: self.thickness_mm,
-            raft_wall: self.wall,
-            raft_pads: self.pads,
-            raft_holes_mm: self.holes_mm,
-            raft_tabs: self.tabs,
             one_raft: self.apart,
             ..options.clone()
         }

@@ -281,10 +281,6 @@ pub struct ZoneRules {
     pub search_ground_mm: f64,
     /// Every support stands on the plate.
     pub plate_only: bool,
-    /// Kept for the panel; the engine does not read it (#471).
-    pub adaptive_base: bool,
-    /// Kept for the panel; the engine does not read it (#471).
-    pub braces_follow_trunks: bool,
 }
 
 impl Default for ZoneRules {
@@ -639,8 +635,6 @@ pub fn miniatures() -> ZonePreset {
             },
             search_ground_mm: 30.0,
             plate_only: false,
-            adaptive_base: false,
-            braces_follow_trunks: false,
         },
         bracing: BracingPreset::default(),
         auto_lift_mm: 5.0,
@@ -683,8 +677,6 @@ pub fn statues() -> ZonePreset {
             },
             search_ground_mm: 30.0,
             plate_only: false,
-            adaptive_base: false,
-            braces_follow_trunks: false,
         },
         bracing: BracingPreset::default(),
         auto_lift_mm: 5.0,

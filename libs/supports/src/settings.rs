@@ -93,14 +93,6 @@ pub struct SupportSettings {
     pub one_raft: bool,
     #[serde(rename = "zones", skip_serializing_if = "Option::is_none")]
     pub preset: Option<ZonePreset>,
-    /// Kept for the panel; the engine does not read it (#138).
-    pub raft_wall: bool,
-    /// Kept for the panel; the engine does not read it (#99).
-    pub raft_holes_mm: f64,
-    /// Kept for the panel; the engine does not read it (#138).
-    pub raft_pads: bool,
-    /// Kept for the panel; the engine does not read it (#138).
-    pub raft_tabs: bool,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -115,10 +107,6 @@ impl Default for SupportSettings {
             raft_thickness_mm: 0.5,
             one_raft: false,
             preset: Some(miniatures()),
-            raft_wall: true,
-            raft_holes_mm: 0.0,
-            raft_pads: false,
-            raft_tabs: false,
         }
     }
 }
@@ -150,11 +138,6 @@ impl SupportSettings {
         SupportSettings {
             raft_thickness_mm: thickness,
             preset: Some(self.zone_preset()),
-            raft_holes_mm: if self.raft_holes_mm.is_finite() {
-                self.raft_holes_mm.max(0.0)
-            } else {
-                0.0
-            },
             ..self.clone()
         }
     }
