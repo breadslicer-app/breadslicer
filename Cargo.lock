@@ -1078,6 +1078,7 @@ dependencies = [
 name = "bread-supports"
 version = "0.1.0"
 dependencies = [
+ "bread-geometry",
  "earcutr",
  "i_overlay",
  "rayon",

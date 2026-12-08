@@ -16,6 +16,7 @@
 //! - [`mesh`]: what they look like: every piece a closed solid, so the
 //!   slicer takes the set as it is.
 //! - [`raft`]: the raft under the supports that stand on the plate.
+//! - [`surface`]: what of a model's surface wants supports, by zone.
 //! - [`document`]: the set as saved in a project.
 //!
 //! Every coordinate is in millimetres, in the model's own frame; the plate
@@ -26,6 +27,7 @@ pub mod mesh;
 pub mod model;
 pub mod raft;
 pub mod shapes;
+pub mod surface;
 mod vec3;
 
 pub use model::{
@@ -35,3 +37,5 @@ pub use model::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_surface;
