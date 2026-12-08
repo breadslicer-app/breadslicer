@@ -551,7 +551,7 @@ fn a_file_without_roles_reads_them_from_the_old_names() {
     for name in [
         "Hero",
         "Imported supports",
-        "Supports (DragonFruit)",
+        "Supports (earlier)",
         "Raft",
     ] {
         let mut mesh = unit_cube_mesh();

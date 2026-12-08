@@ -188,7 +188,7 @@ fn the_lift_is_never_under_the_auto_lift() {
 
 #[test]
 fn legacy_names_and_generators_are_read() {
-    assert!(is_support_mesh_name("Supports (DragonFruit)"));
+    assert!(is_support_mesh_name("Supports (earlier)"));
     assert!(is_support_mesh_name("Supports"));
     assert!(is_support_generator("df"));
     assert!(is_support_generator("breadslicer"));

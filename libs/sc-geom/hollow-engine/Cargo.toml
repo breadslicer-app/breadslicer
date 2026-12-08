@@ -7,7 +7,7 @@ authors = ["SynrgStudio"]
 description = "Hollowing for Breadslicer: an exact wall, one cavity for the preview and the result, struts, drains and plugs."
 categories = ["algorithms"]
 keywords = ["geometry", "hollow", "3d-printing", "SLA"]
-repository = "https://codeberg.org/SoulCrafted/Slicer"
+repository = "https://github.com/breadslicer-app/breadslicer"
 autotests = false
 
 [lints]

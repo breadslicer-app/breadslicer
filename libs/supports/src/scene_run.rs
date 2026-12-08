@@ -54,8 +54,9 @@ pub fn is_support_mesh(mesh: &IndexedMesh) -> bool {
 /// Whether a mesh named `name`, carrying no role, is supports this engine
 /// drew.
 pub fn is_support_mesh_name(name: &str) -> bool {
-    // The second is the name in projects saved before 2026-11-21.
-    name == crate::session::SUPPORT_MESH_NAME || name == "Supports (DragonFruit)"
+    // Projects saved before 2026-11-21 named it "Supports (<engine>)".
+    name == crate::session::SUPPORT_MESH_NAME
+        || (name.starts_with("Supports (") && name.ends_with(')'))
 }
 
 /// Whether `mesh` is anything but a model: supports, imported supports or a
