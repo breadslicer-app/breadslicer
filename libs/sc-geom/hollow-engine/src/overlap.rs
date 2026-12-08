@@ -13,7 +13,7 @@ use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL, OpType};
 
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::topology::face_shells;
+use crate::topology::corner_pieces;
 
 /// One part of the model: its triangles, as a closed mesh of its own.
 struct Part {
@@ -24,7 +24,7 @@ struct Part {
 }
 
 fn parts_of(mesh: &IndexedMesh) -> Vec<Part> {
-    let (labels, count) = face_shells(mesh);
+    let (labels, count) = corner_pieces(mesh);
     let mut triangles: Vec<Vec<[u32; 3]>> = vec![Vec::new(); count];
     for (tri, &label) in mesh.triangles.iter().zip(&labels) {
         triangles[label as usize].push(*tri);

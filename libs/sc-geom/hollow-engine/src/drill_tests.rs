@@ -2,7 +2,7 @@ use super::*;
 use crate::engine::{DrainDepth, GridRequest, HollowFill, HollowSettings, Session};
 use crate::infill::InfillMode;
 use crate::shapes::{merged, tessellated_box};
-use crate::topology::{face_shells, is_edge_manifold};
+use crate::topology::{corner_pieces, is_edge_manifold};
 
 /// A 40 mm cube with a 36 mm cavity, as a file brings a hollow: two closed
 /// shells, the inner one facing in.
@@ -37,7 +37,11 @@ fn a_drain_opens_an_imported_hollow_and_leaves_the_rest_as_it_was() {
     // Through the 2 mm wall and 0.2 mm on.
     assert!((2.1..=2.4).contains(&report.depth_mm), "{report:?}");
     assert!(is_edge_manifold(&drilled.mesh));
-    assert_eq!(face_shells(&drilled.mesh).1, 1, "cavity and outside joined");
+    assert_eq!(
+        corner_pieces(&drilled.mesh).1,
+        1,
+        "cavity and outside joined"
+    );
     // Every triangle away from the hole is as it was, bit for bit.
     let after: std::collections::HashSet<[u32; 9]> = drilled
         .mesh
@@ -139,7 +143,7 @@ fn infill_a_drain_reaches_goes_whole() {
         .unwrap();
     assert!(drilled.drains[0].reaches_cavity, "{:?}", drilled.drains);
     assert!(is_edge_manifold(&drilled.mesh));
-    let shells = |m: &IndexedMesh| face_shells(m).1;
+    let shells = |m: &IndexedMesh| corner_pieces(m).1;
     assert!(shells(&drilled.mesh) < shells(&plain.mesh), "a pillar went");
 }
 

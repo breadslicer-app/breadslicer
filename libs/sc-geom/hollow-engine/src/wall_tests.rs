@@ -1,7 +1,7 @@
 use super::*;
-use crate::bvh::point_triangle_distance;
 use crate::mesh::{IndexedMesh, Vec3};
 use crate::shapes::{icosphere, merged, tessellated_box};
+use bread_geometry::nearest_on_triangle;
 
 fn session(mesh: IndexedMesh, voxel_mm: f32) -> Volume {
     Volume::build(mesh, voxel_mm, Control::none()).unwrap()
@@ -33,7 +33,12 @@ fn brute_distance(mesh: &IndexedMesh, p: Vec3) -> f32 {
     (0..mesh.triangle_count() as u32)
         .map(|f| {
             let [a, b, c] = mesh.tri_positions(f);
-            point_triangle_distance(p, a, b, c)
+            {
+                let w = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+                let q = nearest_on_triangle(w(p), [w(a), w(b), w(c)]);
+                let e = [q[0] - w(p)[0], q[1] - w(p)[1], q[2] - w(p)[2]];
+                (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt() as f32
+            }
         })
         .fold(f32::INFINITY, f32::min)
 }
@@ -42,19 +47,19 @@ fn brute_distance(mesh: &IndexedMesh, p: Vec3) -> f32 {
 fn the_nearest_triangle_matches_a_full_scan() {
     let mesh = finned_block();
     let session = session(mesh.clone(), 0.65);
-    let bvh = session.source_bvh();
+    let tree = session.source_surface();
     let grid = session.grid();
     for i in (0..grid.cell_count()).step_by(97) {
         let (x, y, z) = grid.coords(i);
         let p = grid.center_world(x, y, z);
         let expected = brute_distance(&mesh, p);
-        let found = bvh.nearest_distance(&mesh, p, 1e6).unwrap();
+        let found = tree.nearest(p, 1e6).unwrap();
         assert!(
             (found - expected).abs() < 1e-5,
             "{p:?}: {found} vs {expected}"
         );
         if expected > 0.5 {
-            assert_eq!(bvh.nearest_distance(&mesh, p, expected - 0.1), None);
+            assert_eq!(tree.nearest(p, expected - 0.1), None);
         }
     }
 }

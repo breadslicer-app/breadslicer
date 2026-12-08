@@ -17,11 +17,11 @@
 
 use rayon::prelude::*;
 
-use crate::bvh::Bvh;
 use crate::control::{Cancelled, Control, Stage};
-use crate::distance::squared_distance_transform;
 use crate::grid::GridSpec;
 use crate::mesh::{Aabb, IndexedMesh};
+use crate::surface::Surface;
+use bread_geometry::squared_distances;
 
 /// How far, in voxels, a surface sample can be from the centre of the cube
 /// that holds it (half a cube's diagonal), plus the samples' spacing: what
@@ -32,7 +32,7 @@ pub(crate) const SEED_SLACK: f32 = 0.866_025_4 + 0.5;
 #[derive(Clone)]
 pub struct Volume {
     mesh: IndexedMesh,
-    bvh: Bvh,
+    tree: Surface,
     bbox: Aabb,
     grid: GridSpec,
     solid: Vec<bool>,
@@ -60,18 +60,18 @@ impl Volume {
     pub fn build(mesh: IndexedMesh, voxel_mm: f32, ctl: Control<'_>) -> Result<Self, Cancelled> {
         let bbox = mesh.bbox();
         let grid = GridSpec::for_bbox_with_voxel(&bbox, voxel_mm);
-        ctl.stage(Stage::Voxelize)?;
-        let (crossings, bvh) = rayon::join(|| crossings(&mesh, &grid), || Bvh::build(&mesh));
+        ctl.stage(Stage::Crossings)?;
+        let (crossings, tree) = rayon::join(|| crossings(&mesh, &grid), || Surface::new(&mesh));
         ctl.check()?;
-        ctl.stage(Stage::FloodFill)?;
+        ctl.stage(Stage::Inside)?;
         let solid = fill(&grid, &crossings);
         drop(crossings);
         let occupied = solid.par_iter().filter(|s| **s).count();
-        ctl.stage(Stage::DistanceField)?;
+        ctl.stage(Stage::Depth)?;
         let near = seed_distances(&mesh, &grid, ctl)?;
         Ok(Self {
             mesh,
-            bvh,
+            tree,
             bbox,
             grid,
             solid,
@@ -88,8 +88,8 @@ impl Volume {
         &self.mesh
     }
 
-    pub fn source_bvh(&self) -> &Bvh {
-        &self.bvh
+    pub fn source_surface(&self) -> &Surface {
+        &self.tree
     }
 
     pub fn source_bbox(&self) -> Aabb {
@@ -283,7 +283,7 @@ fn seed_distances(
         .into_par_iter()
         .map(|s| if s.into_inner() { 0.0 } else { f32::INFINITY })
         .collect();
-    squared_distance_transform(grid, &mut field);
+    squared_distances([grid.nx, grid.ny, grid.nz], &mut field);
     field.par_iter_mut().for_each(|d| *d = d.sqrt());
     Ok(field)
 }
@@ -295,7 +295,7 @@ mod tests {
     use crate::shapes::{cube, icosphere, merged};
 
     fn inside_by_rays(mesh: &IndexedMesh, p: Vec3) -> bool {
-        crate::bvh::point_inside_mesh_parity(mesh, &Bvh::build(mesh), p, 1e-3)
+        Surface::new(mesh).contains(p)
     }
 
     /// Every centre is inside exactly when a ray from it says so, on a
@@ -305,13 +305,12 @@ mod tests {
         for (mesh, voxel) in [(icosphere(5.0, 3), 0.5), (cube(-2.0, 2.0, false), 0.5)] {
             let volume = Volume::build(mesh.clone(), voxel, Control::none()).unwrap();
             let grid = volume.grid();
-            let bvh = Bvh::build(&mesh);
+            let tree = Surface::new(&mesh);
             let mut wrong = 0;
             for i in 0..grid.cell_count() {
                 let (x, y, z) = grid.coords(i);
                 let p = grid.center_world(x, y, z);
-                if volume.is_solid(i) != crate::bvh::point_inside_mesh_parity(&mesh, &bvh, p, 1e-3)
-                {
+                if volume.is_solid(i) != tree.contains(p) {
                     wrong += 1;
                 }
             }
@@ -344,11 +343,11 @@ mod tests {
         let mesh = icosphere(6.0, 3);
         let volume = Volume::build(mesh.clone(), 0.4, Control::none()).unwrap();
         let grid = volume.grid();
-        let bvh = volume.source_bvh();
+        let tree = volume.source_surface();
         for i in (0..grid.cell_count()).step_by(7) {
             let (x, y, z) = grid.coords(i);
             let p = grid.center_world(x, y, z);
-            let d = bvh.nearest_distance(&mesh, p, 1e9).unwrap() / grid.voxel_mm;
+            let d = tree.nearest(p, 1e9).unwrap() / grid.voxel_mm;
             let e = volume.near()[i];
             assert!(
                 d >= e - SEED_SLACK - 1e-3 && d <= e + SEED_SLACK + 1e-3,

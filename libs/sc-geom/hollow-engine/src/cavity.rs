@@ -15,13 +15,13 @@ use rayon::prelude::*;
 
 use crate::contour::contour;
 use crate::control::{Cancelled, Control, Stage};
-use crate::distance::squared_distance_transform;
 use crate::grid::GridSpec;
 use crate::infill::{InfillMode, infill_beams};
 use crate::mesh::IndexedMesh;
 use crate::solid::{LassoRegion, PreparedLasso};
 use crate::topology::is_edge_manifold;
 use crate::volume::Volume;
+use bread_geometry::squared_distances;
 
 /// How far, in voxels, the wall field keeps its values from 0: the wall
 /// moves by at most this much, 0.03 mm at a 0.65 mm voxel.
@@ -68,11 +68,11 @@ pub(crate) fn exact_cavity(
     let solid = volume.solid_mask();
     let wall_vox = spec.wall_mm.max(0.2) / grid.voxel_mm;
 
-    ctl.stage(Stage::KeepMask)?;
+    ctl.stage(Stage::Keep)?;
     let keep = keep_mask(&grid, solid, dist, wall_vox, spec);
     let kept = keep.par_iter().filter(|k| **k).count();
 
-    ctl.stage(Stage::CavitySurface)?;
+    ctl.stage(Stage::Contour)?;
     let mut field = wall_field(solid, &keep, dist, wall_vox);
     place_on_solid_regions(&grid, solid, &keep, &spec.solid_regions, &mut field);
     let wall = contour(&grid, &field, solid);
@@ -238,7 +238,7 @@ fn narrow_cavity_cells(
             }
         })
         .collect();
-    squared_distance_transform(grid, &mut field);
+    squared_distances([grid.nx, grid.ny, grid.nz], &mut field);
     let reach = (r_vox + 1.0) * (r_vox + 1.0);
     (0..solid.len())
         .into_par_iter()

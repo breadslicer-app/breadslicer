@@ -776,6 +776,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bread-geometry"
+version = "0.1.0"
+dependencies = [
+ "ahash",
+ "rayon",
+]
+
+[[package]]
 name = "bread-gui-base"
 version = "0.5.0-beta.4"
 dependencies = [
@@ -831,6 +839,7 @@ version = "0.0.1"
 dependencies = [
  "ahash",
  "bread-engine-base",
+ "bread-geometry",
  "manifold-rust",
  "rayon",
  "serde_json",

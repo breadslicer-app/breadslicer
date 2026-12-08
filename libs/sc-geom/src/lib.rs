@@ -20,6 +20,6 @@ pub use sc_geom_transport_inprocess::{
     JobWorker, ResolutionRecord, Severity, Staged,
 };
 
-/// The DragonFruit hollowing port, run on a scene leaf (`bread-hollow-session`; the
+/// Hollowing run on a scene leaf (`bread-hollow-session`; the
 /// engine itself is `hollow::bread_hollow_engine`).
 pub use bread_hollow_session as hollow;

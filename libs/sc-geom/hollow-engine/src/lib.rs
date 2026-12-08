@@ -1,6 +1,3 @@
-// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
-// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
-
 //! Hollowing for Breadslicer: a model's cavity, its infill and its drains.
 //!
 //! - [`volume`]: the model as voxels (inside by winding number along the
@@ -9,30 +6,34 @@
 //!   the wall as a closed contour, the same surface for the preview and the
 //!   result (#29);
 //! - [`infill`]: lattice or pillar beams across the cavity;
-//! - [`drain`]: a closed mesh minus a convex prism, edge-manifold by
-//!   construction; [`drill`]: drains into a model that is already hollow;
+//! - [`hole`]: a convex solid cut out of a closed mesh, exactly, for drains
+//!   and their plugs; [`shells`]: the separate pieces of an infill;
+//!   [`drill`]: drains into a model that is already hollow;
 //! - [`engine`]: the interface: grid request with the effective voxel
 //!   reported, preview and apply, solid areas, drains, volumes;
-//! - [`mesh`], [`bvh`], [`topology`]: the mesh, ray and nearest-surface
-//!   queries, and the edge checks the hollow uses.
+//! - [`mesh`], [`surface`], [`topology`]: the mesh, the ray, nearest-surface
+//!   and inside questions (on the shared `bread-geometry` tree), and the edge
+//!   checks the hollow uses.
 //!
 //! See `NOTICE` for licensing.
 
 mod air;
-pub mod bvh;
 mod cavity;
 mod contour;
 pub mod control;
-mod distance;
-pub mod drain;
+pub mod drains;
 pub mod drill;
 pub mod engine;
 pub mod grid;
+pub mod hole;
 pub mod infill;
 pub mod mesh;
 pub mod overlap;
+pub mod request;
 pub mod shapes;
+pub mod shells;
 pub mod solid;
+pub mod surface;
 pub mod topology;
 pub mod volume;
 mod wall;

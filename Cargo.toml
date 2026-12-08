@@ -11,6 +11,7 @@ members = [
     "libs/3mf",
     "libs/app-paths",
     "libs/arrange",
+    "libs/geometry",
     "libs/calibration",
     "libs/cut",
     "libs/mesh-core",
@@ -87,6 +88,7 @@ incremental = true
 sc-3mf = { path = "libs/3mf", version = "0.2.0" }
 sc-app-paths = { path = "libs/app-paths", version = "0.2.0" }
 bread-arrange = { path = "libs/arrange", version = "0.1.0" }
+bread-geometry = { path = "libs/geometry", version = "0.1.0" }
 bread-lys = { path = "libs/lys", version = "0.1.0" }
 sc-mesh-core = { path = "libs/mesh-core", version = "0.2.0" }
 sc-mesh-fixtures = { path = "libs/mesh-fixtures", version = "0.2.0" }

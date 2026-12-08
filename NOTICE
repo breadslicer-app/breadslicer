@@ -14,8 +14,7 @@ the source as their licenses require:
   ported from it under AGPL-3.0-or-later and has since been reworked; it
   remains derived from it (see libs/sc-geom/support-pipeline/NOTICE). The
   surface analysis (libs/sc-geom/surface-analysis) derives from its
-  AGPL-3.0-or-later overhang analysis (see its NOTICE). The hollowing engine
-  derives from its MIT mesh crates (see libs/sc-geom/hollow-engine/NOTICE).
+  AGPL-3.0-or-later overhang analysis (see its NOTICE).
   Files that derive from DragonFruit name their DragonFruit source at the top.
   The product images of the bundled Anycubic and ELEGOO printers come from
   its MIT printer plugins; see assets/profiles/images/README.md.
