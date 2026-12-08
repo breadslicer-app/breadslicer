@@ -290,3 +290,35 @@ fn a_group_s_members_are_tied_by_their_nearest_pillars_once() {
     crate::forces::tie_members(&mut patterned, &bracing, 0.0, &member, &clear);
     assert_eq!(across(&patterned), tied);
 }
+
+#[test]
+fn a_short_support_from_the_model_to_the_model_is_a_thin_rod() {
+    let bar = |bottom_z: f64| Support {
+        id: 0,
+        contact: Some(Contact {
+            at: [0.0, 0.0, 6.0],
+            normal: [0.0, 0.0, -1.0],
+            origin: Origin::Overhang,
+        }),
+        path: vec![[0.0, 0.0, 3.7], [0.0, 0.0, bottom_z]],
+        end: End::Model {
+            normal: [0.0, 0.0, 1.0],
+        },
+        profile: small(),
+    };
+    // 4 mm from contact to contact: shorter than its two tips and twice
+    // its shaft (2.3 + 2.3 + 2.2 mm).
+    let mini = crate::route::mini_if_short(bar(2.0));
+    let p = mini.profile;
+    assert!((p.foot_tip().diameter_mm - 0.24).abs() < 1e-12);
+    assert!((p.tip.diameter_mm - 0.24).abs() < 1e-12);
+    assert!(p.shaft_mm < 0.3, "{p:?}");
+    assert!(p.tip.diameter_mm < p.shaft_mm);
+    assert_eq!(mini.path, bar(2.0).path);
+    // 10 mm long: a support of its own size.
+    assert_eq!(crate::route::mini_if_short(bar(-4.0)), bar(-4.0));
+    // On the plate: never a mini support.
+    let mut trunk = bar(2.0);
+    trunk.end = End::Plate;
+    assert_eq!(crate::route::mini_if_short(trunk.clone()), trunk);
+}

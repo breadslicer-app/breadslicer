@@ -471,7 +471,7 @@ fn stand_on_model(
     }
     Some((
         hit.t,
-        Support {
+        mini_if_short(Support {
             id: 0,
             contact: Some(*contact),
             path: vec![tip_base, ground],
@@ -479,8 +479,45 @@ fn stand_on_model(
                 normal: [0.0, 0.0, 1.0],
             },
             profile: *profile,
-        },
+        }),
     ))
+}
+
+/// A mini support's rod is this much wider than its tips: the session takes
+/// no tip as wide as its shaft.
+const MINI_TIP_OF_ROD: f64 = 0.9;
+
+/// A support from the model to the model short enough to be a mini support:
+/// no longer than its two tips and twice its shaft's width. A shaft of its
+/// own would be a stub shorter than it is wide between two cones.
+fn is_short_bar(s: &Support) -> bool {
+    let Some(contact) = s.contact else {
+        return false;
+    };
+    if !matches!(s.end, End::Model { .. }) {
+        return false;
+    }
+    let p = &s.profile;
+    let length = distance(contact.at, s.path[0])
+        + s.path.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
+    length <= p.tip.length_mm + p.foot_tip().length_mm + 2.0 * p.shaft_mm
+}
+
+/// `s` as a mini support when it is a short bar ([`is_short_bar`]): a thin
+/// rod from the model to the model, its two ends as wide as its tip, with
+/// no cone or wide shaft between them. Its path stays as it was: a thinner
+/// rod clears whatever the wider one did.
+pub(crate) fn mini_if_short(mut s: Support) -> Support {
+    if !is_short_bar(&s) {
+        return s;
+    }
+    let tip = s.profile.tip.diameter_mm;
+    s.profile.shaft_mm = tip / MINI_TIP_OF_ROD;
+    s.profile.neck_mm = 0.0;
+    let mut foot = s.profile.foot_tip();
+    foot.diameter_mm = tip;
+    s.profile.foot_tip = Some(foot);
+    s
 }
 
 /// A stick in a crevice: the model close under a contact that looks down,
@@ -540,7 +577,7 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
     let mut foot = profile.foot_tip();
     foot.length_mm = cone;
     profile.foot_tip = Some(foot);
-    Some(Support {
+    Some(mini_if_short(Support {
         id: 0,
         contact: Some(*contact),
         path: vec![tip_base, ground],
@@ -548,7 +585,7 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
             normal: [0.0, 0.0, 1.0],
         },
         profile,
-    })
+    }))
 }
 
 /// How far below a tip a stick onto the model may reach, as a last resort

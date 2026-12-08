@@ -762,6 +762,46 @@ pub(crate) fn reinforcement(
     reinforced_sizes(session, id, utilization, part).map(Reinforcement::Parts)
 }
 
+/// `r` made on support `id` of `session`, or, when the whole of it is refused
+/// (a wider shaft or bar that would run into the model, a tip that would
+/// reach its shaft), half of it, then a quarter (#247). What was made;
+/// `None` when nothing could be, the session as it was.
+fn make_softened(
+    session: &mut SupportSession,
+    id: &str,
+    r: Reinforcement,
+) -> Option<Reinforcement> {
+    let parts = session.parts_of(id);
+    [1.0, 0.5, 0.25].into_iter().find_map(|k: f64| {
+        let tried = match r {
+            Reinforcement::Bar(f) => Reinforcement::Bar(1.0 + (f - 1.0) * k),
+            Reinforcement::Parts(sizes) => {
+                let now = parts.as_ref()?;
+                let toward = |to: Option<f64>, from: f64| to.map(|to| from + (to - from) * k);
+                Reinforcement::Parts(PartSizes {
+                    tip_mm: toward(sizes.tip_mm, now.tip_mm),
+                    trunk_mm: now.trunk_mm.and_then(|from| toward(sizes.trunk_mm, from)),
+                    foot_mm: sizes.foot_mm,
+                })
+            }
+        };
+        tried.make(session, id).is_ok().then_some(tried)
+    })
+}
+
+/// Whether a press of Reinforce can widen support `id` of `session`, at
+/// `utilization` with its `part` worst off (#247): tried on a copy.
+pub(crate) fn can_reinforce(
+    session: &SupportSession,
+    id: &str,
+    utilization: f64,
+    part: bread_structure::Part,
+) -> bool {
+    reinforcement(session, id, utilization, part)
+        .and_then(|r| capped(r, session, session, id))
+        .is_some_and(|r| make_softened(&mut session.clone(), id, r).is_some())
+}
+
 /// A support widened in a press of Reinforce is widened again only while
 /// it pulls less than this share of what it pulled before (#247).
 const REINFORCE_UNLOADS: f64 = 0.9;
@@ -868,14 +908,26 @@ pub(crate) fn plan_reinforcement(
                 if left_out(drawn.leaf, id, &out) {
                     continue;
                 }
-                let Some(r) = reinforcement(&drawn.session, id, *u, *part)
-                    .and_then(|r| capped(r, &originals[k], &drawn.session, id))
-                else {
+                // A brace: nothing to widen.
+                let Some(r) = reinforcement(&drawn.session, id, *u, *part) else {
                     continue;
                 };
-                if r.make(Arc::make_mut(&mut drawn.session), id).is_err() {
+                let widened_before = plans[k].iter().any(|(planned, _)| planned == id);
+                let Some(capped) = capped(r, &originals[k], &drawn.session, id) else {
+                    // As wide as one press takes it: the next press goes on.
+                    if !widened_before {
+                        out.no_help.push((drawn.leaf, id.clone()));
+                    }
                     continue;
-                }
+                };
+                let Some(r) = make_softened(Arc::make_mut(&mut drawn.session), id, capped) else {
+                    // Any wider runs into the model: left as it is, and
+                    // not offered again.
+                    if !widened_before {
+                        out.no_help.push((drawn.leaf, id.clone()));
+                    }
+                    continue;
+                };
                 widened.push((k, id.clone(), *u));
                 let plan = &mut plans[k];
                 match plan.iter_mut().find(|(planned, _)| planned == id) {
