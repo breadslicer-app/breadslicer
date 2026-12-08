@@ -185,7 +185,13 @@ pub fn watch(
         2 => return Err(CameraError::NoCamera),
         other => return Err(CameraError::Refused(other)),
     }
-    let url = answer.stream_url(printer.ip);
+    let Some(url) = answer.stream_url() else {
+        // Nothing is guessed: without the address it gave, there is no stream.
+        let _ = sdcp::video(printer.service(), &printer.mainboard_id, false);
+        return Err(CameraError::Stream(
+            "the printer turned its camera on but did not say where it streams".into(),
+        ));
+    };
     let watched = watch_stream(&url, cancel, on_event);
     // Best effort: the printer drops the stream on its own when nobody reads it.
     let _ = sdcp::video(printer.service(), &printer.mainboard_id, false);
