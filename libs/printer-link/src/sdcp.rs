@@ -1,16 +1,25 @@
 /*
  * SPDX-FileCopyrightText: 2026 SynrgStudio
  * SPDX-License-Identifier: Apache-2.0
- *
- * Written from the published SDCP V3.0.0 specification (Shenzhen CBD
- * Technology, github.com/cbd-tech/SDCP-Smart-Device-Control-Protocol-V3.0.0).
  */
 
-//! SDCP v3, the protocol ELEGOO's network printers speak: they answer
-//! `M99999` on UDP port 3000, take a file in 1 MB pieces on their web server
-//! (port 3030, `/uploadFile/upload`) and take JSON commands on a WebSocket on
-//! the same port (`/websocket`), answering on topics named after their
-//! mainboard.
+//! SDCP v3, the LAN protocol of ELEGOO's network resin printers (boards by
+//! CBD), written from CBD's published specification "SDCP (Smart Device
+//! Control Protocol) V3.0.0". Section names below are that document's.
+//!
+//! - Finding printers: the string `M99999` over UDP to port 3000; each board
+//!   answers with a JSON description of itself ("Device Discovery
+//!   Description").
+//! - Commands: JSON frames over a WebSocket at `ws://<ip>:3030/websocket`,
+//!   sent on the topic `sdcp/request/<MainboardID>`; the board answers on
+//!   `sdcp/response/...` and reports its state on `sdcp/status/...`
+//!   ("Connecting Device Description", "Topic", "Request Message").
+//! - Files: a multipart POST of the file in packets to
+//!   `http://<ip>:3030/uploadFile/upload` ("Mainboard HTTP Server Interface
+//!   Definition").
+//!
+//! Every call blocks and opens its own connection: callers run them on a
+//! worker, and a printer is asked something every few seconds at most.
 
 use std::fmt;
 use std::io;
@@ -18,338 +27,601 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use md5::{Digest, Md5};
 use serde_json::{Value, json};
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
 
-use crate::http::{Connection, Field, FilePart, random_u64};
+use crate::http::{self, Field, FilePart};
 
-/// The UDP port a printer listens for `M99999` on.
+/// The UDP port a board listens on for the discovery string.
 pub const DISCOVERY_PORT: u16 = 3000;
-/// The port of a printer's web server and WebSocket.
+/// The port of a board's WebSocket and of its HTTP file server.
 pub const SERVICE_PORT: u16 = 3030;
-/// How much of the file each upload request carries: the protocol's 1 MB.
-pub const CHUNK_BYTES: usize = 1024 * 1024;
-/// The port a printer's camera streams on, over RTSP.
-pub const RTSP_PORT: u16 = 554;
-
-/// How long one piece of the file may take: the printer writes it before it
-/// answers.
-const CHUNK_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long a command waits for the printer's answer.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(8);
-/// Where the printer's web server takes a file.
+/// What a client broadcasts to be answered by every board.
+const DISCOVERY_PROBE: &[u8] = b"M99999";
+/// The path of the board's WebSocket.
+const WEBSOCKET_PATH: &str = "/websocket";
+/// The path the file packets go to.
 const UPLOAD_PATH: &str = "/uploadFile/upload";
+/// How much of the file goes in one packet. The specification says a packet
+/// is "1MB" (the Chinese text: at most 1 Mb a packet). A million bytes fits
+/// under either reading of a megabyte; the packets carry their offset, so
+/// their size is the client's to choose below that.
+const PACKET_BYTES: usize = 1_000_000;
+/// How long opening a connection to a board may take.
+const CONNECT_WAIT: Duration = Duration::from_secs(5);
+/// How long a board may take to answer a command.
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
+/// How long a board may take over one packet, both ways: it writes each one
+/// to its storage, and checks the whole file against its MD5 after the last.
+const PACKET_WAIT: Duration = Duration::from_secs(60);
+/// How long to listen for discovery answers between looks at the clock.
+const LISTEN_SLICE: Duration = Duration::from_millis(50);
+/// "From" of every request: a PC program on the local network
+/// ("SDCP_FROM_PC").
+const FROM_PC: u8 = 0;
+/// The longest name a file gets on the printer, in bytes, extension included.
+const LONGEST_FILE_NAME: usize = 120;
 
-/// A printer on the network, as it described itself.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A printer that answered on the network.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Printer {
+    /// Where it is: its `MainboardIP`.
     pub ip: Ipv4Addr,
-    /// What every command is addressed to.
+    /// The id of its board (`MainboardID`): what tells one printer from
+    /// another when its address changes.
     pub mainboard_id: String,
-    /// The name the printer was given, or its model's.
+    /// The name it was given (`Name`).
     pub name: String,
-    /// Its model, as it names it.
+    /// Its model (`MachineName`).
     pub model: String,
+    /// Its firmware's version (`FirmwareVersion`).
     pub firmware: String,
 }
 
 impl Printer {
-    /// Its web server and WebSocket.
+    /// The address of its WebSocket and its file server.
     pub fn service(&self) -> SocketAddr {
         SocketAddr::V4(SocketAddrV4::new(self.ip, SERVICE_PORT))
     }
 }
 
-/// Why sending or printing failed.
+/// What a printer is busy with: its `CurrentStatus` ("Machine Status
+/// Description").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Machine {
+    /// Doing nothing (0).
+    Idle,
+    /// Printing (1).
+    Printing,
+    /// Taking a file (2).
+    Receiving,
+    /// Running an exposure test (3).
+    Testing,
+    /// Checking its own devices (4).
+    SelfCheck,
+    /// A state the specification does not name.
+    Other(i64),
+}
+
+impl Machine {
+    /// The state of a `CurrentStatus` code.
+    fn of_code(code: i64) -> Self {
+        match code {
+            0 => Self::Idle,
+            1 => Self::Printing,
+            2 => Self::Receiving,
+            3 => Self::Testing,
+            4 => Self::SelfCheck,
+            other => Self::Other(other),
+        }
+    }
+
+    /// The state a printer is in when `codes` all hold at once: what it is
+    /// busy with before idle, printing before anything else.
+    fn of_codes(codes: &[i64]) -> Self {
+        if codes.is_empty() {
+            return Self::Idle;
+        }
+        for code in [1, 2, 3, 4] {
+            if codes.contains(&code) {
+                return Self::of_code(code);
+            }
+        }
+        codes
+            .iter()
+            .copied()
+            .find(|&code| code != 0)
+            .map_or(Self::Idle, Self::of_code)
+    }
+}
+
+/// What a printer reported it is doing ("Status Information").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    /// What it is busy with.
+    pub machine: Machine,
+    /// The layer it is on and how many the print has, when it has a print.
+    pub layers: Option<(u32, u32)>,
+    /// The file it prints or printed last.
+    pub file: Option<String>,
+}
+
+/// Why a printer refused to start a print: the `Ack` of "Start Printing
+/// (Cmd: 128)".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// It is busy (1).
+    Busy,
+    /// It has no file of that name (2).
+    NotFound,
+    /// The file does not match its MD5 (3).
+    Damaged,
+    /// It could not read the file (4).
+    Unreadable,
+    /// The file is for another screen resolution (5).
+    Resolution,
+    /// It does not know the file's format (6).
+    Format,
+    /// The file is for another model (7).
+    Model,
+    /// A code the specification does not name.
+    Other(i64),
+}
+
+impl Refusal {
+    /// The refusal of a non-zero `Ack`.
+    fn of_ack(ack: i64) -> Self {
+        match ack {
+            1 => Self::Busy,
+            2 => Self::NotFound,
+            3 => Self::Damaged,
+            4 => Self::Unreadable,
+            5 => Self::Resolution,
+            6 => Self::Format,
+            7 => Self::Model,
+            other => Self::Other(other),
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Busy => f.write_str("the printer is busy"),
+            Self::NotFound => f.write_str("the printer does not find the file"),
+            Self::Damaged => f.write_str("the file does not match its MD5"),
+            Self::Unreadable => f.write_str("the printer could not read the file"),
+            Self::Resolution => f.write_str("the file is for another screen resolution"),
+            Self::Format => f.write_str("the printer does not know the file's format"),
+            Self::Model => f.write_str("the file is for another printer model"),
+            Self::Other(code) => write!(f, "the printer refused (code {code})"),
+        }
+    }
+}
+
+/// Why talking to a printer failed.
 #[derive(Debug)]
 pub enum Error {
-    /// The printer could not be reached or stopped answering.
-    Unreachable(io::Error),
-    /// Its web server refused the upload: the status and what it said.
-    Upload(u16, String),
-    /// It answered something this does not read.
-    Protocol(String),
-    /// It refused to start the print.
-    Refused(Refusal),
-    /// No answer in time.
-    Timeout,
-    /// Stopped on the way.
+    /// The caller stopped it.
     Cancelled,
-}
-
-impl From<io::Error> for Error {
-    fn from(error: io::Error) -> Self {
-        match error.kind() {
-            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Error::Timeout,
-            _ => Error::Unreachable(error),
-        }
-    }
-}
-
-impl From<tungstenite::Error> for Error {
-    fn from(error: tungstenite::Error) -> Self {
-        match error {
-            tungstenite::Error::Io(error) => error.into(),
-            other => Error::Protocol(other.to_string()),
-        }
-    }
+    /// The printer took too long to answer.
+    Timeout,
+    /// The printer could not be reached, or the connection broke.
+    Unreachable(io::Error),
+    /// The file server refused a packet: the HTTP status and what it said.
+    Upload(u16, String),
+    /// The printer answered something this does not read.
+    Protocol(String),
+    /// The printer refused to start the print.
+    Refused(Refusal),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Unreachable(error) => write!(f, "the printer cannot be reached: {error}"),
-            Error::Upload(status, said) => {
-                write!(f, "the printer refused the file ({status}): {said}")
+            Self::Cancelled => f.write_str("stopped"),
+            Self::Timeout => f.write_str("the printer did not answer in time"),
+            Self::Unreachable(err) => write!(f, "the printer could not be reached: {err}"),
+            Self::Upload(status, said) => {
+                write!(f, "the printer refused the file (HTTP {status}): {said}")
             }
-            Error::Protocol(what) => write!(f, "the printer answered something unexpected: {what}"),
-            Error::Refused(why) => write!(f, "the printer refused to print: {why:?}"),
-            Error::Timeout => f.write_str("the printer did not answer in time"),
-            Error::Cancelled => f.write_str("cancelled"),
+            Self::Protocol(what) => write!(f, "the printer answered something unexpected: {what}"),
+            Self::Refused(why) => write!(f, "{why}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-/// Why a printer refused to start a print (the `Ack` of command 128).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// It is printing or busy.
-    Busy,
-    /// The file is not on it.
-    NotFound,
-    /// The file came damaged (its MD5 does not match).
-    Damaged,
-    /// It could not read the file.
-    Unreadable,
-    /// The file is for another screen.
-    Resolution,
-    /// It does not know the file's format.
-    Format,
-    /// The file is for another printer model.
-    Model,
-    /// A code this does not know.
-    Other(i64),
-}
-
-impl Refusal {
-    /// What an `Ack` says, or `None` when it says the print started.
-    pub fn from_ack(ack: i64) -> Option<Self> {
-        Some(match ack {
-            0 => return None,
-            1 => Refusal::Busy,
-            2 => Refusal::NotFound,
-            3 => Refusal::Damaged,
-            4 => Refusal::Unreadable,
-            5 => Refusal::Resolution,
-            6 => Refusal::Format,
-            7 => Refusal::Model,
-            other => Refusal::Other(other),
-        })
-    }
-}
-
-/// What a printer is doing, as its status says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Machine {
-    Idle,
-    Printing,
-    /// Taking a file.
-    Receiving,
-    /// An exposure test.
-    Testing,
-    /// Checking itself.
-    SelfCheck,
-    Other(i64),
-}
-
-impl Machine {
-    fn of(code: i64) -> Self {
-        match code {
-            0 => Machine::Idle,
-            1 => Machine::Printing,
-            2 => Machine::Receiving,
-            3 => Machine::Testing,
-            4 => Machine::SelfCheck,
-            other => Machine::Other(other),
+impl Error {
+    /// A failed read or write, as a timeout when it is one.
+    fn of_io(err: io::Error) -> Self {
+        match err.kind() {
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Self::Timeout,
+            _ => Self::Unreachable(err),
         }
     }
 }
 
-/// A printer's status: what it does, and the print on it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Status {
-    pub machine: Machine,
-    /// The layer printed and the layers, while it prints.
-    pub layers: Option<(u32, u32)>,
-    /// The file it prints or printed last.
-    pub file: Option<String>,
+/// How a file went to a printer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    /// How long it took, from the first packet to the answer to the last.
+    pub elapsed: Duration,
+    /// How many packets it went in.
+    pub chunks: usize,
+    /// How many connections they went over.
+    pub connections: usize,
+    /// How long the packets took to go out, all together.
+    pub writing: Duration,
+    /// How long the printer took to answer them, all together.
+    pub waiting: Duration,
 }
 
-/// A fresh upload id, written as a UUID (version 4) is.
-pub fn upload_id() -> String {
-    let (high, low) = (random_u64(), random_u64());
-    // Version 4 in the third group, the variant bits 10 in the fourth.
-    let high = (high & !0xf000) | 0x4000;
-    let low = (low & !(0b11 << 62)) | (0b10 << 62);
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        high >> 32,
-        (high >> 16) & 0xffff,
-        high & 0xffff,
-        low >> 48,
-        low & 0xffff_ffff_ffff
-    )
+/// The answer to "Enable/Disable Video Stream (Cmd: 386)".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoAnswer {
+    /// 0 success, 1 too many streams already, 2 no camera, 3 unknown error.
+    pub ack: i64,
+    /// `VideoUrl`, as the printer wrote it, when it wrote one.
+    pub url: Option<String>,
 }
 
-/// The name a file goes onto the printer by: what its firmware takes,
-/// letters, digits, dot, dash and underscore, its extension kept.
-pub fn printer_file_name(name: &str) -> String {
-    let clean = |text: &str| -> String {
-        text.chars()
-            .filter_map(|c| match c {
-                'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' => Some(c),
-                // A letter with a mark drops its mark into an underscore;
-                // a combining part of one goes.
-                c if is_combining(c) => None,
-                _ => Some('_'),
-            })
-            .collect()
-    };
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) => (&name[..dot], Some(&name[dot + 1..])),
-        None => (name, None),
-    };
-    let stem = clean(stem);
-    let stem = stem.trim_start_matches(['_', '.']);
-    let stem = if stem.is_empty() { "print" } else { stem };
-    match extension {
-        Some(extension) => format!("{stem}.{}", clean(extension)),
-        None => stem.to_owned(),
+impl VideoAnswer {
+    /// The RTSP address to read the stream at: the printer's `VideoUrl`,
+    /// with `rtsp://` in front when it wrote the address without a scheme
+    /// (the specification calls it "the RTSP protocol address"). `None` when
+    /// it gave no address: nothing is guessed.
+    pub fn stream_url(&self) -> Option<String> {
+        let url = self.url.as_deref()?.trim();
+        if url.is_empty() {
+            None
+        } else if url.contains("://") {
+            Some(url.to_owned())
+        } else {
+            Some(format!("rtsp://{url}"))
+        }
     }
 }
 
-/// Unicode combining marks, which follow the letter they sit on.
-fn is_combining(c: char) -> bool {
-    matches!(c as u32, 0x0300..=0x036f | 0x1ab0..=0x1aff | 0x1dc0..=0x1dff | 0x20d0..=0x20ff)
-}
-
-/// The printers that answer on the local network within `wait`.
+/// Every printer that answers a broadcast on any of this machine's networks
+/// within `wait`, each once.
 pub fn discover(wait: Duration) -> Vec<Printer> {
-    let mut targets: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|interface| !interface.is_loopback())
-        .filter_map(|interface| match interface.addr {
-            if_addrs::IfAddr::V4(v4) => v4.broadcast,
-            if_addrs::IfAddr::V6(_) => None,
-        })
-        .collect();
-    targets.push(Ipv4Addr::BROADCAST);
-    targets.sort();
-    targets.dedup();
-    shout(&targets, DISCOVERY_PORT, wait, usize::MAX)
-}
-
-/// The printer at `ip`, if it answers within `wait`: for an address typed by
-/// hand.
-pub fn ask(ip: Ipv4Addr, wait: Duration) -> Option<Printer> {
-    ask_at(ip, DISCOVERY_PORT, wait)
-}
-
-/// [`ask`] on another port: for tests.
-pub fn ask_at(ip: Ipv4Addr, port: u16, wait: Duration) -> Option<Printer> {
-    shout(&[ip], port, wait, 1).into_iter().next()
-}
-
-/// Sends `M99999` to each of `targets` on `port`, and keeps the printers
-/// that answer until `wait` passes or `enough` answered, each one once.
-fn shout(targets: &[Ipv4Addr], port: u16, wait: Duration, enough: usize) -> Vec<Printer> {
-    let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else {
-        return Vec::new();
-    };
-    let _ = socket.set_broadcast(true);
-    for target in targets {
-        let _ = socket.send_to(b"M99999", (*target, port));
-    }
-    let deadline = Instant::now() + wait;
-    let mut found: Vec<Printer> = Vec::new();
-    let mut buffer = [0u8; 4096];
-    while found.len() < enough {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || socket.set_read_timeout(Some(left)).is_err() {
-            break;
-        }
-        let Ok((size, from)) = socket.recv_from(&mut buffer) else {
-            break;
-        };
-        let SocketAddr::V4(from) = from else {
+    let mut sockets = Vec::new();
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
+    for interface in interfaces {
+        let if_addrs::IfAddr::V4(v4) = interface.addr else {
             continue;
         };
-        if let Some(printer) = parse_discovery(&buffer[..size], *from.ip())
-            && !found.iter().any(|p| p.mainboard_id == printer.mainboard_id)
+        if v4.is_loopback() {
+            continue;
+        }
+        // From each interface's own address to its own broadcast address: a
+        // broadcast to 255.255.255.255 leaves by one interface only.
+        let to = v4.broadcast.unwrap_or(Ipv4Addr::BROADCAST);
+        if let Some(socket) = broadcast_socket(v4.ip) {
+            sockets.push((
+                socket,
+                SocketAddr::V4(SocketAddrV4::new(to, DISCOVERY_PORT)),
+            ));
+        }
+    }
+    if sockets.is_empty()
+        && let Some(socket) = broadcast_socket(Ipv4Addr::UNSPECIFIED)
+    {
+        let to = SocketAddrV4::new(Ipv4Addr::BROADCAST, DISCOVERY_PORT);
+        sockets.push((socket, SocketAddr::V4(to)));
+    }
+    probe(&sockets, wait)
+}
+
+/// The printer at `ip`, if it answers the discovery string within `wait`:
+/// for a printer on another network, or one a broadcast does not reach.
+pub fn ask(ip: Ipv4Addr, wait: Duration) -> Option<Printer> {
+    ask_at(SocketAddr::V4(SocketAddrV4::new(ip, DISCOVERY_PORT)), wait)
+}
+
+/// The printer answering the discovery string at `at`, if any does.
+pub(crate) fn ask_at(at: SocketAddr, wait: Duration) -> Option<Printer> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    probe(&[(socket, at)], wait).into_iter().next()
+}
+
+/// A UDP socket on `ip` that may broadcast.
+fn broadcast_socket(ip: Ipv4Addr) -> Option<UdpSocket> {
+    let socket = UdpSocket::bind((ip, 0)).ok()?;
+    socket.set_broadcast(true).ok()?;
+    Some(socket)
+}
+
+/// Sends the discovery string from each socket to its target, and gathers
+/// the answers that come to any of them within `wait`, a printer once.
+pub(crate) fn probe(sockets: &[(UdpSocket, SocketAddr)], wait: Duration) -> Vec<Printer> {
+    let mut found: Vec<Printer> = Vec::new();
+    let mut listening = Vec::new();
+    for (socket, to) in sockets {
+        if socket.send_to(DISCOVERY_PROBE, to).is_ok()
+            && socket.set_read_timeout(Some(LISTEN_SLICE)).is_ok()
         {
-            found.push(printer);
+            listening.push(socket);
+        }
+    }
+    if listening.is_empty() {
+        return found;
+    }
+    let deadline = Instant::now() + wait;
+    let mut buffer = [0u8; 4096];
+    while Instant::now() < deadline {
+        for socket in &listening {
+            // Every answer waiting on this socket, then the next socket.
+            while let Ok((len, from)) = socket.recv_from(&mut buffer) {
+                let SocketAddr::V4(from) = from else {
+                    continue;
+                };
+                let Ok(reply) = serde_json::from_slice::<Value>(&buffer[..len]) else {
+                    continue;
+                };
+                if let Some(printer) = printer_of_reply(&reply, *from.ip())
+                    && !found.iter().any(|p| p.mainboard_id == printer.mainboard_id)
+                {
+                    found.push(printer);
+                }
+            }
         }
     }
     found
 }
 
-/// A printer's answer to `M99999`, sent from `from`. Its fields sit in
-/// `Data`, or at the top in older firmware. The address is the one it
-/// answered from, which is the one that reaches it.
-pub fn parse_discovery(raw: &[u8], from: Ipv4Addr) -> Option<Printer> {
-    let answer: Value = serde_json::from_slice(raw).ok()?;
-    let fields = answer
-        .get("Data")
-        .filter(|d| d.is_object())
-        .unwrap_or(&answer);
+/// The printer a discovery answer describes. Its address is its
+/// `MainboardIP`; the address the answer came from when that is missing or
+/// does not read. No `MainboardID`, no printer: it is what names it.
+pub(crate) fn printer_of_reply(reply: &Value, from: Ipv4Addr) -> Option<Printer> {
+    let data = reply.get("Data")?;
     let text = |key: &str| {
-        fields
-            .get(key)
+        data.get(key)
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
+            .map(str::trim)
+            .unwrap_or_default()
             .to_owned()
     };
     let mainboard_id = text("MainboardID");
     if mainboard_id.is_empty() {
         return None;
     }
-    let model = [text("MachineName"), text("Model")]
-        .into_iter()
-        .find(|m| !m.is_empty())
-        .unwrap_or_default();
-    let name = Some(text("Name"))
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| model.clone());
     Some(Printer {
-        ip: from,
+        ip: text("MainboardIP").parse().unwrap_or(from),
         mainboard_id,
-        name,
-        model,
+        name: text("Name"),
+        model: text("MachineName"),
         firmware: text("FirmwareVersion"),
     })
 }
 
-/// How a file went to the printer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sent {
-    pub elapsed: Duration,
-    /// Of all chunks, the time spent sending and the time waiting for the
-    /// printer's answer.
-    pub writing: Duration,
-    pub waiting: Duration,
-    /// How many connections it took: one, unless the printer closed it.
-    pub connections: usize,
-    pub chunks: usize,
+/// A request frame of command `cmd` to the board `mainboard_id`, with
+/// `request_id` to find its answer by ("Request Message").
+pub(crate) fn request_frame(mainboard_id: &str, cmd: u32, data: Value, request_id: &str) -> Value {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    json!({
+        "Id": new_id(),
+        "Data": {
+            "Cmd": cmd,
+            "Data": data,
+            "RequestID": request_id,
+            "MainboardID": mainboard_id,
+            "TimeStamp": now,
+            "From": FROM_PC,
+        },
+        "Topic": format!("sdcp/request/{mainboard_id}"),
+    })
 }
 
-/// Sends `data` to the printer at `service` as `file_name`, a chunk at a
-/// time in order (the printer refuses a chunk out of its place), all on one
-/// connection kept open; tells `progress` the bytes sent and the total after
-/// each; `cancel` stops it between chunks.
+/// A fresh 32-digit hexadecimal id, as the specification's ids look.
+fn new_id() -> String {
+    format!("{:016x}{:016x}", http::random_u64(), http::random_u64())
+}
+
+/// The `Data` of the board's answer to the request `request_id`, when
+/// `frame` is that answer.
+fn answer_data<'a>(frame: &'a Value, request_id: &str) -> Option<&'a Value> {
+    let data = frame.get("Data")?;
+    if data.get("RequestID").and_then(Value::as_str) != Some(request_id) {
+        return None;
+    }
+    data.get("Data")
+}
+
+/// The `Ack` of the board's answer to `request_id`, when `frame` is that
+/// answer.
+pub(crate) fn ack_of(frame: &Value, request_id: &str) -> Option<i64> {
+    answer_data(frame, request_id)?
+        .get("Ack")
+        .and_then(Value::as_i64)
+}
+
+/// The answer to the camera request `request_id`, when `frame` is it.
+pub fn video_of(frame: &Value, request_id: &str) -> Option<VideoAnswer> {
+    let data = answer_data(frame, request_id)?;
+    let ack = data.get("Ack").and_then(Value::as_i64)?;
+    let url = data
+        .get("VideoUrl")
+        .and_then(Value::as_str)
+        .filter(|url| !url.trim().is_empty())
+        .map(str::to_owned);
+    Some(VideoAnswer { ack, url })
+}
+
+/// The status a status frame ("Status Information") reports.
+pub(crate) fn status_of(frame: &Value) -> Option<Status> {
+    let topic = frame.get("Topic").and_then(Value::as_str)?;
+    if !topic.starts_with("sdcp/status/") {
+        return None;
+    }
+    let status = frame.get("Status")?;
+    // A list of codes; a board that writes the one code it is in is read the
+    // same.
+    let codes: Vec<i64> = match status.get("CurrentStatus") {
+        Some(Value::Array(codes)) => codes.iter().filter_map(Value::as_i64).collect(),
+        Some(code) => code.as_i64().into_iter().collect(),
+        None => Vec::new(),
+    };
+    let info = status.get("PrintInfo");
+    let number = |key: &str| {
+        info.and_then(|info| info.get(key))
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    let layers = match (number("CurrentLayer"), number("TotalLayer")) {
+        (Some(layer), Some(layers)) if layers > 0 => Some((layer, layers)),
+        _ => None,
+    };
+    let file = info
+        .and_then(|info| info.get("Filename"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned);
+    Some(Status {
+        machine: Machine::of_codes(&codes),
+        layers,
+        file,
+    })
+}
+
+/// Sends command `cmd` with `data` to the board at `service` and reads the
+/// frames it sends back until `wanted` finds what it waits for in one.
+fn command<T>(
+    service: SocketAddr,
+    mainboard_id: &str,
+    cmd: u32,
+    data: Value,
+    mut wanted: impl FnMut(&Value, &str) -> Option<T>,
+) -> Result<T, Error> {
+    let stream = TcpStream::connect_timeout(&service, CONNECT_WAIT).map_err(Error::of_io)?;
+    stream.set_nodelay(true).map_err(Error::of_io)?;
+    stream
+        .set_read_timeout(Some(ANSWER_WAIT))
+        .map_err(Error::of_io)?;
+    stream
+        .set_write_timeout(Some(ANSWER_WAIT))
+        .map_err(Error::of_io)?;
+    let url = format!("ws://{service}{WEBSOCKET_PATH}");
+    let (mut socket, _) = tungstenite::client(url.as_str(), stream).map_err(|err| match err {
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Io(io)) => Error::of_io(io),
+        other => Error::Protocol(format!("the WebSocket did not open: {other}")),
+    })?;
+    let request_id = new_id();
+    let request = request_frame(mainboard_id, cmd, data, &request_id);
+    socket
+        .send(Message::text(request.to_string()))
+        .map_err(ws_error)?;
+    let deadline = Instant::now() + ANSWER_WAIT;
+    let found = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break Err(Error::Timeout);
+        }
+        let _ = socket.get_ref().set_read_timeout(Some(left));
+        match socket.read() {
+            Ok(Message::Text(text)) => {
+                // Heartbeats and anything else that is not JSON pass by.
+                if let Ok(frame) = serde_json::from_str::<Value>(text.as_str())
+                    && let Some(found) = wanted(&frame, &request_id)
+                {
+                    break Ok(found);
+                }
+            }
+            Ok(Message::Close(_)) => {
+                break Err(Error::Protocol(
+                    "the printer closed the connection before it answered".into(),
+                ));
+            }
+            Ok(_) => {}
+            Err(err) => break Err(ws_error(err)),
+        }
+    };
+    // Best effort: the board drops a connection that goes quiet anyway.
+    let _ = socket
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(200)));
+    let _ = socket.close(None);
+    let _ = socket.flush();
+    found
+}
+
+/// A WebSocket failure as an [`Error`].
+fn ws_error(err: tungstenite::Error) -> Error {
+    match err {
+        tungstenite::Error::Io(io) => Error::of_io(io),
+        tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => {
+            Error::Protocol("the printer closed the connection before it answered".into())
+        }
+        other => Error::Protocol(other.to_string()),
+    }
+}
+
+/// What the printer at `service` is doing: "Request for status refresh
+/// message (Cmd: 0)" makes the board report its status, which is read.
+pub fn status(service: SocketAddr, mainboard_id: &str) -> Result<Status, Error> {
+    command(
+        service,
+        mainboard_id,
+        0,
+        json!({}),
+        |frame, request_id| match ack_of(frame, request_id) {
+            Some(ack) if ack != 0 => Some(Err(Error::Protocol(format!(
+                "the printer refused to report its status (code {ack})"
+            )))),
+            _ => status_of(frame).map(Ok),
+        },
+    )?
+}
+
+/// Starts printing `file_name`, already on the printer, from its first
+/// layer ("Start Printing (Cmd: 128)").
+pub fn start_print(service: SocketAddr, mainboard_id: &str, file_name: &str) -> Result<(), Error> {
+    let data = json!({ "Filename": file_name, "StartLayer": 0 });
+    let ack = command(service, mainboard_id, 128, data, |frame, request_id| {
+        ack_of(frame, request_id)
+    })?;
+    match ack {
+        0 => Ok(()),
+        ack => Err(Error::Refused(Refusal::of_ack(ack))),
+    }
+}
+
+/// Turns the camera's stream on (`enable`) or off ("Enable/Disable Video
+/// Stream (Cmd: 386)"). The `Ack` is the caller's to read: a stream the
+/// printer cannot give is an answer, not a failure.
+pub fn video(service: SocketAddr, mainboard_id: &str, enable: bool) -> Result<VideoAnswer, Error> {
+    let data = json!({ "Enable": u8::from(enable) });
+    command(service, mainboard_id, 386, data, |frame, request_id| {
+        video_of(frame, request_id)
+    })
+}
+
+/// The hexadecimal MD5 of `data`, as `S-File-MD5` carries it.
+pub(crate) fn md5_hex(data: &[u8]) -> String {
+    Md5::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Sends `data` to the printer at `service` as `file_name`, in packets
+/// ("Send File Interface"). `progress` hears the bytes sent and the total
+/// before the first packet and after each; `cancel` stops it between
+/// packets.
+///
+/// Every packet carries the file's real MD5. `Check` is `0`, the spec's
+/// "no check": a printer has taken files this way, while one checking the
+/// MD5 has not been tried yet. Turning it on is the one value below.
+///
+/// A send stopped half way leaves the board with a partial transfer: it has
+/// a command to end one ("Terminate File Transfer (Cmd: 255)"), but it
+/// needs the board's id, which a send is not given.
 pub fn upload(
     service: SocketAddr,
     file_name: &str,
@@ -357,37 +629,35 @@ pub fn upload(
     progress: &mut dyn FnMut(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<Sent, Error> {
-    let started = Instant::now();
     let total = data.len() as u64;
+    let md5 = md5_hex(data);
+    let uuid = new_id();
     let total_text = total.to_string();
-    let uuid = upload_id();
-    let mut connection = Connection::new(service, CHUNK_TIMEOUT);
+    let mut connection = http::Connection::new(service, PACKET_WAIT);
+    let start = Instant::now();
     let mut sent = Sent {
         elapsed: Duration::ZERO,
+        chunks: 0,
+        connections: 0,
         writing: Duration::ZERO,
         waiting: Duration::ZERO,
-        connections: 0,
-        chunks: 0,
     };
     progress(0, total);
-    // An empty file still goes, as one empty piece.
-    let pieces: Vec<&[u8]> = if data.is_empty() {
-        vec![data]
-    } else {
-        data.chunks(CHUNK_BYTES).collect()
-    };
+    // An empty file is still one (empty) packet: the board learns of it.
+    let mut packets: Vec<&[u8]> = data.chunks(PACKET_BYTES).collect();
+    if packets.is_empty() {
+        packets.push(&[]);
+    }
     let mut offset = 0u64;
-    for piece in pieces {
+    for packet in packets {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
         let offset_text = offset.to_string();
-        // No check: the printer's MD5 pass costs a reading of the whole file
-        // and the file goes over TCP whole anyway.
         let fields = [
             Field {
                 name: "S-File-MD5",
-                value: "",
+                value: &md5,
             },
             Field {
                 name: "Check",
@@ -409,213 +679,130 @@ pub fn upload(
         let file = FilePart {
             field: "File",
             file_name,
-            data: piece,
+            data: packet,
         };
-        let answer = connection.post_multipart(UPLOAD_PATH, &fields, &file)?;
-        sent.writing += answer.writing;
-        sent.waiting += answer.waiting;
+        let response = connection
+            .post_multipart(UPLOAD_PATH, &fields, &file)
+            .map_err(Error::of_io)?;
+        sent.writing += response.writing;
+        sent.waiting += response.waiting;
         sent.chunks += 1;
-        let said = String::from_utf8_lossy(&answer.body).into_owned();
-        let taken = answer.status == 200
-            && serde_json::from_slice::<Value>(&answer.body)
-                .ok()
-                .and_then(|v| v.get("success").and_then(Value::as_bool))
-                == Some(true);
-        if !taken {
-            return Err(Error::Upload(answer.status, said));
-        }
-        offset += piece.len() as u64;
+        check_packet_answer(response.status, &response.body)?;
+        offset += packet.len() as u64;
         progress(offset, total);
     }
+    sent.elapsed = start.elapsed();
     sent.connections = connection.opened;
-    sent.elapsed = started.elapsed();
     Ok(sent)
 }
 
-/// A WebSocket to the printer at `service`, each read bounded by what is
-/// left of `deadline`.
-fn open(service: SocketAddr, deadline: Instant) -> Result<WebSocket<TcpStream>, Error> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    let stream = TcpStream::connect_timeout(&service, left.max(Duration::from_millis(1)))?;
-    stream.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
-    stream.set_write_timeout(Some(COMMAND_TIMEOUT))?;
-    let url = format!("ws://{service}/websocket");
-    let (socket, _) = tungstenite::client(url.as_str(), stream).map_err(|e| match e {
-        tungstenite::HandshakeError::Failure(e) => Error::from(e),
-        tungstenite::HandshakeError::Interrupted(_) => Error::Timeout,
-    })?;
-    Ok(socket)
-}
-
-/// Sends command `cmd` with `data` to the printer at `service`, then reads
-/// the frames it sends until `wanted` makes something of one, or the time is
-/// up. `wanted` sees every frame and the request's id.
-fn command<T>(
-    service: SocketAddr,
-    mainboard_id: &str,
-    cmd: u32,
-    data: Value,
-    mut wanted: impl FnMut(&Value, &str) -> Option<T>,
-) -> Result<T, Error> {
-    let deadline = Instant::now() + COMMAND_TIMEOUT;
-    let mut socket = open(service, deadline)?;
-    let request_id = format!("{:016x}{:016x}", random_u64(), random_u64());
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let request = json!({
-        "Id": format!("{:016x}{:016x}", random_u64(), random_u64()),
-        "Data": {
-            "Cmd": cmd,
-            "Data": data,
-            "RequestID": request_id,
-            "MainboardID": mainboard_id,
-            "TimeStamp": stamp,
-            "From": 0,
-        },
-        "Topic": format!("sdcp/request/{mainboard_id}"),
-    });
-    socket.send(Message::Text(request.to_string().into()))?;
-    let result = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            break Err(Error::Timeout);
-        }
-        socket.get_ref().set_read_timeout(Some(left))?;
-        let text = match socket.read() {
-            Ok(Message::Text(text)) => text,
-            Ok(Message::Close(_)) => {
-                break Err(Error::Protocol("the printer closed the connection".into()));
-            }
-            Ok(_) => continue,
-            Err(error) => break Err(error.into()),
-        };
-        // The heartbeat's "pong" and anything else not JSON is skipped.
-        let Ok(frame) = serde_json::from_str::<Value>(&text) else {
-            continue;
-        };
-        if let Some(found) = wanted(&frame, &request_id) {
-            break Ok(found);
-        }
+/// Whether the file server took a packet: an HTTP success whose JSON says
+/// `"success": true`. A refusal carries what the server said: its error
+/// codes (-1 offset below 0, -2 offset not the file's, -3 file not opened,
+/// -4 unknown) and its field messages.
+pub(crate) fn check_packet_answer(status: u16, body: &[u8]) -> Result<(), Error> {
+    let text = String::from_utf8_lossy(body);
+    let parsed = serde_json::from_slice::<Value>(body).ok();
+    if !(200..300).contains(&status) {
+        let said = parsed
+            .as_ref()
+            .map(packet_messages)
+            .filter(|said| !said.is_empty())
+            .unwrap_or_else(|| text.trim().to_owned());
+        return Err(Error::Upload(status, said));
+    }
+    let Some(answer) = parsed else {
+        return Err(Error::Protocol(format!(
+            "the file server's answer is not JSON: {}",
+            text.trim()
+        )));
     };
-    let _ = socket.close(None);
-    let _ = socket.flush();
-    result
-}
-
-/// The `Ack` of the answer to request `request_id`, when `frame` is it.
-pub fn ack_of(frame: &Value, request_id: &str) -> Option<i64> {
-    let data = answer_to(frame, request_id)?;
-    data.get("Ack").and_then(Value::as_i64)
-}
-
-/// The `Data` of the answer to request `request_id`, when `frame` is it.
-fn answer_to<'a>(frame: &'a Value, request_id: &str) -> Option<&'a Value> {
-    let outer = frame.get("Data")?;
-    (outer.get("RequestID").and_then(Value::as_str) == Some(request_id))
-        .then(|| outer.get("Data"))
-        .flatten()
-}
-
-/// Starts printing `file_name`, a file on the printer, from its first layer.
-pub fn start_print(service: SocketAddr, mainboard_id: &str, file_name: &str) -> Result<(), Error> {
-    let data = json!({ "Filename": file_name, "StartLayer": 0 });
-    let ack = command(service, mainboard_id, 128, data, ack_of)?;
-    match Refusal::from_ack(ack) {
-        None => Ok(()),
-        Some(why) => Err(Error::Refused(why)),
+    match answer.get("success").and_then(Value::as_bool) {
+        Some(true) => Ok(()),
+        Some(false) => Err(Error::Upload(status, packet_messages(&answer))),
+        None => Err(Error::Protocol(format!(
+            "the file server's answer has no \"success\": {}",
+            text.trim()
+        ))),
     }
 }
 
-/// What a printer answered when asked to turn its camera stream on or off
-/// (command 386).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VideoAnswer {
-    /// 0 done, 1 too many streams at once, 2 no camera, 3 something else.
-    pub ack: i64,
-    /// Where the stream is, when the printer says.
-    pub url: Option<String>,
-}
-
-impl VideoAnswer {
-    /// Where to read the stream from: what the printer said, or where these
-    /// printers stream.
-    pub fn stream_url(&self, ip: Ipv4Addr) -> String {
-        self.url
-            .clone()
-            .unwrap_or_else(|| format!("rtsp://{ip}:{RTSP_PORT}/video"))
-    }
-}
-
-/// Turns the printer's camera stream on or off.
-pub fn video(service: SocketAddr, mainboard_id: &str, on: bool) -> Result<VideoAnswer, Error> {
-    let data = json!({ "Enable": u8::from(on) });
-    command(service, mainboard_id, 386, data, video_of)
-}
-
-/// The answer to a camera command, from the frame that answers `request_id`.
-pub fn video_of(frame: &Value, request_id: &str) -> Option<VideoAnswer> {
-    let data = answer_to(frame, request_id)?;
-    let ack = data.get("Ack").and_then(Value::as_i64)?;
-    let url = data
-        .get("VideoUrl")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .map(|u| {
-            if u.contains("://") {
-                u.to_owned()
+/// What a file server's answer says went wrong, as one line.
+fn packet_messages(answer: &Value) -> String {
+    let mut said: Vec<String> = Vec::new();
+    if let Some(messages) = answer.get("messages").and_then(Value::as_array) {
+        for message in messages {
+            let field = message
+                .get("field")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let what = match message.get("message") {
+                Some(Value::String(text)) => text.clone(),
+                Some(other) if !other.is_null() => other.to_string(),
+                _ => continue,
+            };
+            if field == "common_field" {
+                said.push(match what.as_str() {
+                    "-1" => "the offset is below 0 (-1)".to_owned(),
+                    "-2" => "the offset is not where the file is (-2)".to_owned(),
+                    "-3" => "the file could not be opened (-3)".to_owned(),
+                    "-4" => "unknown error (-4)".to_owned(),
+                    code => format!("error {code}"),
+                });
+            } else if field.is_empty() {
+                said.push(what);
             } else {
-                format!("rtsp://{u}")
+                said.push(format!("{field}: {what}"));
             }
-        });
-    Some(VideoAnswer { ack, url })
-}
-
-/// The printer's status. It sends one on its status topic when asked
-/// (command 0).
-pub fn status(service: SocketAddr, mainboard_id: &str) -> Result<Status, Error> {
-    command(service, mainboard_id, 0, json!({}), |frame, _| {
-        status_of(frame)
-    })
-}
-
-/// The status a status frame carries.
-pub fn status_of(frame: &Value) -> Option<Status> {
-    let topic = frame.get("Topic").and_then(Value::as_str).unwrap_or("");
-    let status = frame
-        .get("Status")
-        .or_else(|| frame.get("Data").and_then(|d| d.get("Status")))?;
-    if !topic.is_empty() && !topic.starts_with("sdcp/status/") {
-        return None;
-    }
-    let current = status.get("CurrentStatus")?;
-    let code = match current {
-        Value::Array(codes) => codes.first().and_then(Value::as_i64).unwrap_or(0),
-        other => other.as_i64()?,
-    };
-    let machine = Machine::of(code);
-    let info = status.get("PrintInfo");
-    let number = |key: &str| {
-        info.and_then(|i| i.get(key))
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
-    };
-    let layers = match (number("CurrentLayer"), number("TotalLayer")) {
-        (Some(layer), Some(total)) if machine == Machine::Printing && total > 0 => {
-            Some((layer, total))
         }
-        _ => None,
+    }
+    if said.is_empty()
+        && let Some(code) = answer.get("code").and_then(Value::as_str)
+    {
+        said.push(format!("code {code}"));
+    }
+    said.join("; ")
+}
+
+/// `name` made safe to store on the printer and to show on its screen:
+///
+/// - only ASCII letters, digits, `.`, `_` and `-` stay; every other
+///   character (spaces, accents, slashes, quotes, anything a board's file
+///   system or its screen's font may not take) becomes one `_`;
+/// - no leading dots, so the file is never hidden;
+/// - at most 120 bytes, cut from the stem so the extension stays;
+/// - nothing left of the stem gives `print`.
+pub fn printer_file_name(name: &str) -> String {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = safe.trim_start_matches('.');
+    // The extension: after the last dot, when that dot is not the first
+    // character.
+    let (stem, extension) = match safe.rfind('.') {
+        Some(at) if at > 0 => (&safe[..at], &safe[at..]),
+        _ => (safe, ""),
     };
-    let file = info
-        .and_then(|i| i.get("Filename"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|f| !f.is_empty())
-        .map(str::to_owned);
-    Some(Status {
-        machine,
-        layers,
-        file,
-    })
+    let extension = if extension.len() >= LONGEST_FILE_NAME {
+        ""
+    } else {
+        extension
+    };
+    let room = LONGEST_FILE_NAME - extension.len();
+    // Every character is ASCII now: any byte is a boundary.
+    let stem = &stem[..stem.len().min(room)];
+    let stem = if stem.trim_matches(['.', '_']).is_empty() {
+        "print"
+    } else {
+        stem
+    };
+    format!("{stem}{extension}")
 }

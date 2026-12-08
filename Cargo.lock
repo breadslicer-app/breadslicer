@@ -895,6 +895,7 @@ dependencies = [
  "futures-util",
  "if-addrs",
  "image",
+ "md-5",
  "openh264",
  "retina",
  "serde_json",
