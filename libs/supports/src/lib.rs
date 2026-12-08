@@ -23,9 +23,13 @@
 //! is `z = 0`.
 
 pub mod document;
+pub mod generate;
 pub mod mesh;
 pub mod model;
+pub mod place;
 pub mod raft;
+pub mod route;
+pub mod rules;
 pub mod shapes;
 pub mod surface;
 mod vec3;
@@ -37,5 +41,7 @@ pub use model::{
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_generate;
 #[cfg(test)]
 mod tests_surface;

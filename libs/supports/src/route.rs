@@ -1,0 +1,465 @@
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+//! The way down from each tip.
+//!
+//! Tips are taken from the highest down, in a fixed order, so the same
+//! model always gets the same supports. For each:
+//! 1. Its tip: the ball on the contact, the cone along the surface's normal
+//!    (leaning at most [`MAX_TIP_TILT_DEG`] from straight down), its socket a
+//!    tip's length off. A cone that runs into the model is tried straight
+//!    down instead.
+//! 2. Hang it from a support already placed: a span down at 45° (or
+//!    steeper) from the socket to a point of that support's path, the
+//!    shortest it reaches clear of the model and of the other supports (it
+//!    may cross the ones hung from the same support: they all meet it
+//!    there). There is no limit to how many hang from one.
+//! 3. Or stand it on a node of the model's grid, the nearest free one it
+//!    reaches the same way: a pillar, which later tips hang from.
+//! 4. Or a trunk of its own, straight down or with one bend at 45°.
+//! 5. Or, last, stand it on the model below, within the search distance,
+//!    on its foot tip; never a stub shorter than [`MIN_STICK_FOOT_TIPS`]
+//!    foot tips.
+//! 6. What none of those fits is left out, and says why.
+//!
+//! Nothing here sends a long diagonal to the plate: a span at 45° goes at
+//! most to the nearest support or node it reaches.
+
+use bread_geometry::{Edges, Tree};
+
+use crate::model::{Contact, End, Profile, Support, SupportSet};
+use crate::place::Candidate;
+use crate::rules::Rules;
+use crate::vec3::{P3, add, distance, dot, length, scale, sub, unit};
+
+/// A tip's cone leans at most this far from straight down (degrees).
+pub const MAX_TIP_TILT_DEG: f64 = 60.0;
+/// How clear of the model a span stays, past its own radius (mm).
+pub const MODEL_GAP_MM: f64 = 0.2;
+/// How clear of another support a span stays, past both radii (mm).
+pub const SUPPORT_GAP_MM: f64 = 0.1;
+/// How far sideways a tip looks for a support to hang from, or a node.
+pub const REACH_MM: f64 = 12.0;
+/// How finely a support's path is tried for a span to hang on (mm).
+pub const HANG_STEP_MM: f64 = 0.5;
+/// A span hangs on a support's shaft at least this high above its base.
+pub const HANG_ABOVE_BASE_MM: f64 = 1.0;
+/// How far from the contact a tip's cone is first checked against the
+/// model (mm): the texture of a sculpt is about this deep.
+pub const TIP_TEXTURE_MM: f64 = 1.0;
+/// A support standing on the model is at least this many foot tips long.
+pub const MIN_STICK_FOOT_TIPS: f64 = 1.5;
+
+/// Why a tip was left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Its cone runs into the model whichever way it points.
+    TipBlocked,
+    /// It is too close to the plate for a support.
+    TooLow,
+    /// No way down is clear.
+    NoWay,
+}
+
+/// A tip left out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unplaced {
+    pub contact: Contact,
+    pub why: Why,
+}
+
+/// A span placed, for the collision checks of the spans after it.
+#[derive(Debug, Clone, Copy)]
+struct Span {
+    a: P3,
+    b: P3,
+    radius: f64,
+    support: u32,
+}
+
+struct Router<'a> {
+    tree: &'a Tree,
+    rules: &'a Rules,
+    top: f64,
+    spans: Vec<Span>,
+    /// The grid's origin and spacing, and the nodes in use.
+    grid: Option<([f64; 2], f64)>,
+    used_nodes: std::collections::HashSet<(i64, i64)>,
+}
+
+impl Router<'_> {
+    /// Whether a rod from `a` to `b` of `radius` stays clear of the model,
+    /// skipping its first `skip` mm (a tip's end, which touches it).
+    fn clear_of_model(&self, a: P3, b: P3, radius: f64, skip: f64) -> bool {
+        let len = distance(a, b);
+        let step = radius.max(0.25);
+        let reach = radius + MODEL_GAP_MM;
+        let mut t = skip.min(len);
+        loop {
+            let p = add(a, scale(sub(b, a), if len > 0.0 { t / len } else { 0.0 }));
+            if self.tree.nearest(p, reach).is_some() {
+                return false;
+            }
+            if t >= len {
+                return true;
+            }
+            t = (t + step).min(len);
+        }
+    }
+
+    /// Whether a rod stays clear of every support but `except`.
+    fn clear_of_supports(&self, a: P3, b: P3, radius: f64, except: &[u32]) -> bool {
+        self.spans.iter().all(|s| {
+            except.contains(&s.support)
+                || segment_distance(a, b, s.a, s.b) >= radius + s.radius + SUPPORT_GAP_MM
+        })
+    }
+
+    fn clear(&self, a: P3, b: P3, radius: f64, skip: f64, except: &[u32]) -> bool {
+        self.clear_of_model(a, b, radius, skip) && self.clear_of_supports(a, b, radius, except)
+    }
+
+    /// The tip's axis (from the contact out) and its socket, or `None` when
+    /// its cone runs into the model either way.
+    fn tip(&self, c: &Contact, p: &Profile) -> Option<(P3, P3)> {
+        let down = [0.0, 0.0, -1.0];
+        let normal = unit(c.normal);
+        let leaning = normal.map(|n| lean_toward(n, down, MAX_TIP_TILT_DEG));
+        // The normal (leaning at most so far), straight down, then 6 ways
+        // round down at 30°.
+        let around = (0..6).map(|k| {
+            let a = k as f64 / 6.0 * std::f64::consts::TAU;
+            let (s, c) = (30f64.to_radians().sin(), 30f64.to_radians().cos());
+            [s * a.cos(), s * a.sin(), -c]
+        });
+        for axis in leaning.into_iter().chain([down]).chain(around) {
+            let socket = add(c.at, scale(axis, p.tip.length_mm));
+            if !self.tree.inside(socket) && self.tip_clear(c.at, axis, normal.unwrap_or(down), p) {
+                return Some((axis, socket));
+            }
+        }
+        None
+    }
+
+    /// Whether a tip's cone along `axis` from `at` stays off the model. It
+    /// leaves its own surface at the rate its angle to it allows, so near
+    /// the contact it may be as close as that; it is always at least its
+    /// radius off, and never closer than a shaft would be past that.
+    fn tip_clear(&self, at: P3, axis: P3, normal: P3, p: &Profile) -> bool {
+        let radius = p.tip.diameter_mm / 2.0;
+        let rise = dot(axis, normal).max(0.0);
+        let len = p.tip.length_mm;
+        let step = radius.max(0.1);
+        // The first stretch sits in the surface's own texture, which the tip
+        // fuses into anyway: it is not a collision.
+        let mut t = TIP_TEXTURE_MM.max(3.0 * p.tip.diameter_mm).min(len);
+        while t <= len {
+            let point = add(at, scale(axis, t));
+            let allowed = (0.9 * t * rise).min(radius + MODEL_GAP_MM).max(radius);
+            if self.tree.nearest(point, allowed).is_some() {
+                return false;
+            }
+            t += step;
+        }
+        true
+    }
+
+    fn record(&mut self, support: &Support) {
+        let radius = support.profile.shaft_mm / 2.0;
+        for w in support.path.windows(2) {
+            self.spans.push(Span {
+                a: w[0],
+                b: w[1],
+                radius,
+                support: support.id,
+            });
+        }
+    }
+}
+
+/// `n` turned toward `toward` (both unit) until it is at most `max_deg`
+/// from it.
+fn lean_toward(n: P3, toward: P3, max_deg: f64) -> P3 {
+    let cos = dot(n, toward).clamp(-1.0, 1.0);
+    let angle = cos.acos();
+    let max = max_deg.to_radians();
+    if angle <= max {
+        return n;
+    }
+    // Rotate in the plane of n and toward.
+    let side = sub(n, scale(toward, cos));
+    let Some(side) = unit(side) else {
+        return toward;
+    };
+    add(scale(toward, max.cos()), scale(side, max.sin()))
+}
+
+/// The least distance between segments `p0 p1` and `q0 q1`.
+fn segment_distance(p0: P3, p1: P3, q0: P3, q1: P3) -> f64 {
+    let d1 = sub(p1, p0);
+    let d2 = sub(q1, q0);
+    let r = sub(p0, q0);
+    let (a, e, f) = (dot(d1, d1), dot(d2, d2), dot(d2, r));
+    let (s, t) = if a <= 1e-12 && e <= 1e-12 {
+        (0.0, 0.0)
+    } else if a <= 1e-12 {
+        (0.0, (f / e).clamp(0.0, 1.0))
+    } else {
+        let c = dot(d1, r);
+        if e <= 1e-12 {
+            ((-c / a).clamp(0.0, 1.0), 0.0)
+        } else {
+            let b = dot(d1, d2);
+            let denom = a * e - b * b;
+            let mut s = if denom > 1e-12 {
+                ((b * f - c * e) / denom).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let mut t = (b * s + f) / e;
+            if t < 0.0 {
+                t = 0.0;
+                s = (-c / a).clamp(0.0, 1.0);
+            } else if t > 1.0 {
+                t = 1.0;
+                s = ((b - c) / a).clamp(0.0, 1.0);
+            }
+            (s, t)
+        }
+    };
+    length(sub(add(p0, scale(d1, s)), add(q0, scale(d2, t))))
+}
+
+/// Every candidate routed: the supports of one model, and what was left
+/// out. `stop` is asked between tips.
+pub fn route(
+    tree: &Tree,
+    candidates: &[Candidate],
+    rules: &Rules,
+    footprint: [f64; 4],
+    stop: &dyn Fn() -> bool,
+) -> (SupportSet, Vec<Unplaced>) {
+    let mut set = SupportSet {
+        raft: rules.raft,
+        ..SupportSet::default()
+    };
+    let top = rules.raft.top_mm();
+    let grid = rules.grid_mm.filter(|g| *g > 0.0).map(|g| {
+        (
+            [
+                (footprint[0] + footprint[2]) / 2.0,
+                (footprint[1] + footprint[3]) / 2.0,
+            ],
+            g,
+        )
+    });
+    let mut router = Router {
+        tree,
+        rules,
+        top,
+        spans: Vec::new(),
+        grid,
+        used_nodes: Default::default(),
+    };
+    let mut unplaced = Vec::new();
+    // Highest first: the pillars rise for the tips above, and the tips
+    // below hang from them.
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (p, q) = (candidates[a].contact.at, candidates[b].contact.at);
+        q[2].total_cmp(&p[2])
+            .then(p[0].total_cmp(&q[0]))
+            .then(p[1].total_cmp(&q[1]))
+    });
+    for i in order {
+        if stop() {
+            break;
+        }
+        let c = &candidates[i];
+        let profile = rules.profiles[c.profile];
+        match route_one(&mut router, &set, &c.contact, &profile) {
+            Ok(support) => {
+                let id = set.add(support);
+                let placed = set.get(id).expect("just added").clone();
+                router.record(&placed);
+            }
+            Err(why) => unplaced.push(Unplaced {
+                contact: c.contact,
+                why,
+            }),
+        }
+    }
+    (set, unplaced)
+}
+
+fn route_one(
+    r: &mut Router<'_>,
+    set: &SupportSet,
+    contact: &Contact,
+    profile: &Profile,
+) -> Result<Support, Why> {
+    let Some((_axis, socket)) = r.tip(contact, profile) else {
+        return Err(Why::TipBlocked);
+    };
+    let radius = profile.shaft_mm / 2.0;
+    let floor = r.top + profile.base_thickness_mm + profile.join_cone_mm;
+    if socket[2] <= floor + HANG_ABOVE_BASE_MM {
+        return Err(Why::TooLow);
+    }
+    let made = |path: Vec<P3>, end: End| Support {
+        id: 0,
+        contact: Some(*contact),
+        path,
+        end,
+        profile: *profile,
+    };
+    // 2. Hang from a support: the nearest point of any support's path that
+    // a span down at 45° or steeper reaches, clear of the model and of
+    // every support but that one and the ones hung from it (they all meet
+    // it there).
+    let mut best: Option<(f64, u32, P3)> = None;
+    for host in &set.supports {
+        let (lo, hi) = host
+            .path
+            .iter()
+            .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), q| {
+                (
+                    [lo[0].min(q[0]), lo[1].min(q[1])],
+                    [hi[0].max(q[0]), hi[1].max(q[1])],
+                )
+            });
+        let gap_x = (lo[0] - socket[0]).max(socket[0] - hi[0]).max(0.0);
+        let gap_y = (lo[1] - socket[1]).max(socket[1] - hi[1]).max(0.0);
+        if (gap_x * gap_x + gap_y * gap_y).sqrt() > REACH_MM {
+            continue;
+        }
+        let floor_of_host = match host.end {
+            End::Plate => {
+                let foot = host.path.last().expect("a path")[2];
+                foot + host.profile.base_thickness_mm
+                    + host.profile.join_cone_mm
+                    + HANG_ABOVE_BASE_MM
+            }
+            _ => f64::MIN,
+        };
+        let total = host.path_length();
+        let mut along = 0.0;
+        while along <= total {
+            let join = host.point_at(along);
+            along += HANG_STEP_MM;
+            let d_h = ((socket[0] - join[0]).powi(2) + (socket[1] - join[1]).powi(2)).sqrt();
+            let drop = socket[2] - join[2];
+            if d_h > REACH_MM || drop < d_h || join[2] < floor_of_host {
+                continue;
+            }
+            let span = distance(socket, join);
+            if best.is_some_and(|(d, ..)| d <= span) {
+                continue;
+            }
+            let mut except = vec![host.id];
+            except.extend(set.carried_by(host.id));
+            if r.clear(socket, join, radius, 0.0, &except) {
+                best = Some((span, host.id, join));
+            }
+        }
+    }
+    if let Some((_, host, join)) = best {
+        let path = if distance(socket, join) > 1e-9 {
+            vec![socket, join]
+        } else {
+            vec![socket]
+        };
+        return Ok(made(path, End::Hung { from: host }));
+    }
+    // 3. A pillar on the nearest free node of the grid.
+    if let Some((origin, g)) = r.grid {
+        let (ci, cj) = (
+            ((socket[0] - origin[0]) / g).round() as i64,
+            ((socket[1] - origin[1]) / g).round() as i64,
+        );
+        let mut nodes: Vec<(f64, i64, i64)> = Vec::new();
+        let span = (REACH_MM / g).ceil() as i64;
+        for i in ci - span..=ci + span {
+            for j in cj - span..=cj + span {
+                if r.used_nodes.contains(&(i, j)) {
+                    continue;
+                }
+                let (x, y) = (origin[0] + i as f64 * g, origin[1] + j as f64 * g);
+                let d_h = ((socket[0] - x).powi(2) + (socket[1] - y).powi(2)).sqrt();
+                if d_h <= REACH_MM {
+                    nodes.push((d_h, i, j));
+                }
+            }
+        }
+        nodes.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        for (d_h, i, j) in nodes {
+            let (x, y) = (origin[0] + i as f64 * g, origin[1] + j as f64 * g);
+            let z = socket[2] - d_h;
+            if z < floor + HANG_ABOVE_BASE_MM {
+                continue;
+            }
+            let bend = [x, y, z];
+            let foot = [x, y, r.top];
+            if r.clear(socket, bend, radius, 0.0, &[]) && r.clear(bend, foot, radius, 0.0, &[]) {
+                r.used_nodes.insert((i, j));
+                let path = if d_h > 1e-9 {
+                    vec![socket, bend, foot]
+                } else {
+                    vec![socket, foot]
+                };
+                return Ok(made(path, End::Plate));
+            }
+        }
+    }
+    // 4. A trunk of its own: straight down, or with one bend at 45°.
+    let straight = [socket[0], socket[1], r.top];
+    if r.clear(socket, straight, radius, 0.0, &[]) {
+        return Ok(made(vec![socket, straight], End::Plate));
+    }
+    let mut k = 1.0;
+    while k <= REACH_MM {
+        let d = k;
+        k += 1.0;
+        for dir in 0..16 {
+            let a = dir as f64 / 16.0 * std::f64::consts::TAU;
+            let bend = [
+                socket[0] + d * a.cos(),
+                socket[1] + d * a.sin(),
+                socket[2] - d,
+            ];
+            if bend[2] < floor + HANG_ABOVE_BASE_MM {
+                continue;
+            }
+            let foot = [bend[0], bend[1], r.top];
+            if r.clear(socket, bend, radius, 0.0, &[]) && r.clear(bend, foot, radius, 0.0, &[]) {
+                return Ok(made(vec![socket, bend, foot], End::Plate));
+            }
+        }
+    }
+    // 5. Stand on the model below.
+    if !r.rules.plate_only {
+        let reach = r.rules.search_ground_mm.max(0.0);
+        if let Some(hit) = r
+            .tree
+            .first_hit(socket, [0.0, 0.0, -1.0], 0.0, reach, Edges::Closed)
+            .filter(|h| h.front)
+        {
+            let ground = [socket[0], socket[1], socket[2] - hit.t];
+            let foot = profile.foot_tip();
+            if hit.t >= MIN_STICK_FOOT_TIPS * foot.length_mm {
+                let up_from = [ground[0], ground[1], ground[2] + foot.length_mm];
+                if r.clear(socket, up_from, radius, 0.0, &[]) {
+                    return Ok(made(
+                        vec![socket, ground],
+                        End::Model {
+                            normal: [0.0, 0.0, 1.0],
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    Err(Why::NoWay)
+}

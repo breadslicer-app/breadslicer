@@ -1,0 +1,274 @@
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+//! Generating on a box and on real models, with the Miniatures rules.
+
+use crate::generate::generate;
+use crate::model::{Profile, ProfileTip, Raft, Role};
+use crate::route::Why;
+use crate::rules::*;
+
+/// A J3D size: `tip` sets the tip; the rest is shared.
+fn j3d(tip: f64) -> Profile {
+    Profile {
+        tip: ProfileTip {
+            diameter_mm: tip,
+            length_mm: 2.3,
+        },
+        penetration_mm: 0.0,
+        neck_mm: 0.0,
+        shaft_mm: 1.1,
+        base_mm: 5.0,
+        base_thickness_mm: 0.25,
+        join_cone_mm: 0.4,
+        foot_tip: Some(ProfileTip {
+            diameter_mm: tip,
+            length_mm: 2.0,
+        }),
+    }
+}
+
+/// "Miniatures 20~65 mm", Damian's preset.
+pub(crate) fn minis() -> Rules {
+    // 0 extrasmall, 1 small, 2 medium, 3 large.
+    let profiles = vec![j3d(0.18), j3d(0.24), j3d(0.30), j3d(0.40)];
+    Rules {
+        profiles,
+        overhang_deg: 38.0,
+        overhang: Some(ZoneRule {
+            profile: 1,
+            spacing_mm: 1.8,
+            min_area_mm2: 0.8,
+        }),
+        stabilization: Some(ZoneRule {
+            profile: 0,
+            spacing_mm: 3.8,
+            min_area_mm2: 4.0,
+        }),
+        island_bands: vec![
+            IslandBand {
+                min_area_mm2: 0.0,
+                profile: 1,
+                spacing_mm: 0.8,
+            },
+            IslandBand {
+                min_area_mm2: 1.05,
+                profile: 2,
+                spacing_mm: 2.0,
+            },
+            IslandBand {
+                min_area_mm2: 50.0,
+                profile: 3,
+                spacing_mm: 2.0,
+            },
+        ],
+        reinforcement: vec![
+            Reinforcement {
+                min_volume_mm3: 0.1,
+                height_mm: 1.5,
+                profile: 1,
+                spacing_mm: 1.0,
+            },
+            Reinforcement {
+                min_volume_mm3: 10.0,
+                height_mm: 1.5,
+                profile: 2,
+                spacing_mm: 1.8,
+            },
+            Reinforcement {
+                min_volume_mm3: 95.0,
+                height_mm: 1.5,
+                profile: 3,
+                spacing_mm: 2.5,
+            },
+        ],
+        ignore_small_islands: None,
+        grid_mm: Some(7.0),
+        search_ground_mm: 30.0,
+        plate_only: false,
+        raft: Raft::default(),
+        layer_mm: 0.05,
+        pixel_mm: 0.035,
+    }
+}
+
+#[test]
+fn a_floating_box_stands_on_its_supports() {
+    let (mut p, mut t) = (Vec::new(), Vec::new());
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 5.0], [10.0, 10.0, 12.0]);
+    let made = generate(&p, &t, &minis(), None, &[], &|| false);
+    assert!(made.unplaced.is_empty(), "{:?}", made.unplaced);
+    made.set.check().unwrap();
+    assert!(made.set.supports.len() > 10);
+    let pillars = made
+        .set
+        .supports
+        .iter()
+        .filter(|s| made.set.role(s.id) == Some(Role::Pillar))
+        .count();
+    assert!(pillars > 0, "tips hang from pillars");
+    assert!(made.set.mesh().is_sliceable());
+}
+
+/// `SC_GEN_STL=<binary STL> [SC_GEN_SCALE=40.7] cargo test … -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn generate_on_a_real_model() {
+    let path = std::env::var("SC_GEN_STL").expect("SC_GEN_STL");
+    let scale: f32 = std::env::var("SC_GEN_SCALE").map_or(1.0, |s| s.parse().unwrap());
+    let (mut p, t) = crate::tests_surface::read_stl(&path, 0.0);
+    for v in &mut p {
+        *v = v.map(|c| c * scale);
+        v[2] += 5.0;
+    }
+    let start = std::time::Instant::now();
+    let made = generate(&p, &t, &minis(), None, &[], &|| false);
+    let total = start.elapsed();
+    let roles = |r| {
+        made.set
+            .supports
+            .iter()
+            .filter(|s| made.set.role(s.id) == Some(r))
+            .count()
+    };
+    let why = |w| made.unplaced.iter().filter(|u| u.why == w).count();
+    println!(
+        "{} faces, {} islands, {} tips: {} pillars, {} trunks, {} branches, {} on the model; left out {} (blocked {}, low {}, no way {}); {total:?} {:?}",
+        t.len(),
+        made.islands.len(),
+        made.candidates.len(),
+        roles(Role::Pillar),
+        roles(Role::Trunk),
+        roles(Role::Branch),
+        roles(Role::OnModel),
+        made.unplaced.len(),
+        why(Why::TipBlocked),
+        why(Why::TooLow),
+        why(Why::NoWay),
+        made.timings,
+    );
+    let mut by: std::collections::BTreeMap<String, usize> = Default::default();
+    for u in &made.unplaced {
+        let origin = match u.contact.origin {
+            crate::model::Origin::Island(_) => "island".to_owned(),
+            o => format!("{o:?}"),
+        };
+        *by.entry(format!(
+            "{origin} {:?} nz<-0.5:{}",
+            u.why,
+            u.contact.normal[2] < -0.5
+        ))
+        .or_default() += 1;
+    }
+    let mut kept: std::collections::BTreeMap<String, usize> = Default::default();
+    for c in &made.candidates {
+        let origin = match c.contact.origin {
+            crate::model::Origin::Island(_) => "island".to_owned(),
+            o => format!("{o:?}"),
+        };
+        *kept.entry(origin).or_default() += 1;
+    }
+    println!("candidates by zone {kept:?}");
+    let leaning = made
+        .islands
+        .iter()
+        .filter(|i| i.body.as_ref().is_some_and(|b| b.leaning))
+        .count();
+    let no_body = made.islands.iter().filter(|i| i.body.is_none()).count();
+    let mut heights: Vec<f64> = made
+        .islands
+        .iter()
+        .filter_map(|i| i.body.as_ref())
+        .filter(|b| !b.leaning)
+        .map(|b| b.height_mm)
+        .collect();
+    heights.sort_by(f64::total_cmp);
+    let vols: Vec<f64> = made
+        .islands
+        .iter()
+        .filter_map(|i| i.body.as_ref())
+        .filter(|b| !b.leaning)
+        .map(|b| b.volume_mm3)
+        .collect();
+    println!(
+        "leaning {leaning}, no body {no_body}, not leaning {} heights p50 {:?} p90 {:?} vol>0.02 {}",
+        heights.len(),
+        heights.get(heights.len() / 2),
+        heights.get(heights.len() * 9 / 10),
+        vols.iter().filter(|v| **v > 0.02).count()
+    );
+    for limit in [0.0f32, 0.01, 0.02, 0.045, 0.1, 0.2, 0.5] {
+        let n = made.islands.iter().filter(|i| i.grown_mm2 >= limit).count();
+        let tall = made
+            .islands
+            .iter()
+            .filter(|i| i.grown_mm2 >= limit && i.body.as_ref().is_none_or(|b| b.height_mm >= 0.15))
+            .count();
+        println!("islands grown >= {limit}: {n} ({tall} at least 3 layers tall)");
+    }
+    println!("left out by zone and why {by:?}");
+    // What lies under the tips that found no way.
+    let tree = bread_geometry::Tree::new(&p, &t);
+    let mut under: std::collections::BTreeMap<&str, usize> = Default::default();
+    for u in made.unplaced.iter().filter(|u| u.why == Why::NoWay) {
+        let s = [u.contact.at[0], u.contact.at[1], u.contact.at[2] - 2.3];
+        let hit = tree.first_hit(
+            s,
+            [0.0, 0.0, -1.0],
+            0.0,
+            1000.0,
+            bread_geometry::Edges::Closed,
+        );
+        let model_near = (0..200).any(|i| {
+            let z = s[2] - i as f64 * 0.25;
+            z > 0.5 && tree.nearest([s[0], s[1], z], 0.75).is_some()
+        });
+        let k = match hit {
+            None if model_near => "nothing below, but the model grazes the shaft",
+            None => "nothing below (plate), other supports in the way",
+            Some(h) if !h.front => "inside the model",
+            Some(h) if h.t < 3.0 => "model below < 3 mm",
+            Some(h) if h.t <= 30.0 => "model below 3-30 mm",
+            Some(_) => "model below > 30 mm",
+        };
+        *under.entry(k).or_default() += 1;
+    }
+    println!("under the ones with no way: {under:?}");
+    made.set.check().unwrap();
+    let mesh_start = std::time::Instant::now();
+    let mesh = made.set.mesh();
+    println!(
+        "mesh {} faces in {:?}, sliceable {}",
+        mesh.faces.len(),
+        mesh_start.elapsed(),
+        mesh.is_sliceable()
+    );
+    println!("model faces {}", t.len());
+    if let Ok(out) = std::env::var("SC_GEN_OUT") {
+        write_stl(&out, &p, &t, &mesh);
+    }
+}
+
+/// The model and its supports as one binary STL, to look at.
+fn write_stl(path: &str, p: &[[f32; 3]], t: &[[u32; 3]], mesh: &sc_mesh_core::IndexedMesh) {
+    let mut tris: Vec<[[f32; 3]; 3]> = t.iter().map(|f| f.map(|i| p[i as usize])).collect();
+    tris.extend(
+        mesh.faces
+            .iter()
+            .map(|f| f.vertices.map(|i| mesh.vertices[usize::from(i)].coords())),
+    );
+    let mut out = vec![0u8; 80];
+    out.extend((tris.len() as u32).to_le_bytes());
+    for tri in tris {
+        out.extend([0u8; 12]);
+        for c in tri {
+            for v in c {
+                out.extend(v.to_le_bytes());
+            }
+        }
+        out.extend([0u8; 2]);
+    }
+    std::fs::write(path, out).unwrap();
+}

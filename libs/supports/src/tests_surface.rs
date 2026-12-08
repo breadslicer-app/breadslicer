@@ -10,7 +10,7 @@ use bread_geometry::Tree;
 use crate::surface::*;
 
 /// A closed box, its faces wound outward, added to `p` and `t`.
-fn boxy(p: &mut Vec<[f32; 3]>, t: &mut Vec<[u32; 3]>, lo: [f32; 3], hi: [f32; 3]) {
+pub(crate) fn boxy(p: &mut Vec<[f32; 3]>, t: &mut Vec<[u32; 3]>, lo: [f32; 3], hi: [f32; 3]) {
     let b = p.len() as u32;
     for i in 0..8u32 {
         p.push([
