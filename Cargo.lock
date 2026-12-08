@@ -945,13 +945,16 @@ version = "0.1.0"
 dependencies = [
  "bread-geometry",
  "bread-islands",
+ "bread-review",
  "bread-structure",
  "earcutr",
  "i_overlay",
  "rayon",
  "sc-geom-transport-inprocess",
  "sc-mesh-core",
+ "sc-mesh-fixtures",
  "sc-scene",
+ "sc-sl1cer",
  "serde",
  "serde_json",
 ]

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use sc_geom::supports::{
-    SUPPORT_MESH_NAME, SetDrawing, SupportContact, SupportRequest, SupportSession,
+    PrintScan, SUPPORT_MESH_NAME, SetDrawing, SupportContact, SupportRequest, SupportSession,
     is_support_generator, start_supports,
 };
 use sc_mesh_core::transform::Transform3D;
@@ -130,10 +130,12 @@ pub(crate) fn add_generated_supports(
     scene: &mut Scene,
     layer_height_mm: f64,
     pixel_pitch_mm: [f64; 2],
+    scan: Option<PrintScan>,
 ) -> Result<Vec<SupportSet>> {
     let request = SupportRequest {
         layer_height_mm,
         pixel_pitch_mm: Some(pixel_pitch_mm),
+        scan,
         ..Default::default()
     };
     let handle = start_supports(scene, request)
@@ -164,6 +166,18 @@ pub(crate) fn add_generated_supports(
         outcome.triangles,
         outcome.timings.total.as_secs_f64() * 1e3,
     );
+    if let Some(scan) = outcome.scan {
+        let took = outcome
+            .timings
+            .entries
+            .iter()
+            .find(|e| e.label == "stage:print-scan")
+            .map_or(0.0, |e| e.total.as_secs_f64() * 1e3);
+        eprintln!(
+            "[generate-supports] print scan: {} model(s), {} island(s) unheld, {} tip(s) added, {} left, in {took:.0} ms",
+            scan.models, scan.islands, scan.tips_added, scan.left,
+        );
+    }
     let mut sets = Vec::new();
     for (mesh, session) in outcome.sets.into_iter().filter_map(|set| {
         let mesh = match set.drawing {

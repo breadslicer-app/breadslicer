@@ -16,8 +16,9 @@ use std::collections::HashMap;
 /// Growth under which a start counts as a speck (mm²).
 pub(crate) const SPECK_GROWTH_MM2: f64 = 1.0;
 
-/// Plan distance within which a speck joins a kept one (mm).
-pub(crate) const JOIN_REACH_MM: f64 = 1.0;
+/// Plan distance within which a speck joins a kept one (mm). Farther, a
+/// tip on the kept one no longer holds the speck: it gets its own.
+pub(crate) const JOIN_REACH_MM: f64 = 0.5;
 
 /// Layers apart within which a speck joins a kept one.
 pub(crate) const JOIN_LAYERS: i64 = 2;
@@ -104,18 +105,18 @@ mod tests {
     #[test]
     fn only_kept_starts_take_others() {
         // A largest: B joins A, C is too far from A and stays.
-        let j = join_specks(&[speck(0.0, 0.5), speck(0.8, 0.2), speck(1.6, 0.2)]);
+        let j = join_specks(&[speck(0.0, 0.5), speck(0.4, 0.2), speck(0.8, 0.2)]);
         assert_eq!(j, vec![None, Some(0), None]);
         // B largest: A and C both join B.
-        let j = join_specks(&[speck(0.0, 0.2), speck(0.8, 0.5), speck(1.6, 0.2)]);
+        let j = join_specks(&[speck(0.0, 0.2), speck(0.4, 0.5), speck(0.8, 0.2)]);
         assert_eq!(j, vec![Some(1), None, Some(1)]);
     }
 
     #[test]
     fn large_starts_and_other_kinds_stay_apart() {
-        let mut ledge = speck(0.3, 0.2);
+        let mut ledge = speck(0.15, 0.2);
         ledge.attached = true;
-        let j = join_specks(&[speck(0.0, 5.0), speck(0.5, 0.2), ledge]);
+        let j = join_specks(&[speck(0.0, 5.0), speck(0.25, 0.2), ledge]);
         assert_eq!(j, vec![None, None, None]);
     }
 }

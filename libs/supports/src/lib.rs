@@ -29,6 +29,7 @@ pub mod mesh;
 pub mod model;
 pub mod place;
 pub mod preset_data;
+pub mod print_scan;
 pub mod raft;
 pub mod route;
 pub mod rules;
@@ -71,6 +72,7 @@ pub use session::{
     SUPPORT_MESH_NAME, SupportContact, SupportJoint, SupportParts, SupportPiece, SupportSession,
     is_support_generator, narrowest_tip_mm,
 };
+pub use print_scan::{PrintScan, SCAN_PASSES, ScanReport};
 pub use surface::{down_facing_normal_z, down_facing_regions};
 
 /// The zone presets that ship, and their sizes and braces.
@@ -82,6 +84,8 @@ pub mod zone_presets {
 mod tests;
 #[cfg(test)]
 mod tests_generate;
+#[cfg(test)]
+mod tests_print_scan;
 #[cfg(test)]
 mod tests_session;
 #[cfg(test)]

@@ -457,7 +457,7 @@ fn a_thin_hanging_pillar_is_followed_up_to_the_slab() {
 /// centres just over layer 20's bottom.
 fn tips(count: usize, gap: f64) -> Model {
     (0..count).fold(Model::default(), |m, k| {
-        m.tip([0.65 + gap * k as f64, 0.65, 1.01], 0.3, 0.6)
+        m.tip([0.65 + gap * k as f64, 0.65, 1.01], 0.15, 0.6)
     })
 }
 
@@ -467,14 +467,14 @@ fn total_first(starts: &[IslandStart]) -> f64 {
 
 #[test]
 fn specks_close_together_merge_in_pairs() {
-    let single = tips(1, 0.6).starts();
+    let single = tips(1, 0.4).starts();
     assert_eq!(single.len(), 1);
     assert!(single[0].growth_area_mm2 < 1.0);
-    let starts = tips(10, 0.6).starts();
+    let starts = tips(10, 0.4).starts();
     assert_eq!(starts.len(), 5);
     for (n, s) in starts.iter().enumerate() {
         assert!(
-            close(s.anchor[0], 0.65 + 1.2 * n as f64, 0.06),
+            close(s.anchor[0], 0.65 + 0.8 * n as f64, 0.06),
             "{:?}",
             s.anchor
         );
@@ -497,27 +497,27 @@ fn specks_close_together_merge_in_pairs() {
     for (i, a) in starts.iter().enumerate() {
         for b in &starts[i + 1..] {
             let d = (a.anchor[0] - b.anchor[0]).hypot(a.anchor[1] - b.anchor[1]);
-            assert!(d > 1.0 || (a.layer_index - b.layer_index).abs() > 2);
+            assert!(d > 0.5 || (a.layer_index - b.layer_index).abs() > 2);
         }
     }
 }
 
 #[test]
 fn specks_far_apart_stay_apart() {
-    assert_eq!(tips(10, 1.5).starts().len(), 10);
+    assert_eq!(tips(10, 0.75).starts().len(), 10);
 }
 
 #[test]
 fn specks_layers_apart_stay_apart() {
     let three = Model::default()
-        .tip([0.65, 0.65, 1.01], 0.3, 0.6)
-        .tip([1.15, 0.65, 1.16], 0.3, 0.6)
+        .tip([0.65, 0.65, 1.01], 0.15, 0.6)
+        .tip([1.05, 0.65, 1.16], 0.15, 0.6)
         .starts();
     assert_eq!(three.len(), 2);
     assert_eq!(three[1].layer_index - three[0].layer_index, 3);
     let two = Model::default()
-        .tip([0.65, 0.65, 1.01], 0.3, 0.6)
-        .tip([1.15, 0.65, 1.11], 0.3, 0.6)
+        .tip([0.65, 0.65, 1.01], 0.15, 0.6)
+        .tip([1.05, 0.65, 1.11], 0.15, 0.6)
         .starts();
     assert_eq!(two.len(), 1);
 }
@@ -526,12 +526,12 @@ fn specks_layers_apart_stay_apart() {
 fn specks_never_chain() {
     let wide = |x: f64| Model::default().tip([x, 0.65, 1.01], 0.6, 0.6);
     let thin = |x: f64| Model::default().tip([x, 0.65, 1.01], 0.3, 0.6);
-    let a_first = wide(0.65).with(thin(1.45)).with(thin(2.25)).starts();
+    let a_first = wide(0.65).with(thin(1.05)).with(thin(1.45)).starts();
     assert_eq!(a_first.len(), 2);
     assert!(close(a_first[0].anchor[0], 0.65, 0.06));
-    let b_first = thin(0.65).with(wide(1.45)).with(thin(2.25)).starts();
+    let b_first = thin(0.65).with(wide(1.05)).with(thin(1.45)).starts();
     assert_eq!(b_first.len(), 1);
-    assert!(close(b_first[0].anchor[0], 1.45, 0.06));
+    assert!(close(b_first[0].anchor[0], 1.05, 0.06));
 }
 
 #[test]

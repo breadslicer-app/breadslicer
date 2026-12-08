@@ -58,7 +58,8 @@ pub use sc_sl1cer::adaptive::AdaptiveLayers;
 pub use scale_compensation::{SupportOwners, scale_factors};
 pub use slice_plate::{
     MismatchedLayerCount, PlateContours, PlateFrame, SlicePlateError, SliceRun, SlicedPlate,
-    SlicingParams, Z_SUB_LAYERS, ZLayersError, schedule_for_selection, slice_plate, z_layers,
+    SlicingParams, Z_SUB_LAYERS, ZLayersError, plate_profile, schedule_for_selection, slice_plate,
+    z_layers,
 };
 
 #[cfg(test)]

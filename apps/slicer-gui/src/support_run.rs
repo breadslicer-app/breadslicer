@@ -47,9 +47,9 @@ use sc_geom::JobHandle;
 use sc_geom::supports::zone_presets::{ZonePreset, figures, miniatures, statues};
 use sc_geom::supports::{
     AddNote, AddOptions, BraceEnd, EditError, EditPreview, HandBraceRefusal, HandEditKind,
-    ImportedPlan, KeptEdits, LostEdit, LostWhy, PartSizes, RaftMode, SetDrawing, SupportOutcome,
-    SupportRequest, SupportSession, SupportSettings, WarmCache, WarmUp, scene_model_leaves,
-    start_settle, start_supports, start_warm_up,
+    ImportedPlan, KeptEdits, LostEdit, LostWhy, PartSizes, PrintScan, RaftMode, SetDrawing,
+    SupportOutcome, SupportRequest, SupportSession, SupportSettings, WarmCache, WarmUp,
+    scene_model_leaves, start_settle, start_supports, start_warm_up,
 };
 use sc_mesh_core::presupported::ImportedRoute;
 use sc_mesh_core::transform::Transform3D;
@@ -153,8 +153,12 @@ struct Ahead {
 /// on the plate are lifted first (#389).
 fn ahead_key(request: &SupportRequest, lift_on_plate: bool) -> String {
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{lift_on_plate}",
-        request.layer_height_mm, request.pixel_pitch_mm, request.settings, request.models
+        "{:?}|{:?}|{:?}|{:?}|{lift_on_plate}|{:?}",
+        request.layer_height_mm,
+        request.pixel_pitch_mm,
+        request.settings,
+        request.models,
+        request.scan.as_ref().map(|scan| &scan.key),
     )
 }
 
@@ -4044,6 +4048,7 @@ impl SupportRun {
         let mut request = self.request_for_printer();
         request.settings = self.options.borrow().clone();
         request.models = self.target_models();
+        request.scan = self.print_scan();
         // Each model the preset of its height (#723).
         if self.by_height.get() {
             let (options, picks) = self.options_by_height(request.models.as_deref());
@@ -4257,6 +4262,45 @@ impl SupportRun {
             pixel_pitch_mm: Some([pitch.x.value() / 1000.0, pitch.y.value() / 1000.0]),
             ..defaults
         }
+    }
+
+    /// The scan at the pixels of the printer and resin in force: a run that
+    /// carries it sweeps its models as they will print and gives their
+    /// islands the tips they want. `None` without a printer and resin.
+    fn print_scan(&self) -> Option<PrintScan> {
+        let snapshot = self.bus.snapshot();
+        let selection = self
+            .document
+            .print_selection()
+            .in_force(&PrintDefaults::from(&snapshot));
+        let (printer_id, resin_id) = (
+            selection.printer().in_force()?,
+            selection.resin().in_force()?,
+        );
+        let (printer, resin) = load_selected_profiles(printer_id, resin_id).ok()?;
+        let params = sc_print_glue::SlicingParams {
+            layer_height_request: None,
+            first_layer_height: None,
+            aa_level: sc_print_primitives::AaLevel::Off,
+            adaptive: None,
+        };
+        let volume = self.ctrl.build_volume();
+        let plates = self.document.plates();
+        Some(PrintScan {
+            key: format!("{printer_id:?}|{resin_id:?}"),
+            profile: Arc::new(move |scene: &sc_scene::Scene| {
+                sc_print_glue::plate_profile(scene, &printer, &resin, &params).ok()
+            }),
+            plate_origin: Arc::new(move |[x, y]: [f64; 2]| {
+                crate::plates::cell_at(&volume, plates, x as f32, y as f32).map_or(
+                    [0.0, 0.0],
+                    |plate| {
+                        let at = crate::plates::offset(&volume, plate);
+                        [f64::from(at.x), f64::from(at.y)]
+                    },
+                )
+            }),
+        })
     }
 
     /// Pushes the options and the preset list to the Supports tab.

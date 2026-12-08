@@ -36,14 +36,14 @@ use bread_review::{
     SweepOptions, TipCone, check_regions,
 };
 use sc_geom::supports::{
-    End, SUPPORT_MESH_NAME, SetDrawing, SupportOutcome, SupportRequest, is_support_mesh_name,
-    recommended_lift_mm, scene_model_leaves, start_supports, zone_presets,
+    End, PrintScan, SUPPORT_MESH_NAME, SetDrawing, SupportOutcome, SupportRequest,
+    is_support_mesh_name, recommended_lift_mm, scene_model_leaves, start_supports, zone_presets,
 };
 use sc_mesh_core::indexed_mesh::RepairPasses;
 use sc_mesh_core::transform::Transform3D;
 use sc_mesh_core::{IndexedMesh, IndexedTriangle, Vertex};
 use sc_mesh_formats::DEFAULT_MAX_MESH_FILE_SIZE_BYTES;
-use sc_print_glue::{SliceRun, SlicingParams, SupportOwners, slice_plate};
+use sc_print_glue::{SliceRun, SlicingParams, SupportOwners, plate_profile, slice_plate};
 use sc_print_profiles::{
     EffectiveMaterial, PrinterProfile, load_material_profile_from_path,
     load_printer_profile_from_path,
@@ -484,6 +484,22 @@ fn support_card() {
             pixel_pitch_mm: Some([pitch.x.value() / 1000.0, pitch.y.value() / 1000.0]),
             ..SupportRequest::default()
         };
+        // Generate sweeps the models at the printer's pixels, as the app's
+        // does; SUPPORT_CARD_NO_SCAN leaves that out, to compare.
+        if std::env::var_os("SUPPORT_CARD_NO_SCAN").is_none() {
+            let (p, m) = (printer.clone(), material.clone());
+            let params = SlicingParams {
+                layer_height_request: None,
+                first_layer_height: None,
+                aa_level: AaLevel::Off,
+                adaptive: None,
+            };
+            request.scan = Some(PrintScan {
+                key: String::new(),
+                profile: Arc::new(move |s: &Scene| plate_profile(s, &p, &m, &params).ok()),
+                plate_origin: Arc::new(|_| [0.0, 0.0]),
+            });
+        }
         request.settings.preset = Some(match std::env::var("SUPPORT_CARD_PRESET").as_deref() {
             Ok("figures70") => zone_presets::figures(),
             Ok("figures") => zone_presets::statues(),

@@ -594,6 +594,7 @@ pub fn route(
     };
     let mut router = Router::new(tree, rules, footprint, &set);
     let mut unplaced = Vec::new();
+    let mut retry = Vec::new();
     // Highest first: the pillars rise for the tips above, and the tips
     // below hang from them.
     let mut order: Vec<usize> = (0..candidates.len()).collect();
@@ -622,13 +623,86 @@ pub fn route(
                 let placed = set.get(id).expect("just added").clone();
                 router.record(&placed);
             }
+            Err(why) if matches!(c.contact.origin, crate::model::Origin::Island(_)) => {
+                retry.push((i, why));
+            }
             Err(why) => unplaced.push(Unplaced {
                 contact: c.contact,
                 why,
             }),
         }
     }
+    // An island's first tip left out gets the chances a tip asked for by
+    // hand gets: routed past the other supports (where they meet they cure
+    // as one), and on points round its own.
+    router.lenient = true;
+    for (i, why) in retry {
+        if stop() {
+            unplaced.push(Unplaced {
+                contact: candidates[i].contact,
+                why,
+            });
+            continue;
+        }
+        let c = &candidates[i];
+        let profile = rules.profiles[c.profile];
+        let placed = std::iter::once(c.contact)
+            .chain(nudged(tree, &c.contact))
+            .find_map(|contact| {
+                route_one(
+                    &mut router,
+                    &set,
+                    &contact,
+                    &profile,
+                    Mode::Auto,
+                    c.spacing_mm,
+                )
+                .ok()
+            });
+        match placed {
+            Some(support) => {
+                let id = set.add(support);
+                let placed = set.get(id).expect("just added").clone();
+                router.record(&placed);
+            }
+            None => unplaced.push(Unplaced {
+                contact: c.contact,
+                why,
+            }),
+        }
+    }
     (set, unplaced)
+}
+
+/// How far round a left-out island tip other points are tried.
+const NUDGE_MM: f64 = 0.3;
+
+/// The surface just over points round `contact`, in rings out to
+/// [`NUDGE_MM`]: where an island starts, the underside the ray up meets.
+fn nudged(tree: &Tree, contact: &Contact) -> Vec<Contact> {
+    let mut out = Vec::new();
+    for ring in 1..=2 {
+        let radius = NUDGE_MM * f64::from(ring) / 2.0;
+        let n = 6 * ring;
+        for k in 0..n {
+            let a = f64::from(k) / f64::from(n) * std::f64::consts::TAU;
+            let from = [
+                contact.at[0] + radius * a.cos(),
+                contact.at[1] + radius * a.sin(),
+                contact.at[2] - 0.1,
+            ];
+            if let Some(hit) = tree
+                .first_hit(from, [0.0, 0.0, 1.0], 0.0, 0.6, Edges::Closed)
+                .filter(|h| h.front)
+            {
+                out.push(Contact {
+                    at: [from[0], from[1], from[2] + hit.t],
+                    ..*contact
+                });
+            }
+        }
+    }
+    out
 }
 
 fn route_one(
