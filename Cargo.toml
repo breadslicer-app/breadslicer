@@ -35,6 +35,7 @@ members = [
     "libs/sla-formats",
     "libs/sla-formats-uvtools",
     "libs/structure",
+    "libs/supports",
     "libs/sc-geom",
     "libs/sc-geom/engine-base",
     "libs/sc-geom/surface-analysis",

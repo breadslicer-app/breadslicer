@@ -62,6 +62,8 @@ exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "bread-support-pipeline" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-support-session" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-hollow-session" },
+    # The support engine written for Breadslicer, replacing the one above.
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-supports" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-islands" },
     { allow = ["AGPL-3.0-or-later"], crate = "bread-surface-analysis" },
     # Mozilla's root certificates for the update check (see NOTICE).

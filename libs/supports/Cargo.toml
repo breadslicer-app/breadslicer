@@ -1,0 +1,21 @@
+[package]
+name = "bread-supports"
+version = "0.1.0"
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+authors = ["SynrgStudio"]
+description = "Breadslicer's support engine: supports as paths from a contact to what holds them, their meshes, rafts and saved documents."
+categories = ["graphics"]
+keywords = ["3d", "resin", "slicer", "supports"]
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+earcutr = "0.5.0"
+i_overlay = "9.1.0"
+rayon.workspace = true
+sc-mesh-core = { path = "../mesh-core" }
+serde.workspace = true
+serde_json.workspace = true
