@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 authors = ["SynrgStudio"]
-description = "Where a posed model starts in thin air, layer by layer, for placing its supports: island starts, the bodies hanging on them, and the surface's lowest points."
+description = "Where a posed model starts in thin air, layer by layer, for placing its supports."
 
 [lints]
 workspace = true
