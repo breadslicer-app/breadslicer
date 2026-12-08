@@ -627,10 +627,25 @@ fn a_tip_hangs_only_on_a_link_that_prints_and_holds() {
         .place(&set, &at(30.0), &profile, crate::route::Mode::Auto)
         .unwrap();
     assert!(!matches!(far.end, End::Hung { .. }), "{far:?}");
-    // The reach of a Miniatures overhang tip on a 1.1 mm shaft.
-    let reach = crate::route::hang_reach(&profile, 1.8, 0.05);
+    // The reach of a Miniatures overhang tip on a 1.1 mm shaft, 30 mm up:
+    // its strength sideways, and never longer than its own trunk.
+    let reach = crate::route::hang_reach(&profile, 1.8, 30.0);
     assert!((15.0..25.0).contains(&reach.sideways_mm), "{reach:?}");
-    assert!((5.0..7.0).contains(&reach.length_mm), "{reach:?}");
+    assert!((reach.length_mm - 30.0).abs() < 1e-9, "{reach:?}");
+    // A link hung high on a pillar alone is stiffer than a trunk of the
+    // whole height; one as long as the trunk is not, nor one on a pillar
+    // that ten other tips pull on.
+    let d = profile.shaft_mm;
+    let own = crate::route::compliance(30.0, d);
+    let pillar_at = |z: f64| crate::route::compliance(z, d);
+    assert!(crate::route::link_holds(8.0, d, pillar_at(22.0), own));
+    assert!(!crate::route::link_holds(30.0, d, pillar_at(5.0), own));
+    assert!(!crate::route::link_holds(
+        8.0,
+        d,
+        11.0 * pillar_at(22.0),
+        own
+    ));
 }
 
 #[test]
@@ -657,13 +672,19 @@ fn braces_print_on_their_own_and_keep_the_shafts_short_of_buckling() {
         neighbours: 2,
         reach_mm: 14.0,
         lean_deg: 38.0,
+        layer_mm: 0.05,
     };
-    // A layer of 300 mm² peeling off the two.
-    let peel = crate::forces::PEEL_N_PER_MM2 * 300.0;
+    // A layer of 30 mm² peeling off the two.
+    let peel = crate::forces::PEEL_N_PER_MM2 * 30.0;
     let mut braced = set.clone();
     crate::forces::pattern(&mut braced, &bracing, peel, &|_, _, _| true);
     assert!(!braced.braces.is_empty());
-    let run = crate::forces::longest_run_mm(profile.shaft_mm, peel / 2.0);
+    let run = crate::forces::longest_run_mm(profile.shaft_mm, peel / 2.0).min(
+        crate::forces::sway_run_mm(profile.shaft_mm, peel / 2.0, bracing.layer_mm),
+    );
+    // A Miniatures pillar carrying 0.06 N sways a layer about 16 mm up.
+    let sway = crate::forces::sway_run_mm(1.1, 0.06, 0.05);
+    assert!((14.0..18.0).contains(&sway), "{sway}");
     // From the top of each base and its cone up to where the shafts bend.
     let base = top + profile.base_thickness_mm + profile.join_cone_mm;
     let mut heights: Vec<Vec<f64>> = vec![vec![base, 30.7]; 2];
@@ -686,7 +707,7 @@ fn braces_print_on_their_own_and_keep_the_shafts_short_of_buckling() {
     }
     let sections = vec![crate::forces::Section {
         z: 31.0,
-        area_mm2: 300.0,
+        area_mm2: 30.0,
         middle: [3.0, 0.0],
     }];
     assert!(

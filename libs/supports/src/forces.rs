@@ -10,19 +10,24 @@
 //!    other, no flatter than the overhang angle allows (each prints on its
 //!    own), from the pattern's start up the height both shafts share; as
 //!    few as keep every run of either shaft short of buckling under its
-//!    share of the largest layer's peel ([`longest_run_mm`]), and clear of
-//!    the model and of the other supports.
+//!    share of the largest layer's peel ([`longest_run_mm`]) and stiff
+//!    enough sideways not to sway past a layer under that share's sideways
+//!    pull ([`sway_run_mm`]), and clear of the model and of the other
+//!    supports. A support's share is by the tips it carries, its own and
+//!    those hung from it.
 //! 2. The frame of supports and braces is solved for the peel of the
 //!    model's largest layers: each pulls the model (a rigid body, holding
 //!    the tips printed by then) up by the film's pull over that layer's
 //!    area, and a little sideways, every way.
-//! 3. A brace of the pattern that carries almost nothing (under
-//!    [`IDLE_SHARE`] of what the busiest brace carries) is resin thrown
-//!    away: it goes, unless going leaves a support working past its
-//!    strength.
-//! 4. A support working past its strength is widened, a step at a time:
+//! 3. A support working past its strength is widened, a step at a time:
 //!    its shaft up to [`MOST_WIDENED`] times, its tip (the mark it leaves)
 //!    up to [`MOST_TIP_WIDENED`].
+//!
+//! The braces stay whatever the frame says they carry: it holds the model
+//! as one rigid body, so shafts it ties at their tops sway together and a
+//! brace between them carries next to nothing. But a support whose tips
+//! are not printed yet, or hold an island not yet joined to the rest, has a
+//! free top, and only its braces keep it from swaying.
 //!
 //! Tips are left out of the shafts' columns when buckling is checked: a tip
 //! is a short cone the model holds, not part of the shaft's column (a run
@@ -45,10 +50,7 @@ pub const SIDEWAYS: f64 = 0.05;
 pub const STRENGTH_MPA: f64 = 16.0;
 /// The stress concentration where a tip meets the model.
 const TIP_KT: f64 = 2.0;
-/// A brace carrying less than this share of the busiest brace's force goes.
-pub const IDLE_SHARE: f64 = 0.05;
-/// Under this force (N) a brace's share of the busiest says nothing.
-pub const MEANINGFUL_N: f64 = 0.01;
+
 /// A support is widened at most this many times.
 pub const MOST_WIDENED: f64 = 1.6;
 /// A widened tip stays at most this share of its shaft.
@@ -73,6 +75,9 @@ pub struct Bracing {
     /// The most a brace may lean from vertical (degrees): the preset's
     /// overhang angle, past which what is printed needs support itself.
     pub lean_deg: f64,
+    /// The layer height (mm): how far a shaft may sway (see
+    /// [`sway_run_mm`]).
+    pub layer_mm: f64,
 }
 
 /// A horizontal section of the model: its height, area and middle.
@@ -270,10 +275,49 @@ fn cells_round(a: P3, b: P3, grow: f64) -> Vec<(i64, i64)> {
 struct Laying<'a> {
     bracing: &'a Bracing,
     /// What each support standing on the plate carries of the largest
-    /// layer's peel (N).
-    load_n: f64,
+    /// layer's peel (N), by its id.
+    loads: HashMap<u32, f64>,
     shafts: Shafts,
     clear: &'a dyn Fn(P3, P3, f64) -> bool,
+}
+
+impl Laying<'_> {
+    /// The longest a run of `s` may be between braces.
+    fn run(&self, s: &Standing) -> f64 {
+        let load = self.loads.get(&s.id).copied().unwrap_or(0.0);
+        longest_run_mm(s.shaft_mm, load).min(sway_run_mm(s.shaft_mm, load, self.bracing.layer_mm))
+    }
+}
+
+/// What each support standing on the plate carries of `peel_n` (N): a share
+/// by the tips it holds, its own and every one hung from it, down any chain
+/// of links. A tip carries the peel of the surface round it, and the tips
+/// are spread over the surface by their zones, so the count is the share.
+fn shares(set: &SupportSet, peel_n: f64) -> HashMap<u32, f64> {
+    let mut tips: HashMap<u32, usize> = HashMap::new();
+    let mut total = 0usize;
+    for s in &set.supports {
+        if s.contact.is_none() {
+            continue;
+        }
+        total += 1;
+        let mut at = s;
+        // A chain of links ends on a support that stands; 64 is far past any.
+        for _ in 0..64 {
+            match at.end {
+                End::Hung { from } => match set.get(from) {
+                    Some(host) => at = host,
+                    None => break,
+                },
+                _ => break,
+            }
+        }
+        *tips.entry(at.id).or_default() += 1;
+    }
+    let total = total.max(1) as f64;
+    tips.into_iter()
+        .map(|(id, n)| (id, peel_n * n as f64 / total))
+        .collect()
 }
 
 /// The safety a braced shaft's runs are held to against buckling.
@@ -289,6 +333,28 @@ pub fn longest_run_mm(d: f64, load_n: f64) -> f64 {
     let inertia = std::f64::consts::PI * d.powi(4) / 64.0;
     let e = Material::GREEN_RESIN.e_mpa;
     std::f64::consts::PI * (e * inertia / (RUN_SAFETY * load_n)).sqrt()
+}
+
+/// The longest a run of a shaft `d` mm wide may stand free, from its base
+/// or its last brace, before the sideways share ([`SIDEWAYS`]) of `load_n`
+/// sways its top more than a layer of `layer_mm`: a cantilever,
+/// δ = F L³ / 3 E I, so L = (3 E I δ / F)^(1/3). Unbounded with no load.
+///
+/// Buckling alone lets a thin shaft stand tens of mm: under the tension of
+/// the peel it never buckles. What fails is the sway: a free top swinging
+/// more than a layer while the film pulls drags the layer being cured
+/// sideways against the one under it, and the print steps or tears there.
+/// For a Miniatures pillar (1.1 mm) carrying 0.06 N of peel, 0.003 N
+/// sideways, that is about 16 mm at 0.05 mm layers: a pillar 40 mm tall is
+/// tied three times.
+pub fn sway_run_mm(d: f64, load_n: f64, layer_mm: f64) -> f64 {
+    let side = SIDEWAYS * load_n;
+    if side.is_nan() || side <= 0.0 || layer_mm.is_nan() || layer_mm <= 0.0 {
+        return f64::INFINITY;
+    }
+    let inertia = std::f64::consts::PI * d.powi(4) / 64.0;
+    let e = Material::GREEN_RESIN.e_mpa;
+    (3.0 * e * inertia * layer_mm / side).cbrt()
 }
 
 /// Adds the pattern's braces to `set`: between each support standing on
@@ -321,7 +387,7 @@ pub fn pattern(
     }
     let laying = Laying {
         bracing,
-        load_n: peel_n / standing.len().max(1) as f64,
+        loads: shares(set, peel_n),
         shafts: Shafts::of(set),
         clear,
     };
@@ -330,16 +396,19 @@ pub fn pattern(
     }
 }
 
-/// Lays braces between `a` and `b`, from the pattern's floor up, each one
-/// rising from one shaft to the other no flatter than the overhang angle
-/// allows (it prints on its own), as few as keep every run of both shafts
-/// (from the base to the first brace, between braces, and from the last
-/// up to where the shafts stop running side by side) short of buckling.
+/// Lays braces between `a` and `b`, from the pattern's floor up to where the
+/// shafts stop running side by side, as few as keep every run of both
+/// shafts (from the base to the first brace, between braces, and from the
+/// last up) within what [`Laying::run`] allows.
 ///
 /// A zigzag (each brace starting where the one before ended, on the other
-/// shaft) leaves a shaft a run of two rises between its braces; when that
-/// is longer than a run may be, the braces go in crossed pairs instead,
-/// which brace both shafts at both ends of each rise.
+/// shaft) braces a shaft every second brace: each brace rises half a run,
+/// as steep as the runs allow, for the fewest braces. When half a run is
+/// flatter than a brace may lie (it would not print on its own), the
+/// braces go in crossed pairs instead, which brace both shafts at both
+/// ends of each pair: each pair rises a whole run, or the least a brace
+/// may rise if a run is shorter than that. Without a load to size the runs
+/// by, the pair is still tied: the shared height is one run.
 fn lay(set: &mut SupportSet, a: Standing, b: Standing, laying: &Laying<'_>) -> usize {
     let bracing = laying.bracing;
     let d = flat(a.foot, b.foot);
@@ -352,62 +421,64 @@ fn lay(set: &mut SupportSet, a: Standing, b: Standing, laying: &Laying<'_>) -> u
     // The least a brace rises over its span: no flatter than the overhang
     // angle from vertical, never flat.
     let lean = bracing.lean_deg.clamp(1.0, 89.0).to_radians().tan();
-    let rise = d / lean;
-    let run = longest_run_mm(a.shaft_mm.min(b.shaft_mm), laying.load_n);
-    let crossed = 2.0 * rise > run;
-    // How far up the next brace starts: a zigzag's shaft runs `2 rise +
-    // gap` between its braces; crossed pairs leave a run of `rise` within a
-    // pair and `gap` between pairs.
-    let step = if crossed { rise + run } else { run - rise };
+    let least = d / lean;
+    let shared = ceiling - floor;
+    if shared < least {
+        return 0;
+    }
+    let run = laying.run(&a).min(laying.run(&b)).min(shared);
+    let (rise, crossed) = if run / 2.0 >= least {
+        (run / 2.0, false)
+    } else {
+        (run.max(least), true)
+    };
     let r = bracing.diameter_mm / 2.0;
     let mut except: Vec<u32> = vec![a.id, b.id];
     except.extend(set.carried_by(a.id));
     except.extend(set.carried_by(b.id));
     let mut from_a = true;
     let mut z = floor;
-    // The highest point each shaft is braced at so far.
-    let (mut top_a, mut top_b) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     let mut laid = 0;
-    while z + rise <= ceiling + 1e-9 {
+    loop {
+        // The last brace as high as the shafts let it be.
+        z = z.min(ceiling - rise);
+        // How far this step rises: a brace that runs into something is
+        // tried again flatter, half its rise (a shorter
+        // brace, the runs shorter still), down to the least a brace may
+        // rise. The next step starts where the lowest of them ended.
+        let mut stepped = rise;
         let ways: &[bool] = if crossed { &[true, false] } else { &[from_a] };
         for &up_from_a in ways {
             let (lo, hi) = if up_from_a { (a, b) } else { (b, a) };
-            let ends = (
-                [lo.foot[0], lo.foot[1], z],
-                [hi.foot[0], hi.foot[1], z + rise],
-            );
-            if !((laying.clear)(ends.0, ends.1, r)
-                && laying.shafts.clear(ends.0, ends.1, r, &except))
-            {
-                continue;
+            let mut h = rise;
+            loop {
+                let ends = ([lo.foot[0], lo.foot[1], z], [hi.foot[0], hi.foot[1], z + h]);
+                if (laying.clear)(ends.0, ends.1, r)
+                    && laying.shafts.clear(ends.0, ends.1, r, &except)
+                {
+                    set.add_brace(Brace {
+                        id: 0,
+                        a: lo.id,
+                        a_at: lo.along(z),
+                        b: hi.id,
+                        b_at: hi.along(z + h),
+                        diameter_mm: bracing.diameter_mm,
+                        b_point: None,
+                    });
+                    laid += 1;
+                    stepped = stepped.min(h);
+                    break;
+                }
+                if h / 2.0 < least {
+                    break;
+                }
+                h /= 2.0;
             }
-            set.add_brace(Brace {
-                id: 0,
-                a: lo.id,
-                a_at: lo.along(z),
-                b: hi.id,
-                b_at: hi.along(z + rise),
-                diameter_mm: bracing.diameter_mm,
-                b_point: None,
-            });
-            laid += 1;
-            let (lo_top, hi_top) = if up_from_a {
-                (&mut top_a, &mut top_b)
-            } else {
-                (&mut top_b, &mut top_a)
-            };
-            *lo_top = lo_top.max(z);
-            *hi_top = hi_top.max(z + rise);
         }
-        if laid > 0 && ceiling - top_a <= run && ceiling - top_b <= run {
+        if z + rise >= ceiling - 1e-9 {
             break;
         }
-        // The last brace as high as the shafts let it be.
-        let next = (z + step).min(ceiling - rise);
-        if next <= z + 1e-9 {
-            break;
-        }
-        z = next;
+        z += stepped;
         from_a = !from_a;
     }
     laid
@@ -418,6 +489,13 @@ fn lay(set: &mut SupportSet, a: Standing, b: Standing, laying: &Laying<'_>) -> u
 /// members are tied here, each to the nearest other member by the nearest
 /// pair of their supports that takes braces, members joined as a minimum
 /// spanning tree. `member` tells a support's member.
+///
+/// The pattern's reach does not bound a tie: the members have to be joined,
+/// and a pillar of one model may stand farther from the other's than a
+/// neighbour would, since tips hang from few pillars. The nearest pair is
+/// the shortest tie there is, and it is bounded all the same: a brace has
+/// to rise its span over the tangent of the overhang angle within the
+/// height both shafts share, or it would not print.
 pub fn tie_members(
     set: &mut SupportSet,
     bracing: &Bracing,
@@ -434,8 +512,8 @@ pub fn tie_members(
         return;
     }
     let lean = bracing.lean_deg.clamp(1.0, 89.0).to_radians().tan();
-    // The pairs that could take a brace, nearest first: within reach, and
-    // both shafts rising past the floor by a brace's rise.
+    // The pairs that could take a brace, nearest first: both shafts rising
+    // past the floor by a brace's rise.
     let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
     for (i, a) in standing.iter().enumerate() {
         for (j, b) in standing.iter().enumerate().skip(i + 1) {
@@ -444,7 +522,7 @@ pub fn tie_members(
             }
             let d = flat(a.foot, b.foot);
             let low = floor.max(a.base_top.max(b.base_top));
-            if d > 0.0 && d <= bracing.reach_mm && low + d / lean <= a.top.min(b.top) {
+            if d > 0.0 && low + d / lean <= a.top.min(b.top) {
                 pairs.push((d, i, j));
             }
         }
@@ -452,7 +530,7 @@ pub fn tie_members(
     pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
     let laying = Laying {
         bracing,
-        load_n: peel_n / standing.len().max(1) as f64,
+        loads: shares(set, peel_n),
         shafts: Shafts::of(set),
         clear,
     };
@@ -686,8 +764,8 @@ pub fn carried(set: &SupportSet, sections: &[Section]) -> Carried {
     out
 }
 
-/// The pattern, then pruning what carries nothing and widening what works
-/// past its strength (see the module).
+/// The pattern, then widening what works past its strength (see the
+/// module).
 pub fn brace(
     set: &mut SupportSet,
     positions: &[[f32; 3]],
@@ -699,52 +777,13 @@ pub fn brace(
     let sections = sections(positions, triangles, 1.0);
     let largest = sections.iter().map(|s| s.area_mm2).fold(0.0, f64::max);
     let peel_n = PEEL_N_PER_MM2 * largest;
-    let bare = set.braces.len();
     pattern(set, bracing, peel_n, clear);
-    // A group's members tied into one, before the shares are read, and
-    // kept whatever they carry: the members stand as one structure.
-    let tied = set.braces.len();
+    // A group's members tied into one: the members stand as one structure.
     if let Some(member) = member {
         tie_members(set, bracing, peel_n, member, clear);
     }
-    let ties: Vec<u32> = set.braces[tied..].iter().map(|b| b.id).collect();
     if set.supports.is_empty() {
         return;
-    }
-    let mut before = carried(set, &sections);
-    // The braces never leave more supports overworked than none at all: a
-    // stiffer frame draws more of the sideways pull to some supports.
-    if before.overworked() > 0 && set.braces.len() > bare {
-        let mut unbraced = set.clone();
-        unbraced
-            .braces
-            .retain(|b| ties.contains(&b.id) || set.braces[..bare].iter().any(|x| x.id == b.id));
-        let without = carried(&unbraced, &sections);
-        if without.overworked() < before.overworked() {
-            *set = unbraced;
-            before = without;
-        }
-    }
-    let busiest = before.braces.iter().cloned().fold(0.0, f64::max);
-    // When even the busiest brace carries next to nothing (a model this
-    // light), the shares say nothing: the preset's pattern stays.
-    if busiest > MEANINGFUL_N {
-        let keep: Vec<bool> = before
-            .braces
-            .iter()
-            .zip(&set.braces)
-            .map(|(&n, b)| n >= IDLE_SHARE * busiest || ties.contains(&b.id))
-            .collect();
-        let mut pruned = set.clone();
-        let mut k = 0;
-        pruned.braces.retain(|_| {
-            k += 1;
-            keep[k - 1]
-        });
-        let after = carried(&pruned, &sections);
-        if after.overworked() <= before.overworked() {
-            *set = pruned;
-        }
     }
     // Widen what works past its strength: a shaft or a tip, by the cube
     // root of its work (what bends it goes as the cube of its width), at

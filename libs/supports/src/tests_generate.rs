@@ -96,6 +96,7 @@ pub(crate) fn minis() -> Rules {
             neighbours: 2,
             reach_mm: 14.0,
             lean_deg: 38.0,
+            layer_mm: 0.05,
         }),
         layer_mm: 0.05,
         pixel_mm: 0.035,

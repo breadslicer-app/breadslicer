@@ -314,6 +314,7 @@ impl SupportSettings {
                 neighbours: BRACED_NEIGHBOURS,
                 reach_mm: BRACE_REACH_CELLS * cell,
                 lean_deg: r.overhang.angle_deg,
+                layer_mm,
             }),
             layer_mm,
             pixel_mm,

@@ -17051,6 +17051,14 @@ mod hand_edit_tests {
                     {
                         return None;
                     }
+                    // And the support itself there: not a brace of it, nor
+                    // one crossing in front.
+                    let mut probe = (*generated).clone();
+                    if probe.remove_near(first.point.map(f64::from)).is_err()
+                        || probe.tips().iter().any(|(left, _)| *left == id)
+                    {
+                        return None;
+                    }
                     ((20.0..780.0).contains(&p[0]) && (20.0..580.0).contains(&p[1]))
                         .then_some((id, p))
                 })
@@ -17615,8 +17623,9 @@ mod hand_edit_tests {
 
     impl Walled {
         /// A pixel where `id` shows: one along its line, behind the wall if
-        /// it is, else where the camera sees it first.
-        fn pixel_of(&self, id: &str, hidden: bool) -> [f32; 2] {
+        /// it is, else where the camera sees it first. None if it shows
+        /// nowhere (another support stands in front of all of it).
+        fn pixel_of(&self, id: &str, hidden: bool) -> Option<[f32; 2]> {
             let (_, along) = along_supports(self.generated.support_paths())
                 .into_iter()
                 .find(|(k, _)| k == id)
@@ -17644,7 +17653,13 @@ mod hand_edit_tests {
                     .then_some(at)
                 })
                 .next()
-                .expect("a pixel of it")
+        }
+
+        /// The first of `ids` that shows, and a pixel where it does.
+        fn first_shown(&self, ids: &[String], hidden: bool) -> (String, [f32; 2]) {
+            ids.iter()
+                .find_map(|id| Some((id.clone(), self.pixel_of(id, hidden)?)))
+                .expect("a pixel of one of them")
         }
 
         fn session(&self) -> Arc<SupportSession> {
@@ -17660,7 +17675,7 @@ mod hand_edit_tests {
         for orthographic in [false, true] {
             on_fresh_slint_thread(move || {
                 let w = walled(orthographic);
-                let hidden = w.pixel_of(&w.behind[0], true);
+                let (_, hidden) = w.first_shown(&w.behind, true);
                 w.window
                     .invoke_viewport_pointer_move(hidden[0], hidden[1], no_keys());
                 assert!(
@@ -17678,7 +17693,7 @@ mod hand_edit_tests {
                     w.window.get_supports_last_run()
                 );
 
-                let seen = w.pixel_of(&w.beside[0], false);
+                let (beside, seen) = w.first_shown(&w.beside, false);
                 w.window
                     .invoke_viewport_pointer_move(seen[0], seen[1], no_keys());
                 assert!(w.run.hover_at.get().is_some(), "it lights up");
@@ -17689,7 +17704,7 @@ mod hand_edit_tests {
                 settle_click(&w.run);
                 let after = w.session();
                 assert!(
-                    !after.tips().iter().any(|(id, _)| *id == w.beside[0]),
+                    !after.tips().iter().any(|(id, _)| *id == beside),
                     "the support in sight goes: {}",
                     w.window.get_supports_last_run()
                 );

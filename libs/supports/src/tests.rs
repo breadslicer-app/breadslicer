@@ -255,6 +255,7 @@ fn a_group_s_members_are_tied_by_their_nearest_pillars_once() {
         neighbours: 1,
         reach_mm: 14.0,
         lean_deg: 38.0,
+        layer_mm: 0.05,
     };
     let clear = |_: P3, _: P3, _: f64| true;
     let across = |set: &SupportSet| {
