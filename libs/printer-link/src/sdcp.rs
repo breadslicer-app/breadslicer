@@ -615,10 +615,9 @@ pub(crate) fn md5_hex(data: &[u8]) -> String {
 /// before the first packet and after each; `cancel` stops it between
 /// packets.
 ///
-/// `Check` is `1`: the board checks the whole file against the MD5 sent
-/// with every packet, so a file that came damaged is caught on the printer
-/// (it refuses to print it, `Ack` 3) instead of printed. The MD5 is the
-/// file's real one, which makes the check worth having.
+/// Every packet carries the file's real MD5. `Check` is `0`, the spec's
+/// "no check": a printer has taken files this way, while one checking the
+/// MD5 has not been tried yet. Turning it on is the one value below.
 ///
 /// A send stopped half way leaves the board with a partial transfer: it has
 /// a command to end one ("Terminate File Transfer (Cmd: 255)"), but it
@@ -662,7 +661,7 @@ pub fn upload(
             },
             Field {
                 name: "Check",
-                value: "1",
+                value: "0",
             },
             Field {
                 name: "Offset",

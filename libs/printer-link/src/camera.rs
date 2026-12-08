@@ -12,10 +12,11 @@
 //! refuses costs it: a refusal is said, never retried in a loop, and the
 //! stream is torn down and turned off when the view closes.
 //!
-//! A stream dropped without its TEARDOWN (the app closed, the network went)
-//! keeps one of the board's video slots until the printer restarts. The
-//! board matches a TEARDOWN's session id against all its sessions, not the
-//! connection it comes on, so the session id of each stream is handed out
+//! A printer serves only a few streams at once (its status reports how many,
+//! "MaximumVideoStreamAllowed"), and a stream dropped without its TEARDOWN
+//! (the app closed, the network went) may keep its place. In RTSP a session
+//! is named by its `Session` header, not by the connection that opened it
+//! (RFC 2326, 12.37), so the session id of each stream is handed out
 //! ([`Event::Leased`]) and a later watch tears the stale ones down first
 //! ([`reclaim`]).
 
@@ -48,9 +49,8 @@ const FIRST_UDP_PICTURE_TIMEOUT: Duration = Duration::from_secs(6);
 const QUIET_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often the stream is looked at for a stop.
 const CANCEL_POLL: Duration = Duration::from_millis(200);
-/// How long a closing stream waits for its TEARDOWN. A printer's board
-/// keeps a video slot (it has two) for a session closed without one, until
-/// it restarts: the TEARDOWN is worth the wait.
+/// How long a closing stream waits for its TEARDOWN: a printer serves few
+/// streams at once, so ending each one properly is worth the wait.
 const TEARDOWN_WAIT: Duration = Duration::from_secs(5);
 /// Pictures handed on at most this often (about 15 a second): every one is
 /// decoded, since each H.264 picture builds on the ones before.
@@ -285,8 +285,8 @@ fn at_address(url: &str, ip: std::net::Ipv4Addr) -> String {
 }
 
 /// Tears down the session `session` of the stream at `url`, from a
-/// connection of its own, and closes it: the printer frees the video slot
-/// it kept for it. `true` when it did, `false` when it no longer knew the
+/// connection of its own (RFC 2326 names a session by its id), and closes
+/// it: the printer can serve another stream in its place. `true` when it did, `false` when it no longer knew the
 /// session (it was gone already); an error when the camera did not answer.
 pub fn reclaim(url: &str, session: &str) -> Result<bool, CameraError> {
     let failed = CameraError::Stream;
@@ -379,7 +379,7 @@ async fn play(
         .user_agent("Breadslicer".to_owned())
         .session_group(group)
         // Always, over TCP too: a session that failed after SETUP still
-        // holds one of the printer's two video slots until torn down.
+        // counts against the printer's few streams until torn down.
         .teardown(TeardownPolicy::Always)
         .receiver_reports(ReceiverReportPolicy::Always);
     let mut session = tokio::time::timeout(CONNECT_TIMEOUT, Session::describe(url, options))

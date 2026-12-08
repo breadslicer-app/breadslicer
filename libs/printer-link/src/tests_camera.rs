@@ -245,17 +245,16 @@ fn rtsp_connection(
                     }
                 }
             }
-            // Over UDP, PLAY is answered as the tester's printer did: its
-            // RTSP server (ireader/media-server) writes `RTP-Info: %s` with
-            // an empty value, which a strict reader refuses.
+            // Over UDP, PLAY is answered as the tester's printer did: with an
+            // empty `RTP-Info` header, which a strict reader refuses.
             "PLAY" if serves == Serves::Udp => format!(
                 "RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nDate: Thu, 19 Nov 2026 05:24:12 GMT\r\n\
                  Range: npt=0.000-\r\nRTP-Info: \r\nSession: 12345678;timeout=60\r\n\
                  Content-Length: 0\r\n\r\n"
             ),
             "PLAY" => format!("RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 12345678\r\n\r\n"),
-            // As the printers' boards do, a TEARDOWN is matched by its
-            // session id, whichever connection it comes on.
+            // As RTSP has it, a TEARDOWN is matched by its session id,
+            // whichever connection it comes on.
             "TEARDOWN" => {
                 let session = header("Session: ");
                 keep.lock().unwrap().torn_down.push(session.clone());

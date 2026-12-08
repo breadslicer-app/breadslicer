@@ -307,7 +307,7 @@ fn a_large_file_goes_in_numbered_packets_that_rebuild_it() {
         assert_eq!(packet.path, "/uploadFile/upload");
         assert_eq!(packet.file_name, "Bracket v2.goo");
         assert_eq!(packet.fields["S-File-MD5"], md5_hex(&data));
-        assert_eq!(packet.fields["Check"], "1");
+        assert_eq!(packet.fields["Check"], "0");
         assert_eq!(packet.fields["TotalSize"], total.to_string());
         assert_eq!(packet.fields["Uuid"], packets[0].fields["Uuid"]);
         assert_eq!(packet.fields["Uuid"].len(), 32);
