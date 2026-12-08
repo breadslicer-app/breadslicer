@@ -4,7 +4,6 @@ manufacturer = "Anycubic"
 family = "Photon P"
 name = "Photon P1 Max"
 profile_version = "1.0.0"
-image_asset_path = "images/anycubic-photon-p1-max.png"
 
 [hardware.build_volume]
 x_mm = 285.696
