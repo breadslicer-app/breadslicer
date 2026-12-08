@@ -22,6 +22,11 @@ pub const COVERED_SURFACE_MM: f64 = 0.4;
 /// How much the faces within [`COVERED_SURFACE_MM`] must agree for their
 /// mean normal to stand for the surface.
 pub const COVERED_AGREEMENT: f64 = 0.25;
+/// How far over a point the review plans a tip at its island may start
+/// (mm).
+const REVIEW_ABOVE_MM: f64 = 0.5;
+/// How far under that point the search for it starts (mm): a few layers.
+const REVIEW_UNDER_MM: f64 = 0.15;
 /// How far "Add support here", Fix all and an island's tips may move a
 /// point to one a support holds (mm).
 pub const REVIEW_NUDGE_MM: f64 = 0.3;
@@ -232,6 +237,43 @@ impl SupportSession {
         })
     }
 
+    /// The contact under what starts over `point`: the surface the ray up
+    /// from it meets first, when it meets one facing down within `reach`
+    /// (an island the review plans a tip for starts just over its point;
+    /// the surface nearest the point may be the model below it).
+    fn contact_above(&self, point: P3, reach: f64) -> Option<Contact> {
+        let world = self.world();
+        // From just under it: the point may lie on the layer the island
+        // starts in, inside it; under an island there is air.
+        let from = [point[0], point[1], point[2] - REVIEW_UNDER_MM];
+        let hit = world
+            .tree
+            .first_hit(
+                from,
+                [0.0, 0.0, 1.0],
+                0.0,
+                reach + REVIEW_UNDER_MM,
+                bread_geometry::Edges::Closed,
+            )
+            .filter(|h| h.front)?;
+        let at = [point[0], point[1], from[2] + hit.t];
+        let mut normal = Self::surface_normal(&world, at, hit.face);
+        if normal[2] > FACES_UP_Z {
+            // Read round it the surface looks up; its own face looks down.
+            let t = world.triangles[hit.face as usize];
+            let [a, b, c] = t.map(|i| world.positions[i as usize].map(f64::from));
+            normal = unit(crate::vec3::cross(sub(b, a), sub(c, a)))?;
+            if normal[2] > FACES_UP_Z {
+                return None;
+            }
+        }
+        Some(Contact {
+            at,
+            normal,
+            origin: Origin::Hand,
+        })
+    }
+
     /// The profile a support added as `how` says takes.
     pub(crate) fn hand_profile(&self, how: &AddOptions) -> Profile {
         if let Some(shape) = &how.shape {
@@ -393,7 +435,11 @@ impl SupportSession {
             .chain(near_points(point, REVIEW_NUDGE_MM))
             .collect();
         for p in tries {
-            let contact = match self.contact_at(p) {
+            let found = self
+                .contact_above(p, REVIEW_ABOVE_MM)
+                .ok_or(EditError::NothingThere)
+                .or_else(|_| self.contact_at(p));
+            let contact = match found {
                 Ok(c) => c,
                 Err(e) => {
                     first.get_or_insert(e);

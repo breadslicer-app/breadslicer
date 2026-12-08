@@ -408,6 +408,108 @@ fn low_support(
     })
 }
 
+/// A support standing on the model below its socket, and how far it drops:
+/// room for its foot's cone and a shaft as long again.
+fn stand_on_model(
+    r: &Router<'_>,
+    contact: &Contact,
+    profile: &Profile,
+    socket: P3,
+    radius: f64,
+    reach: f64,
+) -> Option<(f64, Support)> {
+    let hit = r
+        .tree
+        .first_hit(socket, [0.0, 0.0, -1.0], 0.0, reach, Edges::Closed)
+        .filter(|h| h.front)?;
+    let ground = [socket[0], socket[1], socket[2] - hit.t];
+    let foot = profile.foot_tip();
+    if hit.t < MIN_STICK_FOOT_TIPS * foot.length_mm {
+        return None;
+    }
+    let up_from = [ground[0], ground[1], ground[2] + foot.length_mm];
+    if !r.clear(socket, up_from, radius, 0.0, &[]) {
+        return None;
+    }
+    Some((
+        hit.t,
+        Support {
+            id: 0,
+            contact: Some(*contact),
+            path: vec![socket, ground],
+            end: End::Model {
+                normal: [0.0, 0.0, 1.0],
+            },
+            profile: *profile,
+        },
+    ))
+}
+
+/// A stick in a crevice: the model close under a contact that looks down,
+/// too close for a tip and a foot of their whole lengths. Straight down
+/// from the contact to the model below, its two cones shortened to share
+/// the gap, a short shaft between them; `None` when even cones of
+/// [`SHORTEST_TIP_MM`] do not fit, or the shaft runs into the model.
+fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option<Support> {
+    if contact.normal[2] > -0.3 {
+        return None;
+    }
+    let from = [contact.at[0], contact.at[1], contact.at[2] - 1e-3];
+    let reach = r.rules.search_ground_mm.max(0.0);
+    let hit = r
+        .tree
+        .first_hit(from, [0.0, 0.0, -1.0], 0.0, reach, Edges::Closed)
+        .filter(|h| h.front)?;
+    let gap = hit.t + 1e-3;
+    // Each cone takes up to 40 % of the gap: a fifth is left for the shaft.
+    let cone = (0.4 * gap)
+        .min(profile.tip.length_mm)
+        .min(profile.foot_tip().length_mm);
+    if cone < SHORTEST_TIP_MM {
+        return None;
+    }
+    let socket = [contact.at[0], contact.at[1], contact.at[2] - cone];
+    let ground = [contact.at[0], contact.at[1], contact.at[2] - gap];
+    let shaft_end = [ground[0], ground[1], ground[2] + cone];
+    // As thick as clears the model: near its ends the shaft is as far from
+    // the surface as its cone is long, by how steeply the surface faces
+    // down; never thinner than its tip.
+    let radius = (profile.shaft_mm / 2.0).min(0.8 * cone * -contact.normal[2]);
+    if radius < profile.tip.diameter_mm / 2.0 {
+        return None;
+    }
+    let steps = ((distance(socket, shaft_end) / 0.1).ceil() as usize).max(1);
+    let clear = (0..=steps).all(|i| {
+        let p = add(
+            socket,
+            scale(sub(shaft_end, socket), i as f64 / steps as f64),
+        );
+        r.tree.nearest(p, radius).is_none()
+    });
+    if !clear || !r.clear_of_supports(socket, shaft_end, radius, &[]) {
+        return None;
+    }
+    let mut profile = *profile;
+    profile.shaft_mm = 2.0 * radius;
+    profile.tip.length_mm = cone;
+    let mut foot = profile.foot_tip();
+    foot.length_mm = cone;
+    profile.foot_tip = Some(foot);
+    Some(Support {
+        id: 0,
+        contact: Some(*contact),
+        path: vec![socket, ground],
+        end: End::Model {
+            normal: [0.0, 0.0, 1.0],
+        },
+        profile,
+    })
+}
+
+/// How far below a tip a stick onto the model may reach, as a last resort
+/// (mm).
+const FARTHEST_GROUND_MM: f64 = 1000.0;
+
 /// The shortest a tip's cone may get for a support near the plate (mm).
 pub const SHORTEST_TIP_MM: f64 = 0.5;
 /// How far over its base's cone a low support's socket stands (mm).
@@ -485,6 +587,13 @@ fn route_one(
     mode: Mode,
 ) -> Result<Support, Why> {
     let Some((axis, socket)) = r.tip(contact, profile) else {
+        // Its cone runs into the model whichever way: in a crevice, a
+        // short stick straight down may still fit.
+        if !r.rules.plate_only
+            && let Some(stick) = crevice_stick(r, contact, profile)
+        {
+            return Ok(stick);
+        }
         return Err(Why::TipBlocked);
     };
     let radius = profile.shaft_mm / 2.0;
@@ -613,13 +722,18 @@ fn route_one(
     if let Some((support, _)) = hang {
         return Ok(support);
     }
-    // 4. A trunk of its own: straight down, or with one bend at 45°.
+    // 4. A trunk of its own, straight down.
     let straight = [socket[0], socket[1], r.top];
     if r.clear(socket, straight, radius, 0.0, &[]) {
         return Ok(made(vec![socket, straight], End::Plate));
     }
+    // 5. With one bend at 45°, or standing on the model below: whichever
+    // goes the shorter way. A trunk leaning far out round the model to
+    // reach the plate carries the peel on a long lever; a short stick onto
+    // the model below holds it straight.
+    let mut bent = None;
     let mut k = 1.0;
-    while k <= REACH_MM {
+    'out: while k <= REACH_MM {
         let d = k;
         k += 1.0;
         for dir in 0..16 {
@@ -634,32 +748,46 @@ fn route_one(
             }
             let foot = [bend[0], bend[1], r.top];
             if r.clear(socket, bend, radius, 0.0, &[]) && r.clear(bend, foot, radius, 0.0, &[]) {
-                return Ok(made(vec![socket, bend, foot], End::Plate));
+                bent = Some((d, made(vec![socket, bend, foot], End::Plate)));
+                break 'out;
             }
         }
     }
-    // 5. Stand on the model below.
-    if !r.rules.plate_only {
-        let reach = r.rules.search_ground_mm.max(0.0);
-        if let Some(hit) = r
-            .tree
-            .first_hit(socket, [0.0, 0.0, -1.0], 0.0, reach, Edges::Closed)
-            .filter(|h| h.front)
-        {
-            let ground = [socket[0], socket[1], socket[2] - hit.t];
-            let foot = profile.foot_tip();
-            if hit.t >= MIN_STICK_FOOT_TIPS * foot.length_mm {
-                let up_from = [ground[0], ground[1], ground[2] + foot.length_mm];
-                if r.clear(socket, up_from, radius, 0.0, &[]) {
-                    return Ok(made(
-                        vec![socket, ground],
-                        End::Model {
-                            normal: [0.0, 0.0, 1.0],
-                        },
-                    ));
-                }
-            }
+    let on_model = if r.rules.plate_only {
+        None
+    } else {
+        stand_on_model(
+            r,
+            contact,
+            profile,
+            socket,
+            radius,
+            r.rules.search_ground_mm.max(0.0),
+        )
+    };
+    match (bent, on_model) {
+        (Some((d, trunk)), Some((gap, stick))) => {
+            return Ok(if d <= gap { trunk } else { stick });
         }
+        (Some((_, trunk)), None) => return Ok(trunk),
+        (None, Some((_, stick))) => return Ok(stick),
+        (None, None) => {}
+    }
+    // 6. The model farther below than the preset searches, when nothing
+    // else holds the tip: a long stick onto it beats an island left
+    // unsupported (and the tips round it hang from it).
+    if !r.rules.plate_only
+        && let Some((_, stick)) =
+            stand_on_model(r, contact, profile, socket, radius, FARTHEST_GROUND_MM)
+    {
+        return Ok(stick);
+    }
+    // 7. In a crevice, the model close below: a short stick straight down
+    // from the contact, its cones shortened to fit.
+    if !r.rules.plate_only
+        && let Some(stick) = crevice_stick(r, contact, profile)
+    {
+        return Ok(stick);
     }
     Err(Why::NoWay)
 }
