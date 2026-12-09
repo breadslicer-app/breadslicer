@@ -4402,6 +4402,11 @@ msgctxt "Inspector"
 msgid "Lines"
 msgstr ""
 
+#: ui/workspace/inspectors.slint
+msgctxt "Inspector"
+msgid "Mixed"
+msgstr ""
+
 #: ui/workspace/inspectors.slint:3453
 msgctxt "Inspector"
 msgid "Off"

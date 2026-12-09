@@ -25,6 +25,7 @@ use sc_mesh_core::transform::{AffineTransform3D, Transform3D};
 use sc_scene::{CsgPolicy, NodeId, PaintKind, Scene, SceneError, UNPAINTED};
 
 use crate::model::{End, Role, SupportSet};
+use crate::print_scan::{PrintScan, ScanReport, hold_islands};
 use crate::session::{Geometry, KeptEdits, ModelInput, Recipe, SupportSession, obstacle_of};
 use crate::settings::SupportSettings;
 
@@ -94,6 +95,10 @@ pub struct SupportRequest {
     /// Faces painted as detail (#186), per leaf, per triangle; read from the
     /// scene when empty.
     pub detail: Vec<(NodeId, Arc<[bool]>)>,
+    /// The printer the run is made for: once its sets are drawn, each
+    /// model is swept at its pixels and its islands get the tips they want
+    /// ([`crate::print_scan`]). `None`: no scan.
+    pub scan: Option<PrintScan>,
 }
 
 impl Default for SupportRequest {
@@ -110,6 +115,7 @@ impl Default for SupportRequest {
             keep_out: Vec::new(),
             together: Vec::new(),
             detail: Vec::new(),
+            scan: None,
         }
     }
 }
@@ -279,6 +285,8 @@ pub struct SupportOutcome {
     pub unplaced: usize,
     /// Tips the neighbour pass could not place again (#725).
     pub neighbours_lost: usize,
+    /// What the scan at the printer's pixels did; `None` without one.
+    pub scan: Option<ScanReport>,
     pub timings: Timings,
 }
 
@@ -943,9 +951,19 @@ pub fn start_supports(
         let token: CancelToken = worker.cancel_token().clone();
         let stop = || token.is_cancelled();
         let progress = Mutex::new((0u32, 0u32));
-        let out = run_models(models, &request, &stop, &|done, total| {
+        let mut out = run_models(models, &request, &stop, &|done, total| {
             *progress.lock().expect("not poisoned") = (done, total);
         });
+        if let (Some(scan), Some(outcome)) = (&request.scan, out.as_mut()) {
+            worker.report_progress(JobProgress {
+                phase: "print scan".to_owned(),
+                completed: 0,
+                total: 1,
+            });
+            if !scan_outcome(&scene, outcome, scan, &stop) {
+                out = None;
+            }
+        }
         let (done, total) = *progress.lock().expect("not poisoned");
         worker.report_progress(JobProgress {
             phase: "supports".to_owned(),
@@ -954,6 +972,52 @@ pub fn start_supports(
         });
         out.ok_or(JobError::Cancelled)
     }))
+}
+
+/// Sweeps `outcome`'s sets at the printer's pixels and redraws the ones the
+/// scan added tips to, and the copies sharing their drawings. `false` when
+/// `stop` asked to stop.
+fn scan_outcome(
+    scene: &Scene,
+    outcome: &mut SupportOutcome,
+    scan: &PrintScan,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> bool {
+    let started = Instant::now();
+    let Some((report, changed)) = hold_islands(scene, &mut outcome.sets, scan, stop) else {
+        return false;
+    };
+    let redraw: Vec<bool> = (0..outcome.sets.len())
+        .map(|i| {
+            changed[i]
+                || matches!(outcome.sets[i].drawing, SetDrawing::Copy { of, .. } if changed[of])
+        })
+        .collect();
+    let drawings: Vec<Option<SetDrawing>> = outcome
+        .sets
+        .par_iter()
+        .zip(&redraw)
+        .map(|(set, &r)| r.then(|| drawing_of(&set.session)))
+        .collect();
+    for (set, d) in outcome.sets.iter_mut().zip(drawings) {
+        if let Some(d) = d {
+            set.drawing = d;
+        }
+    }
+    outcome.triangles = outcome
+        .sets
+        .iter()
+        .map(|s| match &s.drawing {
+            SetDrawing::Own(m) => m.faces().len(),
+            _ => 0,
+        })
+        .sum();
+    outcome.scan = Some(report);
+    outcome
+        .timings
+        .add("stage:print-scan".to_owned(), started.elapsed());
+    outcome.timings.total += started.elapsed();
+    true
 }
 
 /// Keeps `sets` clear of their neighbours (#725): every model of the scene

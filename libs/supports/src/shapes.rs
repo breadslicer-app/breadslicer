@@ -9,7 +9,7 @@
 
 use sc_mesh_core::{IndexedTriangle, Vertex};
 
-use crate::vec3::{P3, add, frame, scale, unit};
+use crate::vec3::{P3, add, dot, frame, scale, unit};
 
 /// Sides of every round piece (#503: 12 keeps a support's section within 4 %
 /// of its circle's).
@@ -24,6 +24,15 @@ pub enum Cap {
     Flat,
     /// A half ball of the end ring's radius, centred on the end ring.
     Round,
+}
+
+/// One cross-section of a swept solid: its points from the bottom corner
+/// round to the top corner, and whether it joins the next one by a flat wall
+/// rather than by bands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Station {
+    pub profile: Vec<P3>,
+    pub wall_to_next: bool,
 }
 
 /// Solids, as one list of vertices and faces.
@@ -137,6 +146,149 @@ impl Builder {
             Cap::Round,
             Cap::Round,
         );
+    }
+
+    /// A solid swept round a closed loop of `stations`, counter-clockwise
+    /// seen from above. Each profile runs from its bottom corner out, up and
+    /// back in to its top corner; the bottom cap is the flat polygon through
+    /// every first point, facing down, and the top cap the flat polygon
+    /// through every last point, facing up. Neighbours are joined point to
+    /// point by bands, or, when a station says so, by the flat wall between
+    /// its profile and the next one (both in one upright plane). Nothing is
+    /// added for fewer than 3 stations, a profile under 2 points, or banded
+    /// neighbours of different lengths. Both caps lie level, and a `hole`
+    /// (counter-clockwise, inside the top and bottom) goes through them with
+    /// an upright wall.
+    pub fn sweep(&mut self, stations: &[Station], hole: &[[f64; 2]]) {
+        let n = stations.len();
+        let fits = n >= 3
+            && stations.iter().all(|s| s.profile.len() >= 2)
+            && (0..n).all(|c| {
+                stations[c].wall_to_next
+                    || stations[c].profile.len() == stations[(c + 1) % n].profile.len()
+            });
+        if !fits {
+            return;
+        }
+        let at: Vec<Vec<u32>> = stations
+            .iter()
+            .map(|s| s.profile.iter().map(|&p| self.vertex(p)).collect())
+            .collect();
+        let point = |c: usize, k: usize| stations[c].profile[k];
+        for c in 0..n {
+            let (this, next) = (&at[c], &at[(c + 1) % n]);
+            if stations[c].wall_to_next {
+                // Up the next profile and down this one: the band's way round.
+                let d = (c + 1) % n;
+                let wall: Vec<(u32, P3)> = (0..next.len())
+                    .map(|k| (next[k], point(d, k)))
+                    .chain((0..this.len()).rev().map(|k| (this[k], point(c, k))))
+                    .collect();
+                self.flat(&wall);
+            } else {
+                for k in 0..this.len() - 1 {
+                    self.face(this[k], next[k], next[k + 1]);
+                    self.face(this[k], next[k + 1], this[k + 1]);
+                }
+            }
+        }
+        let bottom: Vec<(u32, P3)> = (0..n).map(|c| (at[c][0], point(c, 0))).collect();
+        let top: Vec<(u32, P3)> = (0..n)
+            .map(|c| {
+                let k = at[c].len() - 1;
+                (at[c][k], point(c, k))
+            })
+            .collect();
+        // The hole, upright from the bottom's height to the top's, its wall
+        // facing into it.
+        let (low_z, high_z) = (bottom[0].1[2], top[0].1[2]);
+        let low: Vec<(u32, P3)> = hole
+            .iter()
+            .map(|q| {
+                let p = [q[0], q[1], low_z];
+                (self.vertex(p), p)
+            })
+            .collect();
+        let high: Vec<(u32, P3)> = hole
+            .iter()
+            .map(|q| {
+                let p = [q[0], q[1], high_z];
+                (self.vertex(p), p)
+            })
+            .collect();
+        for i in 0..low.len() {
+            let j = (i + 1) % low.len();
+            self.face(low[j].0, low[i].0, high[i].0);
+            self.face(low[j].0, high[i].0, high[j].0);
+        }
+        self.cap(&bottom, &low, false);
+        self.cap(&top, &high, true);
+    }
+
+    /// The flat level polygon through `outer` (counter-clockwise seen from
+    /// above) less `hole`, facing up or down.
+    fn cap(&mut self, outer: &[(u32, P3)], hole: &[(u32, P3)], up: bool) {
+        let ring: Vec<(u32, P3)> = outer.iter().chain(hole).copied().collect();
+        let flat: Vec<f64> = ring.iter().flat_map(|&(_, p)| [p[0], p[1]]).collect();
+        let holes: Vec<usize> = if hole.is_empty() {
+            Vec::new()
+        } else {
+            vec![outer.len()]
+        };
+        let Ok(triangles) = earcutr::earcut(&flat, &holes, 2) else {
+            return;
+        };
+        let (corners, _) = triangles.as_chunks::<3>();
+        for t in corners {
+            let [a, b, c] = *t;
+            let xy = |i: usize| [flat[2 * i], flat[2 * i + 1]];
+            let (pa, pb, pc) = (xy(a), xy(b), xy(c));
+            let turn = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            let (a, b, c) = (ring[a].0, ring[b].0, ring[c].0);
+            if (turn >= 0.0) == up {
+                self.face(a, b, c);
+            } else {
+                self.face(a, c, b);
+            }
+        }
+    }
+
+    /// The flat polygon through the vertices `ring`, faces wound the way the
+    /// ring turns (counter-clockwise seen from the side they face).
+    fn flat(&mut self, ring: &[(u32, P3)]) {
+        let points: Vec<P3> = ring.iter().map(|&(_, p)| p).collect();
+        let ring: Vec<u32> = ring.iter().map(|&(i, _)| i).collect();
+        // Newell's normal: the side the ring turns counter-clockwise round.
+        let mut normal = [0.0; 3];
+        for (k, p) in points.iter().enumerate() {
+            let q = points[(k + 1) % points.len()];
+            normal[0] += (p[1] - q[1]) * (p[2] + q[2]);
+            normal[1] += (p[2] - q[2]) * (p[0] + q[0]);
+            normal[2] += (p[0] - q[0]) * (p[1] + q[1]);
+        }
+        let Some(w) = unit(normal) else {
+            return;
+        };
+        let (u, v) = frame(w);
+        let flat: Vec<f64> = points
+            .iter()
+            .flat_map(|&p| [dot(p, u), dot(p, v)])
+            .collect();
+        let Ok(triangles) = earcutr::earcut(&flat, &[], 2) else {
+            return;
+        };
+        let (corners, _) = triangles.as_chunks::<3>();
+        for t in corners {
+            let [a, b, c] = *t;
+            let xy = |i: usize| [flat[2 * i], flat[2 * i + 1]];
+            let (pa, pb, pc) = (xy(a), xy(b), xy(c));
+            let turn = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            if turn >= 0.0 {
+                self.face(ring[a], ring[b], ring[c]);
+            } else {
+                self.face(ring[a], ring[c], ring[b]);
+            }
+        }
     }
 
     /// A slab between heights `z0` and `z1` over the polygon `outline`

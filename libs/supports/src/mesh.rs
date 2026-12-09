@@ -12,7 +12,8 @@
 //! - The shaft is a rod along each span of the path, with a ball at each
 //!   bend so a bend has no notch.
 //! - On the plate, the support stands on its base disk and the cone that
-//!   joins the disk to the shaft. On the model, it ends in its foot tip, a
+//!   joins the disk to the shaft; on a raft, on a 45° cone alone (the pad or
+//!   the slab is its base). On the model, it ends in its foot tip, a
 //!   tip upside down. Hung, its last span ends on the axis of the support it
 //!   hangs from, inside it.
 //! - A brace is a rod between 2 points on 2 paths, its ends inside both.
@@ -110,7 +111,21 @@ pub fn support(s: &Support, top: f64) -> Builder {
     for &q in &path[..path.len() - 1] {
         out.ball(q, shaft);
     }
-    if s.end == End::Plate {
+    if s.end == End::Plate && top > 0.0 {
+        // On a raft, the pad or the slab is the base: a cone at 45° joins
+        // it to the shaft.
+        let at = *path.last().expect("not empty");
+        out.lathe(
+            [at[0], at[1], top],
+            UP,
+            &[
+                (0.0, shaft + raft::RAFT_CONE_MM),
+                (raft::RAFT_CONE_MM, shaft),
+            ],
+            Cap::Flat,
+            Cap::Flat,
+        );
+    } else if s.end == End::Plate {
         let at = *path.last().expect("not empty");
         let floor = [at[0], at[1], top];
         out.lathe(

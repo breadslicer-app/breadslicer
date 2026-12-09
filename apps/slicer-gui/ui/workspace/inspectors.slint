@@ -3408,12 +3408,14 @@ export component SupportsInspector inherits VerticalLayout {
 
         LabeledRow {
             label: @tr("Inspector" => "Bottom");
+            // Shown Solid, Mixed, Lines, Off; the index sent stays 0 solid,
+            // 1 lines, 2 off, 3 mixed.
             Segmented {
-                width: 190px;
-                options: [@tr("Inspector" => "Solid"), @tr("Inspector" => "Lines"), @tr("Inspector" => "Off")];
-                current: root.raft-index;
+                width: 250px;
+                options: [@tr("Inspector" => "Solid"), @tr("Inspector" => "Mixed"), @tr("Inspector" => "Lines"), @tr("Inspector" => "Off")];
+                current: root.raft-index == 3 ? 1 : root.raft-index == 0 ? 0 : root.raft-index + 1;
                 picked(i) => {
-                    root.option-changed(9, i);
+                    root.option-changed(9, i == 1 ? 3 : i == 0 ? 0 : i - 1);
                 }
             }
         }

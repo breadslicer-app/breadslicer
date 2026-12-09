@@ -26,6 +26,8 @@ pub enum RaftMode {
     Solid,
     Lines,
     Off,
+    /// A solid raft's edge round a lines raft.
+    Mixed,
 }
 
 /// How high a model resting on the plate is raised before its supports are
@@ -113,10 +115,11 @@ impl Default for SupportSettings {
 
 /// Two layers at 0.05 mm at least, under the 5 mm lift at most.
 const RAFT_THICKNESS_MM: (f64, f64) = (0.1, 3.0);
-/// Our raft (#435, #518): how far a solid one reaches past the bases, and
-/// how wide a lines one's beams are. #360 kept ours as it was.
-const RAFT_MARGIN_MM: f64 = 1.0;
-const RAFT_LINE_MM: f64 = 1.0;
+/// Our raft: how far a solid one reaches past the pads round the bases (its
+/// hull runs round them), and how wide a lines one's beams are (a shaft's
+/// width). #360 kept ours as it was.
+const RAFT_MARGIN_MM: f64 = 0.0;
+const RAFT_LINE_MM: f64 = 1.1;
 /// How many neighbours each pillar is braced to (the design's §4.4).
 const BRACED_NEIGHBOURS: usize = 2;
 /// A neighbour is braced within this many grid cells (§4.5): the ring of
@@ -193,6 +196,7 @@ impl SupportSettings {
                 RaftMode::Solid => RaftKind::Solid,
                 RaftMode::Lines => RaftKind::Lines,
                 RaftMode::Off => RaftKind::Off,
+                RaftMode::Mixed => RaftKind::Mixed,
             },
             thickness_mm: self.thickness(),
             margin_mm: RAFT_MARGIN_MM,
@@ -205,7 +209,7 @@ impl SupportSettings {
         match self.raft_drawn() {
             RaftMode::Off => None,
             _ => {
-                let t = self.thickness();
+                let t = self.raft_model().top_mm();
                 (t > 0.0).then_some(t)
             }
         }

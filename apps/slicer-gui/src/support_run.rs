@@ -47,9 +47,9 @@ use sc_geom::JobHandle;
 use sc_geom::supports::zone_presets::{ZonePreset, figures, miniatures, statues};
 use sc_geom::supports::{
     AddNote, AddOptions, BraceEnd, EditError, EditPreview, HandBraceRefusal, HandEditKind,
-    ImportedPlan, KeptEdits, LostEdit, LostWhy, PartSizes, RaftMode, SetDrawing, SupportOutcome,
-    SupportRequest, SupportSession, SupportSettings, WarmCache, WarmUp, scene_model_leaves,
-    start_settle, start_supports, start_warm_up,
+    ImportedPlan, KeptEdits, LostEdit, LostWhy, PartSizes, PrintScan, RaftMode, SetDrawing,
+    SupportOutcome, SupportRequest, SupportSession, SupportSettings, WarmCache, WarmUp,
+    scene_model_leaves, start_settle, start_supports, start_warm_up,
 };
 use sc_mesh_core::presupported::ImportedRoute;
 use sc_mesh_core::transform::Transform3D;
@@ -153,8 +153,12 @@ struct Ahead {
 /// on the plate are lifted first (#389).
 fn ahead_key(request: &SupportRequest, lift_on_plate: bool) -> String {
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{lift_on_plate}",
-        request.layer_height_mm, request.pixel_pitch_mm, request.settings, request.models
+        "{:?}|{:?}|{:?}|{:?}|{lift_on_plate}|{:?}",
+        request.layer_height_mm,
+        request.pixel_pitch_mm,
+        request.settings,
+        request.models,
+        request.scan.as_ref().map(|scan| &scan.key),
     )
 }
 
@@ -758,6 +762,46 @@ pub(crate) fn reinforcement(
     reinforced_sizes(session, id, utilization, part).map(Reinforcement::Parts)
 }
 
+/// `r` made on support `id` of `session`, or, when the whole of it is refused
+/// (a wider shaft or bar that would run into the model, a tip that would
+/// reach its shaft), half of it, then a quarter (#247). What was made;
+/// `None` when nothing could be, the session as it was.
+fn make_softened(
+    session: &mut SupportSession,
+    id: &str,
+    r: Reinforcement,
+) -> Option<Reinforcement> {
+    let parts = session.parts_of(id);
+    [1.0, 0.5, 0.25].into_iter().find_map(|k: f64| {
+        let tried = match r {
+            Reinforcement::Bar(f) => Reinforcement::Bar(1.0 + (f - 1.0) * k),
+            Reinforcement::Parts(sizes) => {
+                let now = parts.as_ref()?;
+                let toward = |to: Option<f64>, from: f64| to.map(|to| from + (to - from) * k);
+                Reinforcement::Parts(PartSizes {
+                    tip_mm: toward(sizes.tip_mm, now.tip_mm),
+                    trunk_mm: now.trunk_mm.and_then(|from| toward(sizes.trunk_mm, from)),
+                    foot_mm: sizes.foot_mm,
+                })
+            }
+        };
+        tried.make(session, id).is_ok().then_some(tried)
+    })
+}
+
+/// Whether a press of Reinforce can widen support `id` of `session`, at
+/// `utilization` with its `part` worst off (#247): tried on a copy.
+pub(crate) fn can_reinforce(
+    session: &SupportSession,
+    id: &str,
+    utilization: f64,
+    part: bread_structure::Part,
+) -> bool {
+    reinforcement(session, id, utilization, part)
+        .and_then(|r| capped(r, session, session, id))
+        .is_some_and(|r| make_softened(&mut session.clone(), id, r).is_some())
+}
+
 /// A support widened in a press of Reinforce is widened again only while
 /// it pulls less than this share of what it pulled before (#247).
 const REINFORCE_UNLOADS: f64 = 0.9;
@@ -864,14 +908,26 @@ pub(crate) fn plan_reinforcement(
                 if left_out(drawn.leaf, id, &out) {
                     continue;
                 }
-                let Some(r) = reinforcement(&drawn.session, id, *u, *part)
-                    .and_then(|r| capped(r, &originals[k], &drawn.session, id))
-                else {
+                // A brace: nothing to widen.
+                let Some(r) = reinforcement(&drawn.session, id, *u, *part) else {
                     continue;
                 };
-                if r.make(Arc::make_mut(&mut drawn.session), id).is_err() {
+                let widened_before = plans[k].iter().any(|(planned, _)| planned == id);
+                let Some(capped) = capped(r, &originals[k], &drawn.session, id) else {
+                    // As wide as one press takes it: the next press goes on.
+                    if !widened_before {
+                        out.no_help.push((drawn.leaf, id.clone()));
+                    }
                     continue;
-                }
+                };
+                let Some(r) = make_softened(Arc::make_mut(&mut drawn.session), id, capped) else {
+                    // Any wider runs into the model: left as it is, and
+                    // not offered again.
+                    if !widened_before {
+                        out.no_help.push((drawn.leaf, id.clone()));
+                    }
+                    continue;
+                };
                 widened.push((k, id.clone(), *u));
                 let plan = &mut plans[k];
                 match plan.iter_mut().find(|(planned, _)| planned == id) {
@@ -4044,6 +4100,7 @@ impl SupportRun {
         let mut request = self.request_for_printer();
         request.settings = self.options.borrow().clone();
         request.models = self.target_models();
+        request.scan = self.print_scan();
         // Each model the preset of its height (#723).
         if self.by_height.get() {
             let (options, picks) = self.options_by_height(request.models.as_deref());
@@ -4159,6 +4216,7 @@ impl SupportRun {
             RaftMode::Solid => 0,
             RaftMode::Lines => 1,
             RaftMode::Off => 2,
+            RaftMode::Mixed => 3,
         });
         ui.set_support_raft_thickness(own.thickness_mm as f32);
     }
@@ -4257,6 +4315,45 @@ impl SupportRun {
             pixel_pitch_mm: Some([pitch.x.value() / 1000.0, pitch.y.value() / 1000.0]),
             ..defaults
         }
+    }
+
+    /// The scan at the pixels of the printer and resin in force: a run that
+    /// carries it sweeps its models as they will print and gives their
+    /// islands the tips they want. `None` without a printer and resin.
+    fn print_scan(&self) -> Option<PrintScan> {
+        let snapshot = self.bus.snapshot();
+        let selection = self
+            .document
+            .print_selection()
+            .in_force(&PrintDefaults::from(&snapshot));
+        let (printer_id, resin_id) = (
+            selection.printer().in_force()?,
+            selection.resin().in_force()?,
+        );
+        let (printer, resin) = load_selected_profiles(printer_id, resin_id).ok()?;
+        let params = sc_print_glue::SlicingParams {
+            layer_height_request: None,
+            first_layer_height: None,
+            aa_level: sc_print_primitives::AaLevel::Off,
+            adaptive: None,
+        };
+        let volume = self.ctrl.build_volume();
+        let plates = self.document.plates();
+        Some(PrintScan {
+            key: format!("{printer_id:?}|{resin_id:?}"),
+            profile: Arc::new(move |scene: &sc_scene::Scene| {
+                sc_print_glue::plate_profile(scene, &printer, &resin, &params).ok()
+            }),
+            plate_origin: Arc::new(move |[x, y]: [f64; 2]| {
+                crate::plates::cell_at(&volume, plates, x as f32, y as f32).map_or(
+                    [0.0, 0.0],
+                    |plate| {
+                        let at = crate::plates::offset(&volume, plate);
+                        [f64::from(at.x), f64::from(at.y)]
+                    },
+                )
+            }),
+        })
     }
 
     /// Pushes the options and the preset list to the Supports tab.
@@ -5567,6 +5664,7 @@ impl SupportRun {
                     own.raft = match value as i32 {
                         1 => RaftMode::Lines,
                         2 => RaftMode::Off,
+                        3 => RaftMode::Mixed,
                         _ => RaftMode::Solid,
                     }
                 }
@@ -5594,6 +5692,7 @@ impl SupportRun {
                 o.raft = match value as i32 {
                     1 => RaftMode::Lines,
                     2 => RaftMode::Off,
+                    3 => RaftMode::Mixed,
                     _ => RaftMode::Solid,
                 };
                 // One raft for all stands on lines (#556): lines picked keep
@@ -13347,7 +13446,9 @@ mod hand_edit_tests {
                         m[1].max((f64::from(p[1]) - 20.0).abs()),
                     ]
                 })
-                .map(|half| half * 2.0 + 1.6);
+                // The set takes less room than its box: its raft is pads
+                // at its corners and thin beams between them.
+                .map(|half| half * 2.0 * 0.7 + 1.6);
             let plate = bread_arrange::Plate {
                 min: [20.0 - 2.0 * size[0] - 5.0, 20.0 - size[1] / 2.0 - 5.0],
                 max: [20.0 + 2.0 * size[0] + 5.0, 20.0 + size[1] / 2.0 + 5.0],

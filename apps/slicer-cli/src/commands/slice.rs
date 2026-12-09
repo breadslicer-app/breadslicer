@@ -253,10 +253,23 @@ pub(crate) fn load_and_slice(
         let layer_height_mm = options.layer_height.map_or(0.05, PositiveFiniteMm::value);
         let pitch = printer.hardware.pixel_size_microns();
         let pitch_mm = [pitch.x.value() / 1000.0, pitch.y.value() / 1000.0];
+        let scan = {
+            let (printer, material, params) =
+                (printer.clone(), material.clone(), slicing_params(options));
+            sc_geom::supports::PrintScan {
+                key: String::new(),
+                profile: std::sync::Arc::new(move |scene: &Scene| {
+                    sc_print_glue::plate_profile(scene, &printer, &material, &params).ok()
+                }),
+                // The CLI slices one plate, centred on the origin.
+                plate_origin: std::sync::Arc::new(|_| [0.0, 0.0]),
+            }
+        };
         sets.extend(add_generated_supports(
             &mut scene,
             layer_height_mm,
             pitch_mm,
+            Some(scan),
         )?);
     }
     let plate = slice_scene(&scene, printer, material, options)?;

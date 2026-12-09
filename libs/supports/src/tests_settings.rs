@@ -63,7 +63,8 @@ fn settings_saved_before_read_as_they_were() {
     assert_eq!(s.raft, RaftMode::Solid);
     assert_eq!(s.raft_thickness_mm, 0.8);
     assert_eq!(s.zone_preset(), miniatures());
-    assert_eq!(s.raft_top_mm(), Some(0.8));
+    // A solid raft stands its supports on a slab twice its thickness.
+    assert_eq!(s.raft_top_mm(), Some(1.6));
     // The default goes and comes back.
     let d = SupportSettings::default();
     let back: SupportSettings = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();

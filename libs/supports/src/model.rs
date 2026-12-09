@@ -179,6 +179,9 @@ pub enum RaftKind {
     Solid,
     /// Beams from base to base, with a pad under each.
     Lines,
+    /// The solid raft's edge, rim and cuts with a band of slab inside it,
+    /// and the lines raft's beams and pads within.
+    Mixed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -186,7 +189,7 @@ pub enum RaftKind {
 pub struct Raft {
     pub kind: RaftKind,
     pub thickness_mm: f64,
-    /// How far a solid raft reaches past the bases.
+    /// How far a solid raft reaches past the pads round its bases.
     pub margin_mm: f64,
     /// The width of a lines raft's beams.
     pub line_width_mm: f64,
@@ -197,18 +200,21 @@ impl Default for Raft {
         Raft {
             kind: RaftKind::Lines,
             thickness_mm: 0.5,
-            margin_mm: 1.0,
-            line_width_mm: 1.0,
+            margin_mm: 0.0,
+            line_width_mm: 1.1,
         }
     }
 }
 
 impl Raft {
-    /// Where the supports stand: the raft's top, or the plate.
+    /// Where the supports stand: the raft's top, or the plate. A solid
+    /// raft's slab is twice the thickness a lines raft has (its rim rises as
+    /// much again); a mixed raft stands as high as a solid one.
     pub fn top_mm(&self) -> f64 {
         match self.kind {
             RaftKind::Off => 0.0,
-            _ => self.thickness_mm,
+            RaftKind::Lines => self.thickness_mm,
+            RaftKind::Solid | RaftKind::Mixed => 2.0 * self.thickness_mm,
         }
     }
 }

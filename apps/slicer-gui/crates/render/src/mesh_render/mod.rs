@@ -1813,7 +1813,7 @@ impl Renderer {
                 if stress {
                     self.stress_marks.record(
                         &mut pass,
-                        &self.pipelines.mesh.hint_pipeline,
+                        &self.pipelines.mesh.stress_pipeline,
                         &self.pipelines.mesh.uniforms_bind_group,
                     );
                 }
