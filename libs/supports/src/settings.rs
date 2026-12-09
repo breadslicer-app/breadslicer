@@ -26,6 +26,8 @@ pub enum RaftMode {
     Solid,
     Lines,
     Off,
+    /// A solid raft's edge round a lines raft.
+    Mixed,
 }
 
 /// How high a model resting on the plate is raised before its supports are
@@ -194,6 +196,7 @@ impl SupportSettings {
                 RaftMode::Solid => RaftKind::Solid,
                 RaftMode::Lines => RaftKind::Lines,
                 RaftMode::Off => RaftKind::Off,
+                RaftMode::Mixed => RaftKind::Mixed,
             },
             thickness_mm: self.thickness(),
             margin_mm: RAFT_MARGIN_MM,

@@ -15,6 +15,9 @@
 //!   scraper slides under it. In the middle of each straight edge a cut
 //!   3 mm wide takes the rim away and chamfers the slab's edge, so a scraper
 //!   goes in there.
+//! - Mixed: the solid raft's edge, rim and cuts, its slab kept only as a
+//!   band one line past the cuts' chamfer, and inside it the lines raft's
+//!   pads and beams, as high as the slab.
 //!
 //! On either raft a support stands on a cone, not on its base disk: the pad
 //! or the slab is its base.
@@ -86,25 +89,94 @@ pub fn raft(raft: &Raft, roots: &[Root]) -> Builder {
     let top = raft.top_mm();
     match raft.kind {
         RaftKind::Off => {}
-        RaftKind::Lines => {
-            for r in roots {
-                out.slab(&circle(r.at, r.radius), &[], 0.0, top);
-            }
-            let points: Vec<[f64; 2]> = roots.iter().map(|r| r.at).collect();
-            for (a, b) in triangulation_edges(&points) {
-                if let Some(beam) = beam(points[a], points[b], raft.line_width_mm) {
-                    out.slab(&beam, &[], 0.0, top);
-                }
-            }
-        }
-        RaftKind::Solid => {
+        RaftKind::Lines => lines(&mut out, roots, raft.line_width_mm, top),
+        RaftKind::Solid | RaftKind::Mixed => {
             let points: Vec<[f64; 2]> = roots.iter().map(|r| r.at).collect();
             let hull = hull(&points);
             let reach = roots.iter().map(|r| r.radius).fold(0.0, f64::max) + raft.margin_mm;
-            out.sweep(&solid_stations(&hull, reach, top, roots));
+            let stations = solid_stations(&hull, reach, top, roots);
+            if raft.kind == RaftKind::Solid {
+                out.sweep(&stations, &[]);
+            } else {
+                // The slab kept as a band past the cuts' chamfer by one
+                // line, the rest of it open and crossed by lines.
+                let band = (CUT_FOOT + CUT_RISE) * top + raft.line_width_mm;
+                out.sweep(&stations, &inner_outline(&hull, reach - band));
+                lines(&mut out, roots, raft.line_width_mm, top);
+            }
         }
     }
     out
+}
+
+/// A lines raft over `roots`, `height` high: a pad under each base and a
+/// beam `width` wide along each edge of the triangulation through them.
+fn lines(out: &mut Builder, roots: &[Root], width: f64, height: f64) {
+    for r in roots {
+        out.slab(&circle(r.at, r.radius), &[], 0.0, height);
+    }
+    let points: Vec<[f64; 2]> = roots.iter().map(|r| r.at).collect();
+    for (a, b) in triangulation_edges(&points) {
+        if let Some(beam) = beam(points[a], points[b], width) {
+            out.slab(&beam, &[], 0.0, height);
+        }
+    }
+}
+
+/// The convex `hull` grown by `offset` with round corners, or shrunk by
+/// it when it is negative, counter-clockwise; empty for a hull of fewer than
+/// 3 points or one that shrinks to under 1 mm².
+fn inner_outline(hull: &[[f64; 2]], offset: f64) -> Vec<[f64; 2]> {
+    if hull.len() < 3 {
+        return Vec::new();
+    }
+    let outline = if offset > 1e-6 {
+        (0..hull.len())
+            .flat_map(|i| {
+                rounded_hull_corner(hull, i)
+                    .into_iter()
+                    .map(move |a| [hull[i][0] + offset * a.cos(), hull[i][1] + offset * a.sin()])
+            })
+            .collect()
+    } else {
+        // Each edge moved in by the shrink, the polygon cut by it.
+        let d = -offset.min(0.0);
+        let n = hull.len();
+        let mut out: Vec<[f64; 2]> = hull.to_vec();
+        for i in 0..n {
+            let (p, q) = (hull[i], hull[(i + 1) % n]);
+            let e = [q[0] - p[0], q[1] - p[1]];
+            let len = e[0].hypot(e[1]);
+            // How far `a` is in from the edge's line moved in by `d`: inward
+            // is left of a counter-clockwise edge.
+            let inside = |a: [f64; 2]| (e[0] * (a[1] - p[1]) - e[1] * (a[0] - p[0])) / len - d;
+            let mut next = Vec::new();
+            for k in 0..out.len() {
+                let (a, b) = (out[k], out[(k + 1) % out.len()]);
+                let (sa, sb) = (inside(a), inside(b));
+                if sa >= 0.0 {
+                    next.push(a);
+                }
+                if (sa >= 0.0) != (sb >= 0.0) {
+                    let t = sa / (sa - sb);
+                    next.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+                }
+            }
+            out = next;
+            if out.len() < 3 {
+                return Vec::new();
+            }
+        }
+        out
+    };
+    let area = (0..outline.len())
+        .map(|k| {
+            let (a, b) = (outline[k], outline[(k + 1) % outline.len()]);
+            a[0] * b[1] - a[1] * b[0]
+        })
+        .sum::<f64>()
+        / 2.0;
+    if area < 1.0 { Vec::new() } else { outline }
 }
 
 /// The solid raft round `hull` grown by `reach`, slab `top` high, as the

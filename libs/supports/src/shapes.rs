@@ -156,8 +156,10 @@ impl Builder {
     /// point by bands, or, when a station says so, by the flat wall between
     /// its profile and the next one (both in one upright plane). Nothing is
     /// added for fewer than 3 stations, a profile under 2 points, or banded
-    /// neighbours of different lengths.
-    pub fn sweep(&mut self, stations: &[Station]) {
+    /// neighbours of different lengths. Both caps lie level, and a `hole`
+    /// (counter-clockwise, inside the top and bottom) goes through them with
+    /// an upright wall.
+    pub fn sweep(&mut self, stations: &[Station], hole: &[[f64; 2]]) {
         let n = stations.len();
         let fits = n >= 3
             && stations.iter().all(|s| s.profile.len() >= 2)
@@ -190,15 +192,65 @@ impl Builder {
                 }
             }
         }
-        let bottom: Vec<(u32, P3)> = (0..n).rev().map(|c| (at[c][0], point(c, 0))).collect();
-        self.flat(&bottom);
+        let bottom: Vec<(u32, P3)> = (0..n).map(|c| (at[c][0], point(c, 0))).collect();
         let top: Vec<(u32, P3)> = (0..n)
             .map(|c| {
                 let k = at[c].len() - 1;
                 (at[c][k], point(c, k))
             })
             .collect();
-        self.flat(&top);
+        // The hole, upright from the bottom's height to the top's, its wall
+        // facing into it.
+        let (low_z, high_z) = (bottom[0].1[2], top[0].1[2]);
+        let low: Vec<(u32, P3)> = hole
+            .iter()
+            .map(|q| {
+                let p = [q[0], q[1], low_z];
+                (self.vertex(p), p)
+            })
+            .collect();
+        let high: Vec<(u32, P3)> = hole
+            .iter()
+            .map(|q| {
+                let p = [q[0], q[1], high_z];
+                (self.vertex(p), p)
+            })
+            .collect();
+        for i in 0..low.len() {
+            let j = (i + 1) % low.len();
+            self.face(low[j].0, low[i].0, high[i].0);
+            self.face(low[j].0, high[i].0, high[j].0);
+        }
+        self.cap(&bottom, &low, false);
+        self.cap(&top, &high, true);
+    }
+
+    /// The flat level polygon through `outer` (counter-clockwise seen from
+    /// above) less `hole`, facing up or down.
+    fn cap(&mut self, outer: &[(u32, P3)], hole: &[(u32, P3)], up: bool) {
+        let ring: Vec<(u32, P3)> = outer.iter().chain(hole).copied().collect();
+        let flat: Vec<f64> = ring.iter().flat_map(|&(_, p)| [p[0], p[1]]).collect();
+        let holes: Vec<usize> = if hole.is_empty() {
+            Vec::new()
+        } else {
+            vec![outer.len()]
+        };
+        let Ok(triangles) = earcutr::earcut(&flat, &holes, 2) else {
+            return;
+        };
+        let (corners, _) = triangles.as_chunks::<3>();
+        for t in corners {
+            let [a, b, c] = *t;
+            let xy = |i: usize| [flat[2 * i], flat[2 * i + 1]];
+            let (pa, pb, pc) = (xy(a), xy(b), xy(c));
+            let turn = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
+            let (a, b, c) = (ring[a].0, ring[b].0, ring[c].0);
+            if (turn >= 0.0) == up {
+                self.face(a, b, c);
+            } else {
+                self.face(a, c, b);
+            }
+        }
     }
 
     /// The flat polygon through the vertices `ring`, faces wound the way the

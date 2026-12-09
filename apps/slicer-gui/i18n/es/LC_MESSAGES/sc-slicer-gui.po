@@ -5413,6 +5413,11 @@ msgstr "Líneas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
+msgid "Mixed"
+msgstr "Mixta"
+
+#: ui/workspace/inspectors.slint
+msgctxt "Inspector"
 msgid "Off"
 msgstr "Ninguna"
 

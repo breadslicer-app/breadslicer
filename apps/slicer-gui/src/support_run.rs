@@ -4216,6 +4216,7 @@ impl SupportRun {
             RaftMode::Solid => 0,
             RaftMode::Lines => 1,
             RaftMode::Off => 2,
+            RaftMode::Mixed => 3,
         });
         ui.set_support_raft_thickness(own.thickness_mm as f32);
     }
@@ -5663,6 +5664,7 @@ impl SupportRun {
                     own.raft = match value as i32 {
                         1 => RaftMode::Lines,
                         2 => RaftMode::Off,
+                        3 => RaftMode::Mixed,
                         _ => RaftMode::Solid,
                     }
                 }
@@ -5690,6 +5692,7 @@ impl SupportRun {
                 o.raft = match value as i32 {
                     1 => RaftMode::Lines,
                     2 => RaftMode::Off,
+                    3 => RaftMode::Mixed,
                     _ => RaftMode::Solid,
                 };
                 // One raft for all stands on lines (#556): lines picked keep

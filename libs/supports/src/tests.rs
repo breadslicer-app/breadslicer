@@ -375,6 +375,68 @@ fn a_solid_raft_s_cut_keeps_off_the_pads() {
 }
 
 #[test]
+fn a_mixed_raft_is_a_solid_edge_round_lines() {
+    let roots: Vec<Root> = [
+        [0.0, 0.0],
+        [20.0, 0.0],
+        [20.0, 20.0],
+        [0.0, 20.0],
+        [10.0, 10.0],
+    ]
+    .map(|at| Root { at, radius: 1.0 })
+    .to_vec();
+    let raft = |kind| Raft {
+        kind,
+        thickness_mm: 0.5,
+        margin_mm: 0.0,
+        line_width_mm: 1.1,
+    };
+    let mixed = mesh_of(crate::raft::raft(&raft(RaftKind::Mixed), &roots));
+    let solid = mesh_of(crate::raft::raft(&raft(RaftKind::Solid), &roots));
+    assert!(mixed.is_sliceable(), "closed solids");
+    assert_eq!(
+        raft(RaftKind::Mixed).top_mm(),
+        1.0,
+        "as high as a solid raft"
+    );
+    // How many faces lie over a spot of the plate, seen from above.
+    let over = |mesh: &IndexedMesh, x: f64, y: f64| {
+        mesh.faces()
+            .iter()
+            .filter(|f| {
+                let p = f
+                    .vertices
+                    .map(|v| mesh.vertices[u32::from(v) as usize].coords());
+                let side = |a: [f32; 3], b: [f32; 3]| {
+                    (f64::from(b[0]) - f64::from(a[0])) * (y - f64::from(a[1]))
+                        - (f64::from(b[1]) - f64::from(a[1])) * (x - f64::from(a[0]))
+                };
+                let s = [side(p[0], p[1]), side(p[1], p[2]), side(p[2], p[0])];
+                s.iter().all(|&v| v > 0.0) || s.iter().all(|&v| v < 0.0)
+            })
+            .count()
+    };
+    // Between two beams, inside the band: open on the mixed raft, slab on
+    // the solid one.
+    assert_eq!(over(&mixed, 6.0, 10.0), 0, "open between the lines");
+    assert!(over(&solid, 6.0, 10.0) >= 2, "the solid raft's slab");
+    // The band along the edge, and a beam, are there.
+    assert!(over(&mixed, 1.5, 10.0) >= 2, "the band round the edge");
+    assert!(over(&mixed, 5.0, 5.0) >= 2, "a beam to the middle base");
+    // The cuts are the solid raft's (the corner pads also reach y = -0.5).
+    let points: Vec<[f64; 3]> = mixed
+        .vertices
+        .iter()
+        .map(|v| v.coords().map(f64::from))
+        .collect();
+    let cut: Vec<f64> = front_cut(&points, 20.0)
+        .into_iter()
+        .filter(|x| (2.0..18.0).contains(x))
+        .collect();
+    assert_eq!(cut, vec![8.5, 11.5]);
+}
+
+#[test]
 fn a_wrong_set_is_told_apart() {
     let (set, pillar, _) = cube_set();
     let mut off = set.clone();
