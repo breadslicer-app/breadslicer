@@ -22,7 +22,8 @@
 //!
 //! On Windows the app registers the scheme for the person using it (no
 //! administrator rights) each time it starts, pointing at the program file
-//! that runs, so the link starts the build in use.
+//! that runs, so the link starts the build in use. The Store package
+//! declares the scheme in its manifest instead (#923).
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -118,6 +119,9 @@ fn percent_decoded(text: &str) -> Option<String> {
 /// program file. A failure is noted and ignored: links are a convenience.
 #[cfg(windows)]
 pub(crate) fn register() {
+    if crate::store_package::from_store() {
+        return;
+    }
     let Ok(exe) = std::env::current_exe() else {
         return;
     };

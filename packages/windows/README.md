@@ -29,3 +29,30 @@ updates on its own. It takes .bread only when asked, and leaves the thumbnail
 provider to the release when that one registered it.
 
 Neither file is signed.
+
+## Microsoft Store
+
+`msix/build_msix.py` packs a release folder from `package.py` into an MSIX for
+the Microsoft Store, with only the Windows SDK's `makepri.exe` and
+`makeappx.exe`:
+
+    python packages/windows/msix/build_msix.py --release-dir <Breadslicer-V-windows-x64> --out <new folder>
+
+The package holds the same program as the zip and the installer, without the
+thumbnail provider. Its identity (name, publisher, publisher display name,
+display name) comes from Partner Center > Product identity and is kept in
+`msix/store-identity.json`; `--trial` packs with a stand-in identity only to
+check that the package builds. The Store signs the package; the script never
+signs, uploads or installs anything.
+
+The Store wants four numbers, the last one 0, and always a higher version than
+the last one it took. The third number orders every release of a minor
+version: patch × 1000, plus 1–99 for alpha.N, 100 + N for beta.N, 500 + N for
+rc.N and 999 for the release itself (0.5.0-beta.5 is 0.5.105.0). Development
+builds never go to the Store.
+
+The package puts Breadslicer in "Open with" for .bread, STL, 3MF and OBJ,
+declares the `breadslicer:` link scheme and puts `sc-slicer-cli.exe` on the
+PATH. Run from the package, Breadslicer leaves its updates to the Store: it
+never checks GitHub, and Help > Check for Updates opens the Store's downloads
+page.
