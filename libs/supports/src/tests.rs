@@ -180,6 +180,44 @@ fn a_lines_raft_joins_its_bases_by_the_shortest_tree() {
 }
 
 #[test]
+fn a_lines_raft_s_beams_open_into_ribs_and_its_pads_slope_out() {
+    let roots: Vec<Root> = [[0.0, 0.0], [10.0, 0.0]]
+        .map(|at| Root { at, radius: 2.5 })
+        .to_vec();
+    let raft = Raft {
+        kind: RaftKind::Lines,
+        thickness_mm: 0.5,
+        margin_mm: 1.0,
+        line_width_mm: 1.0,
+    };
+    let mesh = mesh_of(crate::raft::raft(&raft, &roots));
+    assert!(mesh.is_sliceable(), "every step closed");
+    let points: Vec<[f64; 3]> = mesh
+        .vertices
+        .iter()
+        .map(|v| v.coords().map(f64::from))
+        .collect();
+    let reach = |z: f64| {
+        points
+            .iter()
+            .filter(|p| (p[2] - z).abs() < 1e-4 && p[0] < 0.0)
+            .map(|p| p[0].hypot(p[1]))
+            .fold(0.0, f64::max)
+    };
+    // The pad's outer edge slopes at 45°: wider by the raft's height on the
+    // plate, about its base's own size on top.
+    assert!(reach(0.0) > 2.9 && reach(0.0) < 3.0, "{}", reach(0.0));
+    assert!(reach(0.5) > 2.5 && reach(0.5) < 2.55, "{}", reach(0.5));
+    // Just past the pad the beam is wider than a line: the rib.
+    let rib = points
+        .iter()
+        .filter(|p| (p[2] - 0.5).abs() < 1e-4 && p[0] > 2.2 && p[0] < 4.0 && p[0].hypot(p[1]) > 2.6)
+        .map(|p| p[1].abs())
+        .fold(0.0, f64::max);
+    assert!(rib > 0.6, "{rib}");
+}
+
+#[test]
 fn a_solid_raft_is_one_slab_round_close_bases() {
     let (mut set, ..) = cube_set();
     set.raft.kind = RaftKind::Solid;
