@@ -40,7 +40,7 @@
 
 use bread_geometry::{Edges, Tree};
 
-use crate::model::{Contact, End, Profile, Support, SupportSet};
+use crate::model::{Contact, End, Profile, ProfileTip, Support, SupportSet};
 use crate::place::Candidate;
 use crate::rules::Rules;
 use crate::vec3::{P3, add, distance, dot, length, scale, sub, unit};
@@ -536,12 +536,17 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
         .first_hit(from, [0.0, 0.0, -1.0], 0.0, reach, Edges::Closed)
         .filter(|h| h.front)?;
     let gap = hit.t + 1e-3;
+    if gap <= profile.tip.diameter_mm {
+        return crevice_plug(r, contact, profile, gap);
+    }
     // Each cone takes up to 40 % of the gap: a fifth is left for the shaft.
     let cone = (0.4 * gap)
         .min(profile.tip.length_mm)
         .min(profile.foot_tip().length_mm);
     if cone < SHORTEST_TIP_MM {
-        return None;
+        // Too short a gap for cones: a plug, clear of the model between
+        // its ends (#926).
+        return crevice_plug(r, contact, profile, gap);
     }
     let tip_base = [contact.at[0], contact.at[1], contact.at[2] - cone];
     let ground = [contact.at[0], contact.at[1], contact.at[2] - gap];
@@ -587,6 +592,58 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
         profile,
     }))
 }
+
+/// A plug across a gap too short for a stick's cones, under a contact
+/// (#926): a straight stick of the tip's diameter that fills it. In a gap
+/// no wider than the tip, whatever it grazes beside it lies closer than a
+/// tip could keep off and cures onto it anyway; in a wider one its middle
+/// keeps off the model. The gap must be air, as for any stick.
+fn crevice_plug(r: &Router<'_>, contact: &Contact, profile: &Profile, gap: f64) -> Option<Support> {
+    let middle = [contact.at[0], contact.at[1], contact.at[2] - gap / 2.0];
+    if r.tree.inside(middle) {
+        return None;
+    }
+    let ground = [contact.at[0], contact.at[1], contact.at[2] - gap];
+    let cone = PLUG_CONE_SHARE * gap;
+    let tip_base = [contact.at[0], contact.at[1], contact.at[2] - cone];
+    let radius = profile.tip.diameter_mm / 2.0;
+    if !r.clear_of_supports(tip_base, ground, radius, &[]) {
+        return None;
+    }
+    // Wider than the tip, the gap is room enough to keep the plug's middle
+    // off the model beside it: nothing within its radius there, short of
+    // the faces above and below.
+    if gap > profile.tip.diameter_mm
+        && r.tree
+            .nearest(middle, radius.min(PLUG_SIDE_SHARE * gap))
+            .is_some()
+    {
+        return None;
+    }
+    let mut profile = *profile;
+    profile.shaft_mm = profile.tip.diameter_mm;
+    profile.tip.length_mm = cone;
+    profile.neck_mm = 0.0;
+    profile.foot_tip = Some(ProfileTip {
+        diameter_mm: profile.tip.diameter_mm,
+        length_mm: cone,
+    });
+    Some(Support {
+        id: 0,
+        contact: Some(*contact),
+        path: vec![tip_base, ground],
+        end: End::Model {
+            normal: [0.0, 0.0, 1.0],
+        },
+        profile,
+    })
+}
+
+/// The share of a plug's gap each of its ends takes.
+const PLUG_CONE_SHARE: f64 = 0.3;
+/// How far round a plug's middle, as a share of its gap, the model must be
+/// clear: short of the faces above and below, half the gap off.
+const PLUG_SIDE_SHARE: f64 = 0.45;
 
 /// How far below a tip a stick onto the model may reach, as a last resort
 /// (mm).
@@ -714,6 +771,12 @@ pub fn route(
 /// How far round a left-out island tip other points are tried.
 const NUDGE_MM: f64 = 0.3;
 
+/// The shares of its length a tip's cone is tried at when the whole one
+/// runs into the model.
+const SHORTER_TIPS: [f64; 2] = [0.6, 0.35];
+/// A tip's cone is never shorter than this many of its diameters.
+const SHORTEST_TIP_DIAMETERS: f64 = 2.0;
+
 /// The surface just over points round `contact`, in rings out to
 /// [`NUDGE_MM`]: where an island starts, the underside the ray up meets.
 fn nudged(tree: &Tree, contact: &Contact) -> Vec<Contact> {
@@ -757,6 +820,17 @@ fn route_one(
             && let Some(stick) = crevice_stick(r, contact, profile)
         {
             return Ok(stick);
+        }
+        // Or a shorter cone fits where the whole one runs into the model
+        // (#926): a small island beside the body leaves no room for the
+        // preset's length, and the shaft takes over sooner.
+        for share in SHORTER_TIPS {
+            let mut short = *profile;
+            short.tip.length_mm = (profile.tip.length_mm * share)
+                .max(SHORTEST_TIP_DIAMETERS * profile.tip.diameter_mm);
+            if short.tip.length_mm < profile.tip.length_mm && r.tip(contact, &short).is_some() {
+                return route_one(r, set, contact, &short, mode, spacing_mm);
+            }
         }
         return Err(Why::TipBlocked);
     };
