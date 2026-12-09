@@ -415,7 +415,10 @@ impl SupportSession {
 
     /// Adds a tip a check asked for at `point`, or on the first of
     /// `others` that works, or near `point` (#437), keeping only one that
-    /// `holds` says holds what it was placed for.
+    /// `holds` says holds what it was placed for. Last of all each of those
+    /// points is tried hanging from the nearest support, as Shift+click
+    /// does (#926): a small island with no way of its own down, or whose
+    /// own tip the model blocks, is often in reach of a support beside it.
     pub fn add_tip_among(
         &mut self,
         point: [f64; 3],
@@ -427,14 +430,22 @@ impl SupportSession {
             size: size.map(str::to_owned),
             ..AddOptions::default()
         };
+        let hanging = AddOptions {
+            attach: true,
+            ..how.clone()
+        };
         let mut placed_one = false;
         let mut first = None;
-        let tries: Vec<P3> = others
+        let points: Vec<P3> = others
             .iter()
             .copied()
             .chain(near_points(point, REVIEW_NUDGE_MM))
             .collect();
-        for p in tries {
+        let tries = points
+            .iter()
+            .map(|p| (*p, &how))
+            .chain(points.iter().map(|p| (*p, &hanging)));
+        for (p, how) in tries {
             let found = self
                 .contact_above(p, REVIEW_ABOVE_MM)
                 .ok_or(EditError::NothingThere)
@@ -447,7 +458,7 @@ impl SupportSession {
                 }
             };
             let before = self.clone();
-            match self.add_on(contact, &how) {
+            match self.add_on(contact, how) {
                 Ok(id) => {
                     placed_one = true;
                     let contacts = self.contacts_of(id);

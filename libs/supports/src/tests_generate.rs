@@ -353,3 +353,33 @@ fn a_face_buried_in_another_part_takes_no_stick() {
     let placed = router.place(&set, &contact, &rules.profiles[1], crate::route::Mode::Auto);
     assert!(placed.is_err(), "{placed:?}");
 }
+
+#[test]
+fn a_tip_over_a_gap_too_short_for_cones_takes_a_plug() {
+    // A block, and a box over it 0.3 mm up and as wide: the box's underside
+    // has no room for a tip's cone and no way down past the block, so the
+    // tip in its middle plugs the gap (#926).
+    let (mut p, mut t) = (Vec::new(), Vec::new());
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 0.0], [20.0, 20.0, 10.0]);
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 10.3], [20.0, 20.0, 14.0]);
+    let tree = bread_geometry::Tree::new(&p, &t);
+    let rules = minis();
+    let set = crate::model::SupportSet::default();
+    let mut router = crate::route::Router::new(&tree, &rules, [0.0, 0.0, 20.0, 20.0], &set);
+    let contact = crate::model::Contact {
+        at: [10.0, 10.0, 10.3],
+        normal: [0.0, 0.0, -1.0],
+        origin: crate::model::Origin::Hand,
+    };
+    let profile = rules.profiles[1];
+    let plug = router
+        .place(&set, &contact, &profile, crate::route::Mode::Auto)
+        .expect("a plug");
+    assert!(
+        matches!(plug.end, crate::model::End::Model { .. }),
+        "{plug:?}"
+    );
+    assert_eq!(plug.profile.shaft_mm, profile.tip.diameter_mm);
+    let bottom = plug.path.last().unwrap()[2];
+    assert!((bottom - 10.0).abs() < 1e-3, "{bottom}");
+}
