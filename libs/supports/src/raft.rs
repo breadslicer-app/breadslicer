@@ -434,8 +434,7 @@ pub fn triangulation_edges(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
     let first = [m, m + 1, m + 2];
     let (c, r2) = circle_of(first);
     triangles.push((first, c, r2));
-    for p in 0..m {
-        let q = all[p];
+    for (p, &q) in all.iter().enumerate().take(m) {
         let (bad, good): (Vec<_>, Vec<_>) = triangles.into_iter().partition(|(_, c, r2)| {
             (q[0] - c[0]).powi(2) + (q[1] - c[1]).powi(2) < r2 * (1.0 + 1e-12)
         });

@@ -40,13 +40,16 @@ use crate::session::{SupportContact, SupportSession};
 /// How many times a model is swept after tips were added to it.
 pub const SCAN_PASSES: usize = 3;
 
+/// The profile a scene is cut with; `None`: no scan.
+pub type ProfileOf = Arc<dyn Fn(&Scene) -> Option<SliceProfile> + Send + Sync>;
+
 /// What a run needs to cut the scene as the printer will.
 #[derive(Clone)]
 pub struct PrintScan {
     /// What tells one printer's scan from another's: its printer and resin.
     pub key: String,
     /// The profile a slice of `scene` is cut with; `None`: no scan.
-    pub profile: Arc<dyn Fn(&Scene) -> Option<SliceProfile> + Send + Sync>,
+    pub profile: ProfileOf,
     /// The centre of the plate a point of the scene (X, Y mm) stands on: a
     /// plate is cut with its centre at the origin.
     pub plate_origin: Arc<dyn Fn([f64; 2]) -> [f64; 2] + Send + Sync>,
