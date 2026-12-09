@@ -58,6 +58,10 @@ pub(in crate::mesh_render) struct MeshPipeline {
     /// The overlay drawn into the scene's depth, hidden behind the models:
     /// the marks of where supports are recommended (#524).
     pub(in crate::mesh_render) hint_pipeline: wgpu::RenderPipeline,
+    /// The supports' load paint: like the hint marks, but it writes depth and
+    /// drops back faces, so of two painted supports the nearer one shows,
+    /// whatever its colour (each colour is drawn as its own piece).
+    pub(in crate::mesh_render) stress_pipeline: wgpu::RenderPipeline,
     /// The overlay drawn over everything, depth neither tested nor written:
     /// the rings of the islands (#538).
     pub(in crate::mesh_render) island_mark_pipeline: wgpu::RenderPipeline,
@@ -475,6 +479,35 @@ impl MeshPipeline {
             })
         };
 
+        let stress_pipeline = || {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("mesh-viewer load paint pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<GpuVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..open
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_write_enabled: Some(true),
+                    ..depth_tested.clone()
+                }),
+                multisample,
+                fragment: Some(blended("fs_overlay")),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
         let island_mark_pipeline = || {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-viewer island mark pipeline"),
@@ -673,6 +706,7 @@ impl MeshPipeline {
             line_pipeline,
             ball_pipeline,
             hint_pipeline,
+            stress_pipeline,
             island_mark_pipeline,
             island_hidden_pipeline,
             fade_depth_pipeline,
@@ -690,6 +724,7 @@ impl MeshPipeline {
                 &line_pipeline,
                 &ball_pipeline,
                 &hint_pipeline,
+                &stress_pipeline,
                 &island_mark_pipeline,
                 &island_hidden_pipeline,
                 &fade_depth_pipeline,
@@ -713,6 +748,7 @@ impl MeshPipeline {
             layer_cut_pipeline,
             overlay_pipeline,
             hint_pipeline,
+            stress_pipeline,
             island_mark_pipeline,
             island_hidden_pipeline,
             line_pipeline,
