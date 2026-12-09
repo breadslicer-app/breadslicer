@@ -240,8 +240,9 @@ pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) 
                 if ids.is_empty() {
                     continue;
                 }
-                // Without the feet: they stand in the raft, left as it is.
-                let Ok(mesh) = drawn.session.own_drawing_without_feet(&ids) else {
+                // With the feet: on a raft a support stands on a cone, which
+                // takes its colour instead of showing the raft's through it.
+                let Ok(mesh) = drawn.session.own_drawing_of(&ids) else {
                     continue;
                 };
                 if mesh.faces().is_empty() {

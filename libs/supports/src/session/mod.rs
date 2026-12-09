@@ -985,24 +985,15 @@ impl SupportSession {
     /// The supports `ids` alone, drawn (#377): each one's shaft, tip and
     /// foot, without what hangs from it.
     pub fn own_drawing_of(&self, ids: &[String]) -> Result<IndexedMesh, EditError> {
-        self.drawing(ids, false, true)
-    }
-
-    /// [`Self::own_drawing_of`] without the feet that stand in the raft.
-    pub fn own_drawing_without_feet(&self, ids: &[String]) -> Result<IndexedMesh, EditError> {
-        self.drawing(
-            ids,
-            false,
-            self.set.raft.kind == crate::model::RaftKind::Off,
-        )
+        self.drawing(ids, false)
     }
 
     /// The supports `ids` with what hangs from them.
     pub fn drawing_of(&self, ids: &[String]) -> Result<IndexedMesh, EditError> {
-        self.drawing(ids, true, true)
+        self.drawing(ids, true)
     }
 
-    fn drawing(&self, ids: &[String], hangers: bool, feet: bool) -> Result<IndexedMesh, EditError> {
+    fn drawing(&self, ids: &[String], hangers: bool) -> Result<IndexedMesh, EditError> {
         let mut wanted: Vec<u32> = ids.iter().filter_map(|i| parse(i)).collect();
         if hangers {
             let mut k = 0;
@@ -1019,15 +1010,7 @@ impl SupportSession {
         let mut builder = Builder::default();
         for id in wanted {
             let Some(s) = self.set.get(id) else { continue };
-            if feet {
-                builder.append(crate::mesh::support(s, self.set.raft.top_mm()));
-            } else {
-                let mut bare = s.clone();
-                if bare.end == End::Plate {
-                    bare.end = End::Hung { from: u32::MAX };
-                }
-                builder.append(crate::mesh::support(&bare, self.set.raft.top_mm()));
-            }
+            builder.append(crate::mesh::support(s, self.set.raft.top_mm()));
         }
         named(builder).ok_or(EditError::NothingThere)
     }

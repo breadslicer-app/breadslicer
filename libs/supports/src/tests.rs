@@ -283,6 +283,97 @@ fn a_solid_raft_s_rim_leans_out_over_the_plate() {
     assert!(near(reach(2.0), &[2.0, 3.0]), "{:?}", reach(2.0));
 }
 
+/// The solid raft under a 20 mm square of roots, radius 1, slab 1 mm, with
+/// `extra` roots inside, and its points.
+fn square_solid_raft(extra: &[[f64; 2]]) -> (IndexedMesh, Vec<[f64; 3]>) {
+    let mut at = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+    at.extend_from_slice(extra);
+    let roots: Vec<Root> = at.into_iter().map(|at| Root { at, radius: 1.0 }).collect();
+    let raft = Raft {
+        kind: RaftKind::Solid,
+        thickness_mm: 0.5,
+        margin_mm: 0.0,
+        line_width_mm: 1.1,
+    };
+    let mesh = mesh_of(crate::raft::raft(&raft, &roots));
+    let points = mesh
+        .vertices
+        .iter()
+        .map(|v| v.coords().map(f64::from))
+        .collect();
+    (mesh, points)
+}
+
+/// Along the front edge (y = -1, x from 0 to `length`), where the solid
+/// raft's cut chamfers the slab: the x of each point on the plate 0.5 mm in.
+fn front_cut(points: &[[f64; 3]], length: f64) -> Vec<f64> {
+    let mut x: Vec<f64> = points
+        .iter()
+        .filter(|p| p[2].abs() < 1e-4 && (p[1] + 0.5).abs() < 1e-4 && p[0] > 0.0 && p[0] < length)
+        .map(|p| p[0])
+        .collect();
+    x.sort_by(f64::total_cmp);
+    x.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+    x
+}
+
+#[test]
+fn a_solid_raft_s_straight_edges_are_cut_for_a_scraper() {
+    let (mesh, points) = square_solid_raft(&[]);
+    assert!(mesh.is_sliceable(), "one closed solid");
+    assert!(volume(&mesh) > 0.0, "wound outward");
+    // A 3 mm cut in the middle of the front edge: on the plate the chamfer
+    // starts 0.5 mm in, at the slab's top 2 mm in.
+    let near = |p: [f64; 3]| {
+        points
+            .iter()
+            .any(|q| (0..3).all(|k| (q[k] - p[k]).abs() < 1e-4))
+    };
+    for x in [8.5, 11.5] {
+        assert!(near([x, -0.5, 0.0]), "chamfer foot at {x}");
+        assert!(near([x, 1.0, 1.0]), "chamfer top at {x}");
+    }
+    assert_eq!(front_cut(&points, 20.0), vec![8.5, 11.5]);
+    // Inside the cut nothing rises above the slab: no point of the rim.
+    assert!(
+        !points
+            .iter()
+            .any(|p| p[0] > 8.5 + 1e-4 && p[0] < 11.5 - 1e-4 && p[1] < 0.0 && p[2] > 1e-4)
+    );
+    // Edges too short for a cut stay whole.
+    let whole = {
+        let roots: Vec<Root> = [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]
+            .map(|at| Root { at, radius: 1.0 })
+            .to_vec();
+        let raft = Raft {
+            kind: RaftKind::Solid,
+            thickness_mm: 0.5,
+            margin_mm: 0.0,
+            line_width_mm: 1.1,
+        };
+        mesh_of(crate::raft::raft(&raft, &roots))
+    };
+    assert!(whole.is_sliceable(), "one closed solid");
+    let whole_points: Vec<[f64; 3]> = whole
+        .vertices
+        .iter()
+        .map(|v| v.coords().map(f64::from))
+        .collect();
+    assert!(front_cut(&whole_points, 2.0).is_empty());
+}
+
+#[test]
+fn a_solid_raft_s_cut_keeps_off_the_pads() {
+    // A pad 2 mm in from the front edge's middle: the cut moves aside.
+    let (mesh, points) = square_solid_raft(&[[10.0, 1.0]]);
+    assert!(mesh.is_sliceable(), "one closed solid");
+    let cut = front_cut(&points, 20.0);
+    assert_eq!(cut.len(), 2, "{cut:?}");
+    // Its 0..2 mm deep strip keeps 1.1 mm from the pad's centre.
+    assert!(cut[0] >= 11.1 - 1e-6 || cut[1] <= 8.9 + 1e-6, "{cut:?}");
+    assert!((cut[1] - cut[0] - 3.0).abs() < 1e-6, "{cut:?}");
+}
+
 #[test]
 fn a_wrong_set_is_told_apart() {
     let (set, pillar, _) = cube_set();

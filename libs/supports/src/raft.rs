@@ -12,13 +12,15 @@
 //! - Solid: one slab over the bases' hull, grown by the margin, with a rim
 //!   round its edge: the rim rises the raft's height above the slab and both
 //!   its faces lean out at 45°, so the raft's edge overhangs the plate and a
-//!   scraper slides under it.
+//!   scraper slides under it. In the middle of each straight edge a cut
+//!   3 mm wide takes the rim away and chamfers the slab's edge, so a scraper
+//!   goes in there.
 //!
 //! On either raft a support stands on a cone, not on its base disk: the pad
 //! or the slab is its base.
 
 use crate::model::{End, Raft, RaftKind, SupportSet};
-use crate::shapes::{Builder, SIDES};
+use crate::shapes::{Builder, SIDES, Station};
 
 /// How far past its shaft a support's cone on the raft reaches: the cone
 /// rises at 45°, so it is as high as it is wide.
@@ -27,6 +29,21 @@ pub const RAFT_CONE_MM: f64 = 0.4;
 const PAD_PAST_CONE_MM: f64 = 0.05;
 /// The longest arc step of the solid raft's rounded corners, in radians.
 const CORNER_STEP: f64 = std::f64::consts::PI / 12.0;
+/// How wide the cut in the middle of each straight edge of the solid raft
+/// is: a gap in the rim where a scraper goes in.
+const CUT_WIDTH_MM: f64 = 3.0;
+/// How far in from the slab's edge the cut's chamfer starts on the plate, in
+/// slab heights.
+const CUT_FOOT: f64 = 0.5;
+/// How much further in the chamfer reaches at the slab's top, in slab
+/// heights: it rises at about 34°.
+const CUT_RISE: f64 = 1.5;
+/// How far a cut keeps from the ends of its edge.
+const CUT_END_GAP_MM: f64 = 0.5;
+/// How far a cut keeps from a support's pad.
+const CUT_CLEARANCE_MM: f64 = 0.1;
+/// The step a cut moves along its edge, looking for room off the pads.
+const CUT_STEP_MM: f64 = 0.25;
 
 /// Where a support stands on the raft: its centre and its pad's radius.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,18 +101,119 @@ pub fn raft(raft: &Raft, roots: &[Root]) -> Builder {
             let points: Vec<[f64; 2]> = roots.iter().map(|r| r.at).collect();
             let hull = hull(&points);
             let reach = roots.iter().map(|r| r.radius).fold(0.0, f64::max) + raft.margin_mm;
-            // Bottom at the hull, out by the rim's lean to the top, back in
-            // by the rim's width, down the rim's inner face to the slab.
-            let ring = |grow: f64, z: f64| (rounded_hull(&hull, reach + grow), z);
-            out.stack(&[
-                ring(0.0, 0.0),
-                ring(2.0 * top, 2.0 * top),
-                ring(top, 2.0 * top),
-                ring(0.0, top),
-            ]);
+            out.sweep(&solid_stations(&hull, reach, top, roots));
         }
     }
     out
+}
+
+/// The solid raft round `hull` grown by `reach`, slab `top` high, as the
+/// stations of one sweep. Each station's section, out from the slab's edge
+/// along its normal: up the outer face at 45° to twice the slab's height,
+/// back in by the slab's height, down the inner face at 45° to the slab's
+/// top. In the middle of each straight edge, where it misses every pad, a
+/// cut takes the rim away for `CUT_WIDTH_MM` and chamfers the slab's edge
+/// down and out.
+fn solid_stations(hull: &[[f64; 2]], reach: f64, top: f64, roots: &[Root]) -> Vec<Station> {
+    let rim = |p: [f64; 2], n: [f64; 2]| Station {
+        profile: [
+            (0.0, 0.0),
+            (2.0 * top, 2.0 * top),
+            (top, 2.0 * top),
+            (0.0, top),
+        ]
+        .map(|(o, z)| [p[0] + o * n[0], p[1] + o * n[1], z])
+        .to_vec(),
+        wall_to_next: false,
+    };
+    let (foot, inner) = (CUT_FOOT * top, (CUT_FOOT + CUT_RISE) * top);
+    let chamfer = |p: [f64; 2], n: [f64; 2]| Station {
+        profile: [(-foot, 0.0), (-inner, top)]
+            .map(|(o, z)| [p[0] + o * n[0], p[1] + o * n[1], z])
+            .to_vec(),
+        wall_to_next: false,
+    };
+    let n = hull.len();
+    let corner = |i: usize| -> Vec<([f64; 2], [f64; 2])> {
+        rounded_hull_corner(hull, i)
+            .into_iter()
+            .map(|a| {
+                let d = [a.cos(), a.sin()];
+                ([hull[i][0] + reach * d[0], hull[i][1] + reach * d[1]], d)
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    for i in 0..n {
+        for (p, d) in corner(i) {
+            out.push(rim(p, d));
+        }
+        if n < 2 {
+            continue;
+        }
+        // The straight edge to the next corner: from the last point of this
+        // corner's arc, along the hull's edge, out along its normal.
+        let (from, normal) = *corner(i).last().expect("an arc has points");
+        let q = hull[(i + 1) % n];
+        let along = [q[0] - hull[i][0], q[1] - hull[i][1]];
+        let length = along[0].hypot(along[1]);
+        let Some(at) = cut_at(from, along, normal, length, inner, roots) else {
+            continue;
+        };
+        let t = [along[0] / length, along[1] / length];
+        let spot = |x: f64| [from[0] + x * t[0], from[1] + x * t[1]];
+        let (start, end) = (spot(at - CUT_WIDTH_MM / 2.0), spot(at + CUT_WIDTH_MM / 2.0));
+        out.push(Station {
+            wall_to_next: true,
+            ..rim(start, normal)
+        });
+        out.push(chamfer(start, normal));
+        out.push(Station {
+            wall_to_next: true,
+            ..chamfer(end, normal)
+        });
+        out.push(rim(end, normal));
+    }
+    out
+}
+
+/// Where along a straight edge of the solid raft its cut goes: the middle,
+/// or the nearest spot to it whose cut, `inner` deep into the slab, misses
+/// every pad; `None` when the edge has no such spot. The edge runs `length`
+/// from `from` along `along`, the slab outward of it along `normal`.
+fn cut_at(
+    from: [f64; 2],
+    along: [f64; 2],
+    normal: [f64; 2],
+    length: f64,
+    inner: f64,
+    roots: &[Root],
+) -> Option<f64> {
+    let half = CUT_WIDTH_MM / 2.0;
+    let (low, high) = (CUT_END_GAP_MM + half, length - CUT_END_GAP_MM - half);
+    if low > high {
+        return None;
+    }
+    let t = [along[0] / length, along[1] / length];
+    let clear = |at: f64| {
+        roots.iter().all(|r| {
+            let d = [r.at[0] - from[0], r.at[1] - from[1]];
+            let x = d[0] * t[0] + d[1] * t[1];
+            // Into the slab: against the normal.
+            let y = -(d[0] * normal[0] + d[1] * normal[1]);
+            let dx = (at - half - x).max(x - at - half).max(0.0);
+            let dy = (-y).max(y - inner).max(0.0);
+            dx.hypot(dy) >= r.radius + CUT_CLEARANCE_MM
+        })
+    };
+    let middle = length / 2.0;
+    let steps = ((high - low) / CUT_STEP_MM).ceil() as usize;
+    (0..=steps)
+        .flat_map(|k| {
+            let off = k as f64 * CUT_STEP_MM;
+            [middle + off, middle - off]
+        })
+        .find(|&at| at >= low - 1e-9 && at <= high + 1e-9 && clear(at))
 }
 
 /// A beam `width` wide from `p` to `q`, counter-clockwise; `None` when they
@@ -149,44 +267,34 @@ pub fn hull(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
     lower
 }
 
-/// The hull grown by `reach` with round corners, counter-clockwise: an arc
-/// round each corner between the normals of its two edges. The corners'
-/// arcs keep the same steps whatever `reach` is, so rings of one hull at
-/// several reaches match point for point.
-fn rounded_hull(hull: &[[f64; 2]], reach: f64) -> Vec<[f64; 2]> {
+/// The angles of the arc round corner `i` of `hull`, from the normal of the
+/// edge into it to the normal of the edge out of it, counter-clockwise. A
+/// lone point gives a whole circle. The steps depend on the hull alone, so
+/// rings of one hull at several reaches match point for point.
+fn rounded_hull_corner(hull: &[[f64; 2]], i: usize) -> Vec<f64> {
     use std::f64::consts::TAU;
     let n = hull.len();
     if n == 1 {
         let steps = (TAU / CORNER_STEP).ceil() as usize;
-        return (0..steps)
-            .map(|i| {
-                let a = i as f64 / steps as f64 * TAU;
-                [hull[0][0] + reach * a.cos(), hull[0][1] + reach * a.sin()]
-            })
-            .collect();
+        return (0..steps).map(|k| k as f64 / steps as f64 * TAU).collect();
     }
-    // The outward normal's angle of the edge from corner i to i + 1.
-    let normal = |i: usize| {
-        let (p, q) = (hull[i], hull[(i + 1) % n]);
+    // The outward normal's angle of the edge from corner j to j + 1.
+    let normal = |j: usize| {
+        let (p, q) = (hull[j], hull[(j + 1) % n]);
         (q[1] - p[1]).atan2(q[0] - p[0]) - std::f64::consts::FRAC_PI_2
     };
-    let mut out = Vec::new();
-    for i in 0..n {
-        let from = normal((i + n - 1) % n);
-        let mut span = normal(i) - from;
-        while span <= 0.0 {
-            span += TAU;
-        }
-        if n == 2 && span > TAU - 1e-9 {
-            span = std::f64::consts::PI;
-        }
-        let steps = ((span / CORNER_STEP).ceil() as usize).max(1);
-        for k in 0..=steps {
-            let a = from + span * k as f64 / steps as f64;
-            out.push([hull[i][0] + reach * a.cos(), hull[i][1] + reach * a.sin()]);
-        }
+    let from = normal((i + n - 1) % n);
+    let mut span = normal(i) - from;
+    while span <= 0.0 {
+        span += TAU;
     }
-    out
+    if n == 2 && span > TAU - 1e-9 {
+        span = std::f64::consts::PI;
+    }
+    let steps = ((span / CORNER_STEP).ceil() as usize).max(1);
+    (0..=steps)
+        .map(|k| from + span * k as f64 / steps as f64)
+        .collect()
 }
 
 /// The edges of the Delaunay triangulation of `points` (Bowyer–Watson),
