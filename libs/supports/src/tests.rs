@@ -10,7 +10,7 @@
 use sc_mesh_core::IndexedMesh;
 
 use crate::model::*;
-use crate::raft::{Root, shortest_tree};
+use crate::raft::{Root, triangulation_edges};
 use crate::shapes::{Builder, SIDES};
 use crate::vec3::P3;
 
@@ -170,67 +170,117 @@ fn the_set_slices_as_it_is_and_its_tips_sink_their_radius() {
 }
 
 #[test]
-fn a_lines_raft_joins_its_bases_by_the_shortest_tree() {
-    let roots: Vec<Root> = [[0.0, 0.0], [10.0, 0.0], [10.0, 1.0], [0.0, 30.0]]
-        .map(|at| Root { at, radius: 1.0 })
-        .to_vec();
-    let mut tree = shortest_tree(&roots);
-    tree.sort();
-    assert_eq!(tree, vec![(0, 1), (0, 3), (1, 2)]);
+fn a_lines_raft_joins_its_bases_by_their_triangulation() {
+    // A square and its centre: the 4 sides and the 4 spokes, no diagonal
+    // across the middle.
+    let points = [
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 10.0],
+        [5.0, 5.0],
+    ];
+    assert_eq!(
+        triangulation_edges(&points),
+        vec![
+            (0, 1),
+            (0, 3),
+            (0, 4),
+            (1, 2),
+            (1, 4),
+            (2, 3),
+            (2, 4),
+            (3, 4)
+        ]
+    );
+    // A 7 mm grid of 3 by 3: 12 sides and one diagonal in each of 4 cells.
+    let grid: Vec<[f64; 2]> = (0..9)
+        .map(|k| [7.0 * (k % 3) as f64, 7.0 * (k / 3) as f64])
+        .collect();
+    let edges = triangulation_edges(&grid);
+    assert_eq!(edges.len(), 16, "{edges:?}");
+    let long = edges
+        .iter()
+        .filter(|&&(a, b)| (grid[a][0] - grid[b][0]).hypot(grid[a][1] - grid[b][1]) > 7.5)
+        .count();
+    assert_eq!(long, 4);
+    // In a line, the chain along it; on one spot, nothing.
+    assert_eq!(
+        triangulation_edges(&[[0.0, 0.0], [8.0, 0.0], [4.0, 0.0]]),
+        vec![(0, 2), (1, 2)]
+    );
+    assert!(triangulation_edges(&[[1.0, 1.0], [1.0, 1.0]]).is_empty());
 }
 
 #[test]
-fn a_lines_raft_s_beams_open_into_ribs_and_its_pads_slope_out() {
-    let roots: Vec<Root> = [[0.0, 0.0], [10.0, 0.0]]
-        .map(|at| Root { at, radius: 2.5 })
+fn a_lines_raft_is_pads_and_beams_its_height() {
+    let roots: Vec<Root> = [[0.0, 0.0], [7.0, 0.0], [0.0, 7.0]]
+        .map(|at| Root { at, radius: 1.0 })
         .to_vec();
-    let raft = Raft {
-        kind: RaftKind::Lines,
-        thickness_mm: 0.5,
-        margin_mm: 1.0,
-        line_width_mm: 1.0,
-    };
-    let mesh = mesh_of(crate::raft::raft(&raft, &roots));
-    assert!(mesh.is_sliceable(), "every step closed");
+    let mesh = mesh_of(crate::raft::raft(&Raft::default(), &roots));
+    assert!(mesh.is_sliceable());
     let points: Vec<[f64; 3]> = mesh
         .vertices
         .iter()
         .map(|v| v.coords().map(f64::from))
         .collect();
-    let reach = |z: f64| {
+    assert!(
         points
             .iter()
-            .filter(|p| (p[2] - z).abs() < 1e-4 && p[0] < 0.0)
-            .map(|p| p[0].hypot(p[1]))
-            .fold(0.0, f64::max)
-    };
-    // The pad's outer edge slopes at 45°: wider by the raft's height on the
-    // plate, about its base's own size on top.
-    assert!(reach(0.0) > 2.9 && reach(0.0) < 3.0, "{}", reach(0.0));
-    assert!(reach(0.5) > 2.5 && reach(0.5) < 2.55, "{}", reach(0.5));
-    // Just past the pad the beam is wider than a line: the rib.
-    let rib = points
+            .all(|p| p[2].abs() < 1e-6 || (p[2] - 0.5).abs() < 1e-6)
+    );
+    // A pad reaches its radius; a beam is a shaft wide.
+    let pad = points
         .iter()
-        .filter(|p| (p[2] - 0.5).abs() < 1e-4 && p[0] > 2.2 && p[0] < 4.0 && p[0].hypot(p[1]) > 2.6)
+        .filter(|p| p[0] < -0.1 && p[1].abs() < 1.5)
+        .map(|p| p[0].hypot(p[1]))
+        .fold(0.0, f64::max);
+    assert!((pad - 1.0).abs() < 1e-4, "{pad}");
+    let beam = points
+        .iter()
+        .filter(|p| p[0] > 1.5 && p[0] < 6.0 && p[1].abs() < 1.0)
         .map(|p| p[1].abs())
         .fold(0.0, f64::max);
-    assert!(rib > 0.6, "{rib}");
+    assert!(beam <= 0.55 + 1e-4, "{beam}");
 }
 
 #[test]
-fn a_solid_raft_is_one_slab_round_close_bases() {
-    let (mut set, ..) = cube_set();
-    set.raft.kind = RaftKind::Solid;
-    set.raft.margin_mm = 8.0;
-    let mesh = set.mesh();
-    assert!(mesh.is_sliceable());
-    // The 2 bases, 14 mm apart, grown by 8 mm, overlap: the raft's area is
-    // less than 2 whole disks.
-    let raft = crate::raft::raft(&set.raft, &crate::raft::roots([&set]));
-    let raft = mesh_of(raft);
-    let area = volume(&raft) / set.raft.thickness_mm;
-    let disk = std::f64::consts::PI * (0.85f64 + 8.0).powi(2);
-    assert!(area < 2.0 * disk * 0.99 && area > disk, "{area}");
+fn a_solid_raft_s_rim_leans_out_over_the_plate() {
+    let roots: Vec<Root> = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0]]
+        .map(|at| Root { at, radius: 1.0 })
+        .to_vec();
+    let raft = Raft {
+        kind: RaftKind::Solid,
+        thickness_mm: 0.5,
+        margin_mm: 0.0,
+        line_width_mm: 1.1,
+    };
+    let mesh = mesh_of(crate::raft::raft(&raft, &roots));
+    assert!(mesh.is_sliceable(), "one closed solid");
+    assert!(volume(&mesh) > 0.0, "wound outward");
+    let points: Vec<[f64; 3]> = mesh
+        .vertices
+        .iter()
+        .map(|v| v.coords().map(f64::from))
+        .collect();
+    // Out from the corner at (0, 0): on the plate and on the slab's top the
+    // raft reaches 1 mm, at the rim's top 2 and 3 mm (both faces lean out).
+    let reach = |z: f64| {
+        let mut d: Vec<f64> = points
+            .iter()
+            .filter(|p| (p[2] - z).abs() < 1e-4 && p[0] < -0.01 && p[1] < -0.01)
+            .map(|p| p[0].hypot(p[1]))
+            .collect();
+        d.sort_by(f64::total_cmp);
+        d.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+        d
+    };
+    let near = |d: Vec<f64>, want: &[f64]| {
+        d.len() == want.len() && d.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)
+    };
+    assert!(near(reach(0.0), &[1.0]), "{:?}", reach(0.0));
+    assert!(near(reach(1.0), &[1.0]), "{:?}", reach(1.0));
+    assert!(near(reach(2.0), &[2.0, 3.0]), "{:?}", reach(2.0));
 }
 
 #[test]

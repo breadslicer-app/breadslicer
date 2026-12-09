@@ -139,6 +139,53 @@ impl Builder {
         );
     }
 
+    /// A solid through `rings` in turn, each a convex polygon
+    /// (counter-clockwise) at its height, all with as many points, point `i`
+    /// of one joined to point `i` of the next; the first ring is closed
+    /// facing down and the last facing up. Nothing is added for fewer than 2
+    /// rings or rings that do not match.
+    pub fn stack(&mut self, rings: &[(Vec<[f64; 2]>, f64)]) {
+        let Some(count) = rings.first().map(|(r, _)| r.len()) else {
+            return;
+        };
+        if rings.len() < 2 || count < 3 || rings.iter().any(|(r, _)| r.len() != count) {
+            return;
+        }
+        let first = self.vertices.len() as u32;
+        for (ring, z) in rings {
+            for p in ring {
+                self.vertex([p[0], p[1], *z]);
+            }
+        }
+        let at = |j: usize, i: usize| first + (j * count + i % count) as u32;
+        for j in 0..rings.len() - 1 {
+            for i in 0..count {
+                let (a, b) = (at(j, i), at(j, i + 1));
+                let (c, d) = (at(j + 1, i + 1), at(j + 1, i));
+                self.face(a, b, c);
+                self.face(a, c, d);
+            }
+        }
+        let centre = |ring: &[[f64; 2]]| {
+            let n = ring.len() as f64;
+            let (x, y) = ring
+                .iter()
+                .fold((0.0, 0.0), |(x, y), p| (x + p[0], y + p[1]));
+            [x / n, y / n]
+        };
+        let (low_ring, low_z) = &rings[0];
+        let c = centre(low_ring);
+        let low = self.vertex([c[0], c[1], *low_z]);
+        let last = rings.len() - 1;
+        let (high_ring, high_z) = &rings[last];
+        let c = centre(high_ring);
+        let high = self.vertex([c[0], c[1], *high_z]);
+        for i in 0..count {
+            self.face(low, at(0, i + 1), at(0, i));
+            self.face(high, at(last, i), at(last, i + 1));
+        }
+    }
+
     /// A slab between heights `z0` and `z1` over the polygon `outline`
     /// (counter-clockwise) less its `holes` (clockwise).
     pub fn slab(&mut self, outline: &[[f64; 2]], holes: &[Vec<[f64; 2]>], z0: f64, z1: f64) {

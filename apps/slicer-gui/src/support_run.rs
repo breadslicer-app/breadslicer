@@ -13443,7 +13443,9 @@ mod hand_edit_tests {
                         m[1].max((f64::from(p[1]) - 20.0).abs()),
                     ]
                 })
-                .map(|half| half * 2.0 + 1.6);
+                // The set takes less room than its box: its raft is pads
+                // at its corners and thin beams between them.
+                .map(|half| half * 2.0 * 0.7 + 1.6);
             let plate = bread_arrange::Plate {
                 min: [20.0 - 2.0 * size[0] - 5.0, 20.0 - size[1] / 2.0 - 5.0],
                 max: [20.0 + 2.0 * size[0] + 5.0, 20.0 + size[1] / 2.0 + 5.0],
