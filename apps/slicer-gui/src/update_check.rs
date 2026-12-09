@@ -10,7 +10,9 @@
 //! installer in the background and checks its size and SHA-256 against
 //! GitHub's; a second click, once it is checked and nothing is left unsaved,
 //! opens the normal installer and closes Breadslicer. A portable copy opens
-//! the release page instead. Off in Preferences > Privacy.
+//! the release page instead. Off in Preferences > Privacy. Run from the
+//! Microsoft Store package, Breadslicer never checks: the Store updates it,
+//! and Check for Updates opens the Store's downloads page (#923).
 
 use std::cell::RefCell;
 use std::io::{Read, Write};
@@ -200,7 +202,16 @@ fn say(line: String) {
 /// Asks GitHub in a thread of its own. An automatic check says nothing when
 /// there is nothing new or GitHub cannot be reached; one asked for says so.
 pub(crate) fn check(asked: bool) {
-    if cfg!(test) || CHECKING.swap(true, Ordering::SeqCst) {
+    if cfg!(test) {
+        return;
+    }
+    if crate::store_package::from_store() {
+        if asked {
+            crate::app_state::open_in_browser(crate::store_package::STORE_UPDATES);
+        }
+        return;
+    }
+    if CHECKING.swap(true, Ordering::SeqCst) {
         return;
     }
     let current = crate::VERSION;
