@@ -13,8 +13,8 @@ use std::collections::VecDeque;
 
 use rayon::prelude::*;
 
-use crate::bvh::Bvh;
 use crate::mesh::{IndexedMesh, Vec3};
+use crate::surface::Surface;
 
 /// The radius of the ball that tells a cavity from the outside: wider than
 /// the drains a model is usually drained by (a 3 mm hole lets no 4 mm ball
@@ -40,9 +40,9 @@ const OUTSIDE: u8 = 1;
 const CAVITY: u8 = 2;
 
 impl AirMap {
-    pub(crate) fn new(mesh: &IndexedMesh, bvh: &Bvh) -> Self {
+    pub(crate) fn new(mesh: &IndexedMesh, tree: &Surface) -> Self {
         let bbox = mesh.bbox();
-        if mesh.triangles.is_empty() || !bbox.min.finite() || !bbox.max.finite() {
+        if mesh.triangles.is_empty() || !bbox.min.is_finite() || !bbox.max.is_finite() {
             return Self {
                 origin: Vec3::ZERO,
                 cell: 1.0,
@@ -83,7 +83,7 @@ impl AirMap {
                 let y = origin.y + (j as f32 + 0.5) * cell + 1.3e-4;
                 let z = origin.z + (k as f32 + 0.5) * cell + 0.7e-4;
                 let start = Vec3::new(origin.x - 1.0, y, z);
-                let mut hits = bvh.ray_hit_distances(mesh, start, Vec3::new(1.0, 0.0, 0.0));
+                let mut hits = tree.distances(start, Vec3::new(1.0, 0.0, 0.0));
                 hits.dedup_by(|a, b| (*a - *b).abs() < 1e-5);
                 let mut next = 0;
                 for (i, c) in cells.iter_mut().enumerate() {

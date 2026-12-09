@@ -1,7 +1,7 @@
 [identity]
 id = "anycubic-photon-mono"
 manufacturer = "Anycubic"
-family = "Photon Mono"
+family = "Photon"
 name = "Photon Mono"
 profile_version = "1.0.0"
 image_asset_path = "images/anycubic-photon-mono.png"
@@ -29,7 +29,7 @@ two_stage_lift = false
 has_camera = false
 
 [[capabilities.output_formats]]
-format = "aff"
+format = "anycubic_binary"
 version = "pwmo"
 
 [constraints]

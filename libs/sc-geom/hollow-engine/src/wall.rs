@@ -44,22 +44,22 @@ impl WallDistances {
         let grid = volume.grid();
         let solid = volume.solid_mask();
         let near = volume.near();
-        let (mesh, bvh) = (volume.source_mesh(), volume.source_bvh());
-        let voxel = grid.voxel_mm;
+        let tree = volume.source_surface();
+        let voxel = grid.cell_mm;
         let old_band = previous.map(|p| p.band);
         let mut dist = match previous {
             Some(previous) => previous.dist.clone(),
-            None => vec![0.0; grid.cell_count()],
+            None => vec![0.0; grid.len()],
         };
         // A row at a time: a few slices thick with surface would hold the
         // other cores up, a slice at a time (#451).
-        dist.par_chunks_mut(grid.nx)
+        dist.par_chunks_mut(grid.dims[0])
             .enumerate()
             .try_for_each(|(row, cells)| {
                 ctl.check()?;
-                let (y, z) = (row % grid.ny, row / grid.ny);
+                let (y, z) = (row % grid.dims[1], row / grid.dims[1]);
                 for (x, d) in cells.iter_mut().enumerate() {
-                    let i = row * grid.nx + x;
+                    let i = row * grid.dims[0] + x;
                     if !solid[i] || old_band.is_some_and(|old| *d < old) {
                         continue;
                     }
@@ -68,9 +68,9 @@ impl WallDistances {
                         continue;
                     }
                     let cap = band.min(near[i] + SEED_SLACK);
-                    let p = grid.center_world(x, y, z);
-                    *d = bvh
-                        .nearest_distance(mesh, p, cap * voxel * 1.0001)
+                    let p = grid.center(x, y, z);
+                    *d = tree
+                        .nearest(p, cap * voxel * 1.0001)
                         .map_or(cap, |mm| (mm / voxel).min(cap));
                 }
                 Ok(())

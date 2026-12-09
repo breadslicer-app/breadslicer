@@ -9,7 +9,7 @@ use sc_sl1cer::profile::{
 use super::*;
 
 fn sphere_leaf_mesh(radius: f32) -> IndexedMesh {
-    let s = bread_hollow_engine::shapes::icosphere(radius, 3);
+    let s = bread_hollow_engine::shapes::sphere(radius, 3);
     IndexedMesh::new(
         Some(MeshMetadata {
             name: Some("sphere".into()),
@@ -41,7 +41,7 @@ fn affine(linear: [[f64; 3]; 3], translation: [f64; 3]) -> Transform3D {
     ))
 }
 
-fn run(scene: &Scene, leaf: NodeId, request: HollowRequest) -> HollowOutcome {
+fn run(scene: &Scene, leaf: NodeId, request: HollowRequest) -> HollowMade {
     start_hollow(scene, leaf, request).unwrap().join().unwrap()
 }
 
@@ -128,7 +128,7 @@ fn moving_and_turning_the_model_reuses_the_session() {
 #[test]
 fn the_wall_is_physical_under_a_non_uniform_scale() {
     // A sphere of radius 10 stretched to 40 x 20 x 20 mm; a 2 mm wall must
-    // stay 2 mm on every axis (DragonFruit's mean-scale rule would give 1.5 mm
+    // stay 2 mm on every axis (averaging the scale axes would give 1.5 mm
     // across Y and Z and 3 mm across X).
     let world = affine(
         [[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -139,10 +139,10 @@ fn the_wall_is_physical_under_a_non_uniform_scale() {
         &scene,
         leaf,
         HollowRequest {
-            grid: GridRequest {
-                voxel_size_mm: 0.25,
-                max_resolution: 192,
-                ..GridRequest::default()
+            grid: GridAsk {
+                cell_mm: 0.25,
+                max_cells_per_side: 192,
+                ..GridAsk::default()
             },
             ..HollowRequest::default()
         },
@@ -219,10 +219,10 @@ fn the_applied_hollow_carries_the_previewed_cavity() {
 #[test]
 fn a_memory_limited_hollow_keeps_the_previewed_voxel() {
     let (scene, leaf) = scene_with(sphere_leaf_mesh(12.0), Transform3D::Identity);
-    let grid = GridRequest {
-        voxel_size_mm: 0.1,
-        max_memory_bytes: 200_000 * bread_hollow_engine::engine::BYTES_PER_CELL,
-        ..GridRequest::default()
+    let grid = GridAsk {
+        cell_mm: 0.1,
+        max_bytes: 200_000 * bread_hollow_engine::CELL_COST_BYTES,
+        ..GridAsk::default()
     };
     let preview = run(
         &scene,
@@ -233,8 +233,8 @@ fn a_memory_limited_hollow_keeps_the_previewed_voxel() {
         },
     );
     assert!(matches!(
-        preview.stats.grid.bound,
-        Some(bread_hollow_engine::ResolutionBound::MemoryLimited { .. })
+        preview.counts.grid.limit,
+        Some(bread_hollow_engine::GridLimit::OverMemory { .. })
     ));
     let applied = run(
         &scene,
@@ -247,7 +247,7 @@ fn a_memory_limited_hollow_keeps_the_previewed_voxel() {
         },
     );
     assert!(applied.reused_session);
-    assert_eq!(applied.stats.grid, preview.stats.grid);
+    assert_eq!(applied.counts.grid, preview.counts.grid);
 }
 
 fn profile(layers: u32) -> SliceProfile {
@@ -294,7 +294,7 @@ fn an_applied_hollow_with_a_drain_slices_with_a_hole() {
     let HollowResult::Apply { mesh, drains, .. } = &out.result else {
         panic!("apply");
     };
-    assert!(drains[0].reaches_cavity, "{drains:?}");
+    assert!(drains[0].opens, "{drains:?}");
     assert_eq!(
         mesh.meta().as_ref().and_then(|m| m.name.as_deref()),
         Some("sphere")
@@ -302,11 +302,11 @@ fn an_applied_hollow_with_a_drain_slices_with_a_hole() {
     assert!(bread_hollow_engine::topology::is_edge_manifold(&as_engine(
         mesh
     )));
-    let removed = out.stats.removed_volume_mm3.unwrap();
+    let removed = out.counts.resin_saved_mm3.unwrap();
     assert!(
-        removed > 0.5 * out.stats.source_volume_mm3,
+        removed > 0.5 * out.counts.source_volume_mm3,
         "{:?}",
-        out.stats
+        out.counts
     );
 
     let world = bake_mesh_to_world_of(&scene, leaf, mesh);
@@ -318,21 +318,21 @@ fn an_applied_hollow_with_a_drain_slices_with_a_hole() {
 /// slicer takes, and the drain from below is a hole in the floor.
 #[test]
 fn an_applied_hollow_with_infill_and_drains_slices() {
-    use bread_hollow_engine::{HollowFill, InfillMode};
+    use bread_hollow_engine::{Fill, StrutStyle};
     let (scene, leaf) = scene_with(sphere_leaf_mesh(15.0), affine(IDENTITY, [50.0, 50.0, 15.0]));
-    for pattern in [InfillMode::Lattice, InfillMode::Pillar] {
+    for pattern in [StrutStyle::Lattice, StrutStyle::Columns] {
         let out = run(
             &scene,
             leaf,
             HollowRequest {
                 kind: HollowKind::Apply,
-                settings: HollowSettings {
-                    fill: HollowFill::Infill {
-                        pattern,
-                        cell_mm: 6.0,
-                        beam_radius_mm: 0.6,
+                settings: CavityPlan {
+                    fill: Fill::Struts {
+                        style: pattern,
+                        spacing_mm: 6.0,
+                        radius_mm: 0.6,
                     },
-                    ..HollowSettings::default()
+                    ..CavityPlan::default()
                 },
                 drains: vec![
                     WorldDrain::new([50.0, 50.0, 0.0], [0.0, 0.0, 1.0], 1.5),
@@ -345,7 +345,7 @@ fn an_applied_hollow_with_infill_and_drains_slices() {
         let HollowResult::Apply { mesh, drains, .. } = &out.result else {
             panic!("apply");
         };
-        assert!(drains.iter().all(|d| d.reaches_cavity), "{drains:?}");
+        assert!(drains.iter().all(|d| d.opens), "{drains:?}");
         assert!(mesh.is_sliceable(), "{pattern:?}");
         let world = bake_mesh_to_world_of(&scene, leaf, mesh);
         let (polygons, holes) = holes_at_mid_height(world, 1.0);
@@ -396,10 +396,10 @@ fn a_cancelled_job_reports_cancelled() {
         &scene,
         leaf,
         HollowRequest {
-            grid: GridRequest {
-                voxel_size_mm: 0.1,
-                max_resolution: 400,
-                ..GridRequest::default()
+            grid: GridAsk {
+                cell_mm: 0.1,
+                max_cells_per_side: 400,
+                ..GridAsk::default()
             },
             ..HollowRequest::default()
         },
@@ -429,16 +429,16 @@ fn has_every_triangle(whole: &IndexedMesh, part: &IndexedMesh) -> bool {
 /// infill with their channels cleared, exactly as the apply carries it.
 #[test]
 fn a_preview_with_drains_shows_the_infill_the_hollow_gets() {
-    use bread_hollow_engine::{HollowFill, InfillMode};
+    use bread_hollow_engine::{Fill, StrutStyle};
     let (scene, leaf) = scene_with(sphere_leaf_mesh(15.0), affine(IDENTITY, [50.0, 50.0, 15.0]));
-    for pattern in [InfillMode::Lattice, InfillMode::Pillar] {
-        let settings = HollowSettings {
-            fill: HollowFill::Infill {
-                pattern,
-                cell_mm: 6.0,
-                beam_radius_mm: 0.6,
+    for pattern in [StrutStyle::Lattice, StrutStyle::Columns] {
+        let settings = CavityPlan {
+            fill: Fill::Struts {
+                style: pattern,
+                spacing_mm: 6.0,
+                radius_mm: 0.6,
             },
-            ..HollowSettings::default()
+            ..CavityPlan::default()
         };
         let plain = run(
             &scene,
@@ -483,7 +483,7 @@ fn a_preview_with_drains_shows_the_infill_the_hollow_gets() {
                 ..request
             },
         );
-        let infill = |out: &HollowOutcome| match &out.result {
+        let infill = |out: &HollowMade| match &out.result {
             HollowResult::Preview { infill, .. } => infill.clone().unwrap(),
             HollowResult::Apply { .. } => panic!("preview"),
         };
@@ -546,9 +546,9 @@ fn drains_on_a_face_diagonal_slice() {
             leaf,
             HollowRequest {
                 kind: HollowKind::Apply,
-                settings: HollowSettings {
-                    wall_thickness_mm: wall,
-                    ..HollowSettings::default()
+                settings: CavityPlan {
+                    wall_mm: wall,
+                    ..CavityPlan::default()
                 },
                 drains: vec![
                     WorldDrain::new([20.0, 10.0, 50.0], [0.0, 0.0, -1.0], 0.5),
@@ -560,7 +560,7 @@ fn drains_on_a_face_diagonal_slice() {
         let HollowResult::Apply { mesh, drains, .. } = &out.result else {
             panic!("apply");
         };
-        assert!(drains.iter().all(|d| d.reaches_cavity), "{drains:?}");
+        assert!(drains.iter().all(|d| d.opens), "{drains:?}");
         assert!(mesh.is_sliceable(), "wall {wall}");
         let (polygons, holes) = holes_at_mid_height(mesh.clone(), 49.9);
         assert_eq!(
@@ -595,7 +595,7 @@ fn a_plug_comes_back_standing_and_slices() {
         let HollowResult::Apply { drains, plugs, .. } = &out.result else {
             panic!("apply");
         };
-        assert!(drains[0].reaches_cavity, "{drains:?}");
+        assert!(drains[0].opens, "{drains:?}");
         assert_eq!(plugs.len(), 1);
         assert_eq!(plugs[0].drain, 0);
         let plug = plugs[0].mesh.clone().expect("a plug");
@@ -662,7 +662,7 @@ fn a_drawn_region_stays_solid_where_it_was_drawn() {
                 ..HollowRequest::default()
             },
         );
-        assert!(drawn.stats.removed_voxels < plain.stats.removed_voxels);
+        assert!(drawn.counts.cavity_cells < plain.counts.cavity_cells);
         let HollowResult::Preview { cavity, .. } = &drawn.result else {
             panic!("preview");
         };
@@ -752,9 +752,9 @@ fn a_drawn_region_on_a_real_model() {
             &scene,
             leaf,
             HollowRequest {
-                settings: HollowSettings {
-                    wall_thickness_mm: 2.0 + 0.1 * (round + 1) as f32,
-                    ..HollowSettings::default()
+                settings: CavityPlan {
+                    wall_mm: 2.0 + 0.1 * (round + 1) as f32,
+                    ..CavityPlan::default()
                 },
                 prepared: Some(plain.prepared.clone()),
                 ..HollowRequest::default()
@@ -766,9 +766,9 @@ fn a_drawn_region_on_a_real_model() {
             &scene,
             leaf,
             HollowRequest {
-                settings: HollowSettings {
-                    wall_thickness_mm: 2.0 + 0.1 * (round + 1) as f32,
-                    ..HollowSettings::default()
+                settings: CavityPlan {
+                    wall_mm: 2.0 + 0.1 * (round + 1) as f32,
+                    ..CavityPlan::default()
                 },
                 solid_areas: vec![WorldSolidArea::Lasso(region.clone())],
                 prepared: Some(plain.prepared.clone()),
@@ -790,7 +790,7 @@ fn a_drawn_region_on_a_real_model() {
             .fold(f32::MIN, f32::max);
         println!(
             "{path}: session + first preview {first:?}; preview {plain_ms:?}, with the region {drawn_ms:?}; removed voxels {} -> {}; deepest into the region {deepest:.3} mm",
-            again.stats.removed_voxels, drawn.stats.removed_voxels
+            again.counts.cavity_cells, drawn.counts.cavity_cells
         );
     }
 }
@@ -887,7 +887,7 @@ fn drawn_regions_leave_the_cavity_closed() {
         let HollowResult::Preview { cavity, .. } = &drawn.result else {
             panic!("preview");
         };
-        let defects = bread_hollow_engine::topology::edge_manifold_defects(&as_engine(cavity));
+        let defects = bread_hollow_engine::topology::edge_defects(&as_engine(cavity));
         if !defects.is_clean() {
             open += 1;
             println!("OPEN attempt {attempt}: {defects:?} region {region:?}");
@@ -910,7 +910,7 @@ fn a_real_model_hollows_without_regions() {
     }
     println!(
         "source defects: {:?}",
-        bread_hollow_engine::topology::edge_manifold_defects(&as_engine(&mesh))
+        bread_hollow_engine::topology::edge_defects(&as_engine(&mesh))
     );
     let (scene, leaf) = scene_with(mesh, Transform3D::Identity);
     let preview = run(&scene, leaf, HollowRequest::default());
@@ -918,7 +918,7 @@ fn a_real_model_hollows_without_regions() {
         let engine = as_engine(cavity);
         println!(
             "cavity defects: {:?}",
-            bread_hollow_engine::topology::edge_manifold_defects(&engine)
+            bread_hollow_engine::topology::edge_defects(&engine)
         );
         let mut count = std::collections::HashMap::new();
         for t in &engine.triangles {
@@ -936,7 +936,7 @@ fn a_real_model_hollows_without_regions() {
                 );
             }
         }
-        println!("voxel {:?}", preview.stats.grid);
+        println!("voxel {:?}", preview.counts.grid);
     }
     match start_hollow(
         &scene,
@@ -964,7 +964,7 @@ fn overlapping_parts_of_real_models() {
     };
     for path in paths.split('|') {
         let mesh = as_engine(&read_binary_stl(path));
-        let (_, parts) = bread_hollow_engine::topology::face_shells(&mesh);
+        let (_, parts) = bread_hollow_engine::topology::corner_pieces(&mesh);
         println!("{path}: {parts} parts…");
         let started = std::time::Instant::now();
         let joined = bread_hollow_engine::overlap::joined_parts(&mesh);
@@ -990,17 +990,18 @@ fn narrowest_cavity_on_real_models() {
     };
     for path in paths.split('|') {
         let mesh = as_engine(&read_binary_stl(path));
-        let session = Session::build(mesh, &GridRequest::default(), None, Control::none()).unwrap();
+        let session =
+            HollowModel::prepare(mesh, &GridAsk::default(), None, Control::none()).unwrap();
         for width in [0.0, 2.0] {
-            let settings = HollowSettings {
-                min_cavity_width_mm: width,
-                ..HollowSettings::default()
+            let settings = CavityPlan {
+                min_channel_mm: width,
+                ..CavityPlan::default()
             };
             let started = std::time::Instant::now();
-            let preview = session.preview(&settings, Control::none()).unwrap();
+            let preview = session.show(&settings, Control::none()).unwrap();
             println!(
                 "{path}: width {width}: cavity {:.1} mm3 in {:.2} s",
-                preview.stats.cavity_volume_mm3,
+                preview.counts.cavity_volume_mm3,
                 started.elapsed().as_secs_f64()
             );
         }
@@ -1010,8 +1011,8 @@ fn narrowest_cavity_on_real_models() {
 /// A hollow as a file brings it (#447): a sphere and its cavity, facing in,
 /// with nothing recorded of how it was made.
 fn imported_hollow_leaf_mesh() -> IndexedMesh {
-    let outer = bread_hollow_engine::shapes::icosphere(15.0, 3);
-    let mut inner = bread_hollow_engine::shapes::icosphere(13.0, 3);
+    let outer = bread_hollow_engine::shapes::sphere(15.0, 3);
+    let mut inner = bread_hollow_engine::shapes::sphere(13.0, 3);
     for tri in &mut inner.triangles {
         tri.swap(1, 2);
     }
@@ -1041,7 +1042,7 @@ fn a_drain_is_drilled_into_an_imported_hollow_under_a_stretch() {
     let probe = DrillProbe::new(&mesh, &world).unwrap();
     assert!(probe.is_closed());
     let report = probe.report(&world, &drain).unwrap();
-    assert!(report.reaches_cavity, "{report:?}");
+    assert!(report.opens, "{report:?}");
     let out = start_drill_mesh(mesh.clone(), &world, vec![drain], None)
         .unwrap()
         .join()
@@ -1063,7 +1064,7 @@ fn a_drain_is_drilled_into_an_imported_hollow_under_a_stretch() {
         .unwrap()
         .join()
         .unwrap();
-    assert!(!none.drains[0].reaches_cavity);
+    assert!(!none.drains[0].opens);
     assert_eq!(none.mesh, *mesh);
 }
 
@@ -1147,10 +1148,10 @@ fn drilling_a_real_hollow_against_hollowing_it_again() {
         panic!("apply");
     };
     let hollow = Arc::new(hollow.clone());
-    let settings = HollowSettings::default();
+    let settings = CavityPlan::default();
     println!(
         "engine on its cavity: {:?}",
-        plain.prepared.drain_report(&world, &settings, &drain)
+        plain.prepared.check_drain(&world, &settings, &drain)
     );
     let probe = Arc::new(DrillProbe::new(&hollow, &world).unwrap());
     println!("drill on the hollow: {:?}", probe.report(&world, &drain));
@@ -1172,14 +1173,14 @@ fn drilling_a_real_hollow_against_hollowing_it_again() {
         );
         println!(
             "shells {}",
-            bread_hollow_engine::topology::edge_components(target.mesh()).1
+            bread_hollow_engine::topology::edge_pieces(target.mesh()).1
         );
         let start = bread_hollow_engine::Vec3::new(low[0], low[1], low[2] - 0.3);
         let up = bread_hollow_engine::Vec3::new(0.0, 0.0, 1.0);
         let source = as_engine(&mesh);
         let hits = |m: &bread_hollow_engine::IndexedMesh| {
-            bread_hollow_engine::bvh::Bvh::build(m)
-                .ray_hit_distances_closed(m, start, up)
+            bread_hollow_engine::surface::Surface::new(m)
+                .distances(start, up)
                 .iter()
                 .map(|t| (t * 100.0).round() / 100.0)
                 .collect::<Vec<_>>()
@@ -1226,11 +1227,9 @@ fn drilling_a_real_hollow_against_hollowing_it_again() {
         let hole = WorldDrain::new(centre, n.map(|c| -c / len), 1.5);
         let e = plain
             .prepared
-            .drain_report(&world, &settings, &hole)
-            .is_some_and(|r| r.reaches_cavity);
-        let d = probe
-            .report(&world, &hole)
-            .is_some_and(|r| r.reaches_cavity);
+            .check_drain(&world, &settings, &hole)
+            .is_some_and(|r| r.opens);
+        let d = probe.report(&world, &hole).is_some_and(|r| r.opens);
         match (e, d) {
             (true, true) => {
                 agree += 1;
@@ -1261,9 +1260,9 @@ fn drilling_a_real_hollow_against_hollowing_it_again() {
         println!(
             "round {round}: hollow again {:.0} ms (reaches {}), drill {:.0} ms (reaches {}), {:.1}x",
             rehollow.as_secs_f64() * 1e3,
-            drains[0].reaches_cavity,
+            drains[0].opens,
             drill.as_secs_f64() * 1e3,
-            drilled.drains[0].reaches_cavity,
+            drilled.drains[0].opens,
             rehollow.as_secs_f64() / drill.as_secs_f64(),
         );
     }

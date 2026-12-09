@@ -11,6 +11,7 @@ members = [
     "libs/3mf",
     "libs/app-paths",
     "libs/arrange",
+    "libs/geometry",
     "libs/calibration",
     "libs/cut",
     "libs/mesh-core",
@@ -34,20 +35,13 @@ members = [
     "libs/sla-formats",
     "libs/sla-formats-uvtools",
     "libs/structure",
+    "libs/supports",
     "libs/sc-geom",
     "libs/sc-geom/engine-base",
-    "libs/sc-geom/surface-analysis",
     "libs/sc-geom/islands",
     "libs/sc-geom/hollow-engine",
     "libs/sc-geom/hollow-session",
     "libs/sc-geom/sc-geom-transport-inprocess",
-    "libs/sc-geom/support-bracing",
-    "libs/sc-geom/support-geom",
-    "libs/sc-geom/support-mesh",
-    "libs/sc-geom/support-model",
-    "libs/sc-geom/support-pipeline",
-    "libs/sc-geom/support-placement",
-    "libs/sc-geom/support-session",
 ]
 
 exclude = ["libs/vendor/retina"]
@@ -87,6 +81,7 @@ incremental = true
 sc-3mf = { path = "libs/3mf", version = "0.2.0" }
 sc-app-paths = { path = "libs/app-paths", version = "0.2.0" }
 bread-arrange = { path = "libs/arrange", version = "0.1.0" }
+bread-geometry = { path = "libs/geometry", version = "0.1.0" }
 bread-lys = { path = "libs/lys", version = "0.1.0" }
 sc-mesh-core = { path = "libs/mesh-core", version = "0.2.0" }
 sc-mesh-fixtures = { path = "libs/mesh-fixtures", version = "0.2.0" }
@@ -115,14 +110,13 @@ bread-structure = { path = "libs/structure", version = "0.1.0" }
 
 sc-geom = { path = "libs/sc-geom", version = "0.0.2" }
 bread-engine-base = { path = "libs/sc-geom/engine-base", version = "0.1.0" }
-bread-surface-analysis = { path = "libs/sc-geom/surface-analysis", version = "0.1.0" }
 bread-islands = { path = "libs/sc-geom/islands", version = "0.1.0" }
 
 # The GUI's own crates, split from `apps/slicer-gui` so that an edit rebuilds
 # less of it (#361).
-bread-gui-base = { path = "apps/slicer-gui/crates/base", version = "0.5.0-beta.4" }
-bread-gui-render = { path = "apps/slicer-gui/crates/render", version = "0.5.0-beta.4" }
-bread-gui-ui = { path = "apps/slicer-gui/crates/ui", version = "0.5.0-beta.4" }
+bread-gui-base = { path = "apps/slicer-gui/crates/base", version = "0.5.0-beta.5" }
+bread-gui-render = { path = "apps/slicer-gui/crates/render", version = "0.5.0-beta.5" }
+bread-gui-ui = { path = "apps/slicer-gui/crates/ui", version = "0.5.0-beta.5" }
 
 # Slint's default feature set minus FemtoVG renderer. One spec for every GUI
 # crate, so the generated interface and the code that drives it agree.

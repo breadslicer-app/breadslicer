@@ -5,8 +5,8 @@
 
 use sc_print_primitives::PrinterId;
 
+use super::any_printer::any_printer_id;
 use super::calibration_target::CalibrationTarget;
-use super::generic_machine::generic_printer_id;
 use super::material_profile::MaterialProfile;
 
 fn printer_id(raw: &str) -> PrinterId {
@@ -16,7 +16,7 @@ fn printer_id(raw: &str) -> PrinterId {
 #[test]
 fn from_printer_maps_the_generic_id_to_generic() {
     assert_eq!(
-        CalibrationTarget::from_printer(generic_printer_id()),
+        CalibrationTarget::from_printer(any_printer_id()),
         CalibrationTarget::Generic,
     );
 }
@@ -40,23 +40,20 @@ fn printer_payload_is_never_the_generic_id() {
     // Both public constructors normalise the generic id, so a
     // `Printer` carrying it cannot be built.
     assert_eq!(
-        CalibrationTarget::try_from(String::from("generic-machine")).unwrap(),
+        CalibrationTarget::try_from(String::from("any-printer")).unwrap(),
         CalibrationTarget::Generic,
     );
     assert_eq!(
-        CalibrationTarget::from(printer_id("generic-machine")),
+        CalibrationTarget::from(printer_id("any-printer")),
         CalibrationTarget::Generic,
     );
-    assert_eq!(
-        CalibrationTarget::Generic.printer_id(),
-        generic_printer_id()
-    );
+    assert_eq!(CalibrationTarget::Generic.printer_id(), any_printer_id());
 }
 
 #[test]
 fn as_str_and_display_are_the_slug() {
-    assert_eq!(CalibrationTarget::Generic.as_str(), "generic-machine");
-    assert_eq!(CalibrationTarget::Generic.to_string(), "generic-machine");
+    assert_eq!(CalibrationTarget::Generic.as_str(), "any-printer");
+    assert_eq!(CalibrationTarget::Generic.to_string(), "any-printer");
     let printer = CalibrationTarget::from_printer(&printer_id("printer-a"));
     assert_eq!(printer.as_str(), "printer-a");
     assert_eq!(printer.to_string(), "printer-a");
@@ -78,7 +75,7 @@ fn generic_sorts_before_printers() {
     targets.sort();
 
     let slugs: Vec<&str> = targets.iter().map(CalibrationTarget::as_str).collect();
-    assert_eq!(slugs, ["generic-machine", "aaa-printer", "zzz-printer"]);
+    assert_eq!(slugs, ["any-printer", "aaa-printer", "zzz-printer"]);
 }
 
 const MATERIAL_WITH_GENERIC_BLOCK: &str = r#"
@@ -96,7 +93,7 @@ profile_version = "1.0.0"
 [per_printer."printer-a"]
 normal_exposure_sec = 2.5
 
-[per_printer."generic-machine"]
+[per_printer."any-printer"]
 normal_exposure_sec = 4.0
 "#;
 
@@ -121,10 +118,7 @@ fn a_generic_key_round_trips_through_toml() {
     );
 
     let written = toml_edit::ser::to_string_pretty(&parsed).unwrap();
-    assert!(
-        written.contains("[per_printer.generic-machine]"),
-        "{written}"
-    );
+    assert!(written.contains("[per_printer.any-printer]"), "{written}");
     assert!(written.contains("[per_printer.printer-a]"), "{written}");
     let reparsed: MaterialProfile = toml_edit::de::from_str(&written).unwrap();
     assert_eq!(reparsed, parsed);

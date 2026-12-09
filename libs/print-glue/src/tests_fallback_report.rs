@@ -38,7 +38,7 @@ z_step_mm = 0.01
 /// requires, and nothing else: every optional value falls back.
 const BARE_MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -62,7 +62,7 @@ retract_speed_mm_min = 150.0
 /// The same resin, with the density its vendor publishes.
 const MATERIAL_WITH_PHYSICAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -90,7 +90,7 @@ retract_speed_mm_min = 150.0
 /// The same resin again, published with only the vat figure.
 const MATERIAL_WITH_LIQUID_DENSITY_ONLY_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -117,7 +117,7 @@ retract_speed_mm_min = 150.0
 /// The same resin with every optional value calibrated.
 const FULLY_CALIBRATED_MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -156,7 +156,7 @@ bottom_light_pwm = 60.0
 /// instead of per printer.
 const MATERIAL_WITH_DEFAULTS_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"

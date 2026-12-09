@@ -178,8 +178,8 @@ mod tests {
 
     #[test]
     fn bare_slug_parses_as_a_material_id() {
-        match "sirayatech-blu".parse::<MaterialProfileRef>().unwrap() {
-            MaterialProfileRef::Id(id) => assert_eq!(id.as_str(), "sirayatech-blu"),
+        match "testcorp-blu".parse::<MaterialProfileRef>().unwrap() {
+            MaterialProfileRef::Id(id) => assert_eq!(id.as_str(), "testcorp-blu"),
             other => panic!("expected an id, got {other:?}"),
         }
     }

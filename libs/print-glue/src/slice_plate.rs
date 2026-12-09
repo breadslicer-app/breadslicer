@@ -540,6 +540,20 @@ pub fn schedule_for_selection(
         .clone())
 }
 
+/// The engine input slicing `scene` with this selection would use, without
+/// slicing: its layers, screen and height, as [`slice_plate`] resolves them.
+pub fn plate_profile(
+    scene: &Scene,
+    printer: &PrinterProfile,
+    material: &EffectiveMaterial,
+    params: &SlicingParams,
+) -> Result<SliceProfile, UnsliceableSelection> {
+    let scale = resolve_scale_compensation(printer, material);
+    let compensated = compensated_heights(scene, scale);
+    let scene = compensated.as_ref().unwrap_or(scene);
+    profile_for(scene, printer, material, params)
+}
+
 fn profile_for(
     scene: &Scene,
     printer: &PrinterProfile,

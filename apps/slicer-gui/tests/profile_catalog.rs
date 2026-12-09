@@ -78,7 +78,7 @@ fn write_printer(
          y = false\n\
          \n\
          [capabilities]\n\
-         output_formats = [{{ format = \"aff\", version = \"pm3\" }}]\n\
+         output_formats = [{{ format = \"anycubic_binary\", version = \"pm3\" }}]\n\
          supports_grayscale = true\n\
          two_stage_lift = false\n\
          has_camera = false\n\
@@ -343,7 +343,7 @@ fn the_declared_output_formats_are_captured_from_the_profile() {
     let catalog = catalog_from(None, bundled.path());
     let declared: Vec<_> = catalog.printers()[0].output_formats.iter().collect();
     assert_eq!(declared.len(), 1);
-    assert_eq!(declared[0].format, FormatKind::Aff);
+    assert_eq!(declared[0].format, FormatKind::AnycubicBinary);
     assert_eq!(
         declared[0].version.as_ref().map(NonEmptyString::as_str),
         Some("pm3"),
@@ -754,7 +754,7 @@ fn coverage_falls_back_to_generic_from_the_base_or_the_extension() {
         "Brand",
         "Base Generic",
         "other",
-        &["generic-machine"],
+        &["any-printer"],
     );
     write_material(
         bundled.path(),
@@ -764,7 +764,7 @@ fn coverage_falls_back_to_generic_from_the_base_or_the_extension() {
         "other",
         &[],
     );
-    write_material_extension(user.path(), "ext-generic", &["generic-machine"]);
+    write_material_extension(user.path(), "ext-generic", &["any-printer"]);
 
     let catalog = catalog_from(Some(user.path()), bundled.path());
     let unmatched = printer_id("printer-z");
@@ -794,13 +794,13 @@ fn coverage_of_the_generic_printer_itself_is_specific() {
         "Brand",
         "Resin",
         "other",
-        &["generic-machine"],
+        &["any-printer"],
     );
 
     let catalog = catalog_from(None, bundled.path());
     let entry = &catalog.materials()[0];
     assert_eq!(
-        coverage(entry, None, Some(&printer_id("generic-machine"))),
+        coverage(entry, None, Some(&printer_id("any-printer"))),
         CalibrationCoverage::Specific
     );
 }
@@ -814,7 +814,7 @@ fn coverage_without_a_printer_only_the_generic_block_applies() {
         "Brand",
         "With Generic",
         "other",
-        &["generic-machine"],
+        &["any-printer"],
     );
     write_material(
         bundled.path(),
@@ -914,9 +914,9 @@ fn indices_locate_entries_by_id() {
 }
 
 #[test]
-fn first_run_default_prefers_the_generic_machine() {
+fn first_run_default_prefers_the_any_printer_profile() {
     let bundled = tempfile::tempdir().unwrap();
-    // The generic machine sorts last by (manufacturer, name) here, so a
+    // The any-printer sorts last by (manufacturer, name) here, so a
     // preference for it cannot be a sort-order accident.
     write_printer(
         bundled.path(),
@@ -928,9 +928,9 @@ fn first_run_default_prefers_the_generic_machine() {
     );
     write_printer(
         bundled.path(),
-        "generic-machine",
+        "any-printer",
         "Generic",
-        "Generic Machine",
+        "Any Printer",
         (120.0, 68.0, 130.0),
         None,
     );
@@ -938,7 +938,7 @@ fn first_run_default_prefers_the_generic_machine() {
     let catalog = catalog_from(None, bundled.path());
     assert_eq!(
         catalog.first_run_default_printer(),
-        Some(printer_id("generic-machine"))
+        Some(printer_id("any-printer"))
     );
 }
 
@@ -982,9 +982,9 @@ fn effective_default_prefers_the_explicit_choice() {
     let bundled = tempfile::tempdir().unwrap();
     write_printer(
         bundled.path(),
-        "generic-machine",
+        "any-printer",
         "Generic",
-        "Generic Machine",
+        "Any Printer",
         (120.0, 68.0, 130.0),
         None,
     );
@@ -1010,9 +1010,9 @@ fn effective_default_falls_back_to_the_first_run_default_when_unset() {
     let bundled = tempfile::tempdir().unwrap();
     write_printer(
         bundled.path(),
-        "generic-machine",
+        "any-printer",
         "Generic",
-        "Generic Machine",
+        "Any Printer",
         (120.0, 68.0, 130.0),
         None,
     );
@@ -1020,7 +1020,7 @@ fn effective_default_falls_back_to_the_first_run_default_when_unset() {
     let catalog = catalog_from(None, bundled.path());
     assert_eq!(
         catalog.effective_default_printer(None),
-        Some(printer_id("generic-machine"))
+        Some(printer_id("any-printer"))
     );
 }
 

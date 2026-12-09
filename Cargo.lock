@@ -776,8 +776,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bread-geometry"
+version = "0.1.0"
+dependencies = [
+ "ahash",
+ "rayon",
+]
+
+[[package]]
 name = "bread-gui-base"
-version = "0.5.0-beta.4"
+version = "0.5.0-beta.5"
 dependencies = [
  "sc-app-paths",
  "slint",
@@ -787,9 +795,10 @@ dependencies = [
 
 [[package]]
 name = "bread-gui-render"
-version = "0.5.0-beta.4"
+version = "0.5.0-beta.5"
 dependencies = [
  "anyhow",
+ "bread-geometry",
  "bread-gui-base",
  "bread-gui-ui",
  "bytemuck",
@@ -819,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "bread-gui-ui"
-version = "0.5.0-beta.4"
+version = "0.5.0-beta.5"
 dependencies = [
  "slint",
  "slint-build",
@@ -831,6 +840,7 @@ version = "0.0.1"
 dependencies = [
  "ahash",
  "bread-engine-base",
+ "bread-geometry",
  "manifold-rust",
  "rayon",
  "serde_json",
@@ -852,8 +862,8 @@ dependencies = [
 name = "bread-islands"
 version = "0.1.0"
 dependencies = [
+ "bread-geometry",
  "rayon",
- "serde",
 ]
 
 [[package]]
@@ -886,6 +896,7 @@ dependencies = [
  "futures-util",
  "if-addrs",
  "image",
+ "md-5",
  "openh264",
  "retina",
  "serde_json",
@@ -929,148 +940,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "bread-support-bracing"
+name = "bread-supports"
 version = "0.1.0"
 dependencies = [
- "ahash",
- "bread-support-geom",
- "bread-support-model",
- "bread-support-placement",
- "earcutr",
- "glam",
- "i_float",
- "i_overlay",
- "indexmap",
- "rayon",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "bread-support-geom"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "earcutr",
- "glam",
- "i_float",
- "i_overlay",
- "indexmap",
- "rayon",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "bread-support-mesh"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "bread-support-geom",
- "bread-support-model",
- "earcutr",
- "glam",
- "i_float",
- "i_overlay",
- "indexmap",
- "rayon",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "bread-support-model"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "bread-support-geom",
- "earcutr",
- "glam",
- "i_float",
- "i_overlay",
- "indexmap",
- "rayon",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "bread-support-pipeline"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "bread-engine-base",
+ "bread-geometry",
  "bread-islands",
- "bread-support-bracing",
- "bread-support-geom",
- "bread-support-mesh",
- "bread-support-model",
- "bread-support-placement",
- "bread-surface-analysis",
- "earcutr",
- "glam",
- "i_float",
- "i_overlay",
- "indexmap",
- "rayon",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "bread-support-placement"
-version = "0.1.0"
-dependencies = [
- "ahash",
- "bread-engine-base",
- "bread-islands",
- "bread-support-geom",
- "bread-support-model",
- "bread-surface-analysis",
- "earcutr",
- "glam",
- "i_float",
- "i_overlay",
- "indexmap",
- "rayon",
- "serde",
- "serde_json",
- "smallvec",
-]
-
-[[package]]
-name = "bread-support-session"
-version = "0.0.1"
-dependencies = [
- "ahash",
+ "bread-review",
  "bread-structure",
- "bread-support-bracing",
- "bread-support-geom",
- "bread-support-mesh",
- "bread-support-model",
- "bread-support-pipeline",
- "bread-support-placement",
- "indexmap",
+ "earcutr",
+ "i_overlay",
  "rayon",
  "sc-geom-transport-inprocess",
  "sc-mesh-core",
- "sc-mesh-formats",
+ "sc-mesh-fixtures",
  "sc-scene",
+ "sc-sl1cer",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "bread-surface-analysis"
-version = "0.1.0"
-dependencies = [
- "rayon",
- "serde",
 ]
 
 [[package]]
@@ -3595,8 +3481,6 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -6205,7 +6089,7 @@ name = "sc-geom"
 version = "0.0.2"
 dependencies = [
  "bread-hollow-session",
- "bread-support-session",
+ "bread-supports",
  "sc-geom-transport-inprocess",
 ]
 
@@ -6431,20 +6315,15 @@ dependencies = [
 
 [[package]]
 name = "sc-slicer-cli"
-version = "0.5.0-beta.4"
+version = "0.5.0-beta.5"
 dependencies = [
  "anyhow",
  "assert_cmd",
  "bpaf",
+ "bread-geometry",
  "bread-orient",
  "bread-review",
  "bread-sla-formats-uvtools",
- "bread-support-bracing",
- "bread-support-geom",
- "bread-support-mesh",
- "bread-support-model",
- "bread-support-pipeline",
- "bread-support-placement",
  "mimalloc",
  "png 0.18.1",
  "predicates",
@@ -6469,7 +6348,7 @@ dependencies = [
 
 [[package]]
 name = "sc-slicer-gui"
-version = "0.5.0-beta.4"
+version = "0.5.0-beta.5"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -6663,7 +6542,6 @@ version = "1.0.151"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
 dependencies = [
- "indexmap",
  "itoa",
  "memchr",
  "serde",

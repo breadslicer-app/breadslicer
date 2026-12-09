@@ -1,0 +1,33 @@
+[package]
+name = "bread-supports"
+version = "0.1.0"
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+authors = ["SynrgStudio"]
+description = "Breadslicer's support engine: supports as paths from a contact to what holds them, their meshes, rafts and saved documents."
+categories = ["graphics"]
+keywords = ["3d", "resin", "slicer", "supports"]
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bread-geometry = { path = "../geometry" }
+bread-islands = { path = "../sc-geom/islands" }
+bread-review.workspace = true
+bread-structure = { path = "../structure" }
+earcutr = "0.5.0"
+i_overlay = "9.1.0"
+rayon.workspace = true
+sc-geom-transport-inprocess = { path = "../sc-geom/sc-geom-transport-inprocess" }
+sc-mesh-core = { path = "../mesh-core" }
+sc-sl1cer.workspace = true
+sc-scene = { path = "../scene" }
+serde.workspace = true
+# Saved sets come back bit for bit: a document reopened is the very set
+# saved (#287 compares them).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[dev-dependencies]
+sc-mesh-fixtures.workspace = true

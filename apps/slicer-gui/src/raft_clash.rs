@@ -5,14 +5,14 @@
 
 //! A model standing lower than the top of the supports' raft (#131).
 //!
-//! The raft (its plate and crenelated wall) takes the first layers above the
+//! The raft (its plate and wall) takes the first layers above the
 //! build plate, and it is cleared around a model that stands in it: the
 //! model's first layers share the raft's, and the supports, which start on
 //! the raft, never reach what the model overhangs there. The Supports tab
 //! warns on Generate and offers to lift the models clear of the raft or to
 //! turn the raft off; the Review card offers the same for a slice.
 
-use sc_geom::supports::{SupportOptions, recommended_lift_mm};
+use sc_geom::supports::{SupportSettings, recommended_lift_mm};
 use sc_mesh_spatial::SceneSpatial;
 use sc_scene::NodeId;
 use sc_scene_edit::SceneEdit;
@@ -42,7 +42,7 @@ const TOLERANCE_MM: f64 = 1e-6;
 /// above the plate (`None` without a model). `None` when there is no raft
 /// or the models stand above it.
 pub(crate) fn raft_clash(
-    options: &SupportOptions,
+    options: &SupportSettings,
     layer_height_mm: f64,
     lowest_model_mm: Option<f64>,
 ) -> Option<RaftClash> {
@@ -63,7 +63,7 @@ pub(crate) fn raft_clash(
 /// generator's default support lift (or a higher configured one), never
 /// below the last layer of a raft built with `options` in layers of
 /// `layer_height_mm`.
-pub(crate) fn support_lift_mm(options: &SupportOptions, layer_height_mm: f64) -> f64 {
+pub(crate) fn support_lift_mm(options: &SupportSettings, layer_height_mm: f64) -> f64 {
     recommended_lift_mm(Some(options.lift_mm()))
         .max(options.raft_layers(layer_height_mm) as f64 * layer_height_mm)
 }
@@ -171,25 +171,26 @@ mod raft_clash_tests {
 
     #[test]
     fn a_model_on_the_plate_clashes_with_the_default_raft() {
-        // The default raft is of lines (#435): 0.6 mm, 12 layers of 0.05 mm.
-        let lines = SupportOptions::default();
+        // The default raft is of lines (#435): 0.5 mm, 10 layers of 0.05 mm.
+        let lines = SupportSettings::default();
         let clash = raft_clash(&lines, 0.05, Some(0.0)).expect("in the raft");
-        assert_eq!(clash.layers, 12);
-        assert!((clash.raft_top_mm - 0.6).abs() < 1e-9);
-        // A solid one: plate 0.5 mm plus wall 0.35 mm, 17 layers of 0.05 mm,
-        // 9 of 0.1 mm.
-        let options = SupportOptions {
+        assert_eq!(clash.layers, 10);
+        assert!((clash.raft_top_mm - 0.5).abs() < 1e-9);
+        // A solid one, 0.8 mm thick, stands its supports on a slab of twice
+        // that: 32 layers of 0.05 mm, 16 of 0.1 mm.
+        let options = SupportSettings {
             raft: RaftMode::Solid,
+            raft_thickness_mm: 0.8,
             ..Default::default()
         };
         let clash = raft_clash(&options, 0.05, Some(0.0)).expect("in the raft");
-        assert_eq!(clash.layers, 17);
-        assert!((clash.raft_top_mm - 0.85).abs() < 1e-9);
+        assert_eq!(clash.layers, 32);
+        assert!((clash.raft_top_mm - 1.6).abs() < 1e-9);
         // Not just above the raft: the default support lift, room for the
         // supports under the model.
         assert_eq!(clash.lift_to_mm, DEFAULT_SUPPORT_LIFT_MM);
         let coarse = raft_clash(&options, 0.1, Some(0.3)).expect("still in the raft");
-        assert_eq!(coarse.layers, 9);
+        assert_eq!(coarse.layers, 16);
         assert_eq!(coarse.lift_to_mm, DEFAULT_SUPPORT_LIFT_MM);
         // Above the raft but below the support lift: no warning.
         assert_eq!(raft_clash(&options, 0.05, Some(2.0)), None);
@@ -197,26 +198,26 @@ mod raft_clash_tests {
 
     #[test]
     fn a_model_above_the_raft_or_no_raft_is_clear() {
-        let options = SupportOptions {
+        let options = SupportSettings {
             raft: RaftMode::Solid,
             ..Default::default()
         };
-        assert_eq!(raft_clash(&options, 0.05, Some(0.85)), None);
+        // The default solid raft's slab is 1 mm.
+        assert_eq!(raft_clash(&options, 0.05, Some(1.1)), None);
         assert_eq!(raft_clash(&options, 0.05, Some(5.0)), None);
         assert_eq!(raft_clash(&options, 0.05, None), None);
-        let off = SupportOptions {
+        let off = SupportSettings {
             raft: RaftMode::Off,
             ..Default::default()
         };
         assert_eq!(raft_clash(&off, 0.05, Some(0.0)), None);
-        let thin = SupportOptions {
-            raft_wall: false,
-            ..options.clone()
-        };
-        assert_eq!(raft_clash(&thin, 0.05, Some(0.6)), None);
         assert_eq!(
-            raft_clash(&thin, 0.05, Some(0.4)).map(|c| c.layers),
-            Some(10)
+            raft_clash(&options, 0.05, Some(0.6)).map(|c| c.layers),
+            Some(20)
+        );
+        assert_eq!(
+            raft_clash(&options, 0.05, Some(0.4)).map(|c| c.layers),
+            Some(20)
         );
     }
 
@@ -244,7 +245,7 @@ mod raft_clash_tests {
         let mut spatial = SceneSpatial::from_graph(scene);
         let lowest = lowest_model_mm(&spatial, None).expect("three models");
         assert!(lowest.abs() < 1e-6, "{lowest}");
-        let edit = lift_edit(&spatial, 0.85, 5.0, None).expect("models to lift");
+        let edit = lift_edit(&spatial, 0.9, 5.0, None).expect("models to lift");
         let SceneEdit::Compound(edits) = &edit else {
             panic!("two models lifted in one step: {edit:?}");
         };
@@ -260,7 +261,7 @@ mod raft_clash_tests {
         assert!((bottoms[1] - 5.0).abs() < 1e-5, "{bottoms:?}");
         assert!((bottoms[2] - 4.0).abs() < 1e-5, "{bottoms:?}");
         assert!(
-            lift_edit(&spatial, 0.85, 5.0, None).is_none(),
+            lift_edit(&spatial, 0.9, 5.0, None).is_none(),
             "nothing left to lift"
         );
     }

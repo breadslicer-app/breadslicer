@@ -199,7 +199,7 @@ mod decide_re_slice_tests {
     fn params() -> SliceParams {
         SliceParams {
             printer: PrinterId::new("elegoo-saturn-4-ultra").expect("valid id"),
-            resin: MaterialId::new("standard-405").expect("valid id"),
+            resin: MaterialId::new("generic-standard").expect("valid id"),
             first_layer_height: Some(PositiveFiniteMm::new(0.05).expect("valid length")),
             adaptive_layers: None,
             aa_level: AaLevel::Off,
@@ -288,7 +288,7 @@ mod decide_re_slice_tests {
     fn a_different_resin_is_a_change() {
         let held = params();
         let current = SliceParams {
-            resin: MaterialId::new("abs-like-405").expect("valid id"),
+            resin: MaterialId::new("generic-abs-like").expect("valid id"),
             ..params()
         };
         assert_eq!(
@@ -395,7 +395,7 @@ mod for_selection_tests {
     }
 
     fn resin() -> MaterialId {
-        MaterialId::new("standard-405").expect("valid id")
+        MaterialId::new("generic-standard").expect("valid id")
     }
 
     fn geometry() -> SceneRevision {

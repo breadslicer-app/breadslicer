@@ -1,7 +1,7 @@
 use super::*;
-use crate::bvh::point_triangle_distance;
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::shapes::{icosphere, merged, tessellated_box};
+use crate::shapes::{merged, sphere, tessellated_box};
+use bread_geometry::nearest_on_triangle;
 
 fn session(mesh: IndexedMesh, voxel_mm: f32) -> Volume {
     Volume::build(mesh, voxel_mm, Control::none()).unwrap()
@@ -32,8 +32,13 @@ fn finned_block() -> IndexedMesh {
 fn brute_distance(mesh: &IndexedMesh, p: Vec3) -> f32 {
     (0..mesh.triangle_count() as u32)
         .map(|f| {
-            let [a, b, c] = mesh.tri_positions(f);
-            point_triangle_distance(p, a, b, c)
+            let [a, b, c] = mesh.corners_of(f);
+            {
+                let w = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+                let q = nearest_on_triangle(w(p), [w(a), w(b), w(c)]);
+                let e = [q[0] - w(p)[0], q[1] - w(p)[1], q[2] - w(p)[2]];
+                (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt() as f32
+            }
         })
         .fold(f32::INFINITY, f32::min)
 }
@@ -42,19 +47,19 @@ fn brute_distance(mesh: &IndexedMesh, p: Vec3) -> f32 {
 fn the_nearest_triangle_matches_a_full_scan() {
     let mesh = finned_block();
     let session = session(mesh.clone(), 0.65);
-    let bvh = session.source_bvh();
+    let tree = session.source_surface();
     let grid = session.grid();
-    for i in (0..grid.cell_count()).step_by(97) {
+    for i in (0..grid.len()).step_by(97) {
         let (x, y, z) = grid.coords(i);
-        let p = grid.center_world(x, y, z);
+        let p = grid.center(x, y, z);
         let expected = brute_distance(&mesh, p);
-        let found = bvh.nearest_distance(&mesh, p, 1e6).unwrap();
+        let found = tree.nearest(p, 1e6).unwrap();
         assert!(
             (found - expected).abs() < 1e-5,
             "{p:?}: {found} vs {expected}"
         );
         if expected > 0.5 {
-            assert_eq!(bvh.nearest_distance(&mesh, p, expected - 0.1), None);
+            assert_eq!(tree.nearest(p, expected - 0.1), None);
         }
     }
 }
@@ -64,7 +69,7 @@ fn the_nearest_triangle_matches_a_full_scan() {
 #[test]
 fn every_voxel_within_the_band_is_exact() {
     for (name, mesh, voxel) in [
-        ("sphere", icosphere(20.0, 3), 0.65),
+        ("sphere", sphere(20.0, 3), 0.65),
         ("turned cube", turned_cube(), 0.65),
         ("finned block", finned_block(), 0.4),
     ] {
@@ -76,7 +81,7 @@ fn every_voxel_within_the_band_is_exact() {
         let mut exact = 0;
         for (i, _) in solid.iter().enumerate().filter(|(_, s)| **s) {
             let (x, y, z) = grid.coords(i);
-            let truth = brute_distance(&mesh, grid.center_world(x, y, z)) / voxel;
+            let truth = brute_distance(&mesh, grid.center(x, y, z)) / voxel;
             let got = walls.dist[i];
             if truth <= band {
                 assert!(
@@ -108,7 +113,7 @@ fn a_wider_band_reads_the_same_when_clamped() {
 
 #[test]
 fn measuring_stops_when_cancelled() {
-    let session = session(icosphere(20.0, 3), 0.65);
+    let session = session(sphere(20.0, 3), 0.65);
     let token = crate::control::CancelToken::new();
     token.cancel();
     let result = WallDistances::measure(&session, 8.0, None, Control::new(Some(&token), None));

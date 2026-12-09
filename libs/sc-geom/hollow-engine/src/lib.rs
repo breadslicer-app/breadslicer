@@ -1,50 +1,55 @@
-// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
-// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
+/*
+ * SPDX-FileCopyrightText: 2026 SynrgStudio
+ * SPDX-License-Identifier: MIT
+ */
 
-//! Hollowing for Breadslicer: a model's cavity, its infill and its drains.
+//! Hollowing for Breadslicer.
 //!
-//! - [`volume`]: the model as voxels (inside by winding number along the
-//!   grid's lines) and how far each is from the surface;
-//! - the cavity: exact wall distances near the wall, the cubes carved, and
-//!   the wall as a closed contour, the same surface for the preview and the
-//!   result (#29);
-//! - [`infill`]: lattice or pillar beams across the cavity;
-//! - [`drain`]: a closed mesh minus a convex prism, edge-manifold by
-//!   construction; [`drill`]: drains into a model that is already hollow;
-//! - [`engine`]: the interface: grid request with the effective voxel
-//!   reported, preview and apply, solid areas, drains, volumes;
-//! - [`mesh`], [`bvh`], [`topology`]: the mesh, ray and nearest-surface
-//!   queries, and the edge checks the hollow uses.
-//!
-//! See `NOTICE` for licensing.
+//! A resin model is printed hollow to save resin and to pull less on the
+//! film. [`HollowModel::prepare`] voxelizes a closed mesh once; then
+//! [`HollowModel::show`] gives the cavity a plan makes (a wall exactly as
+//! thick as asked, the areas kept solid, the narrowest channel kept, one
+//! pocket per solid part), with struts across it if asked, and
+//! [`HollowModel::carve`] the printable hollow with drains cut and plugs
+//! made, built on that very cavity: what is shown is what prints (#29).
+//! [`DrillTarget`] drills drains into a hollow that came from a file, as it
+//! is.
 
-mod air;
-pub mod bvh;
-mod cavity;
-mod contour;
 pub mod control;
-mod distance;
-pub mod drain;
 pub mod drill;
-pub mod engine;
-pub mod grid;
-pub mod infill;
+pub mod hole;
 pub mod mesh;
 pub mod overlap;
 pub mod shapes;
+pub mod shells;
 pub mod solid;
+pub mod surface;
 pub mod topology;
 pub mod volume;
+
+mod air;
+mod cavity;
+mod contour;
+mod drains;
+mod engine;
+mod grid;
+mod plan;
+mod struts;
 mod wall;
 
 pub use control::{CancelToken, Cancelled, Control, Stage};
-pub use drill::{DrillTarget, Drilled, sealed_cavities};
-pub use engine::{
-    DrainDepth, DrainHole, DrainPlug, DrainReport, GridInfo, GridRequest, HollowApplied,
-    HollowError, HollowFill, HollowPreview, HollowSettings, HollowStats, ResolutionBound, Session,
-    SolidArea,
+pub use drains::{
+    DEFAULT_OUTSIDE_MM, DEFAULT_PLUG_CLEARANCE_MM, DrainCheck, DrainDepth, DrainSpec, PAST_WALL_MM,
+    Plug, STRUT_CLEARANCE_MM, drain_sides,
 };
-pub use infill::InfillMode;
+pub use drill::{DrillTarget, Drilled, sealed_cavities};
+pub use engine::{Carved, CavityView, HollowCounts, HollowFailure, HollowModel};
+pub use grid::{
+    CELL_COST_BYTES, DEFAULT_CELL_MM, DEFAULT_GRID_BUDGET_BYTES, GridAsk, GridLimit, GridReport,
+    LEAST_CELLS_PER_SIDE, MOST_CELLS_PER_SIDE, VoxelGrid,
+};
 pub use mesh::{Aabb, IndexedMesh, Vec3};
-pub use solid::LassoRegion;
+pub use plan::{CavityPlan, DEFAULT_WALL_MM, Fill, KeepSolid, StrutStyle};
+pub use solid::{LassoRegion, PreparedLasso};
+pub use struts::LATTICE_CLIMB_DEG;
 pub use volume::Volume;

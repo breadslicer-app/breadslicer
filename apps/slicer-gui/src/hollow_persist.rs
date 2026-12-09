@@ -107,8 +107,10 @@ use crate::scene_document::SceneDocument;
 /// The hollower that writes these documents.
 pub(crate) const HOLLOWER: &str = "breadslicer";
 
-/// The hollower name projects saved before 2026-11-21 carry.
-const EARLIER_HOLLOWER: &str = "df";
+/// The first document version that always names [`HOLLOWER`]: an earlier
+/// document (only Breadslicer writes them) may carry the name it gave its
+/// hollower then.
+const NAMED_SINCE_VERSION: u32 = 7;
 
 /// The newest document version this build writes and reads.
 pub(crate) const HOLLOW_DOCUMENT_VERSION: u32 = 7;
@@ -166,7 +168,7 @@ pub(crate) fn restore_hollows(scene: &Scene, documents: Vec<HollowDocument>) -> 
 }
 
 fn restore(scene: &Scene, document: &HollowDocument) -> Result<Hollowed, String> {
-    if document.hollower != HOLLOWER && document.hollower != EARLIER_HOLLOWER {
+    if document.hollower != HOLLOWER && document.version >= NAMED_SINCE_VERSION {
         return Err(format!(
             "a hollow was made by an unknown hollower, \"{}\"",
             document.hollower
@@ -304,10 +306,9 @@ fn encode(hollowed: &Hollowed) -> (u32, Vec<u8>) {
     let o = &hollowed.options;
     f32s(&mut out, &[o.wall_mm, o.voxel_mm]);
     out.push(o.fill);
-    f32s(&mut out, &[o.cell_mm, o.beam_mm]);
-    // The smoothing the tab had before #29: the cavity is the exact wall
-    // now. Written on, which a build before it reads as its own default
-    // (off would have it chamfer the cavity, which thins the wall).
+    f32s(&mut out, &[o.strut_spacing_mm, o.strut_radius_mm]);
+    // A byte older builds kept for a setting the tab no longer has (#29):
+    // always written 1, never read.
     out.push(1);
     f32s(&mut out, &[o.drain_radius_mm]);
     if shapes {
@@ -478,7 +479,7 @@ fn decode(bytes: &[u8], version: u32) -> Option<Decoded> {
     let mut input = Reader(bytes);
     let [wall_mm, voxel_mm] = input.f32s()?;
     let fill = input.u8()?;
-    let [cell_mm, beam_mm] = input.f32s()?;
+    let [strut_spacing_mm, strut_radius_mm] = input.f32s()?;
     // The smoothing of builds before #29: no setting now.
     let _smooth = input.u8()?;
     let drain_radius_mm = input.f32()?;
@@ -486,8 +487,8 @@ fn decode(bytes: &[u8], version: u32) -> Option<Decoded> {
         wall_mm,
         voxel_mm,
         fill,
-        cell_mm,
-        beam_mm,
+        strut_spacing_mm,
+        strut_radius_mm,
         drain_radius_mm,
         // Made before #454 kept channels open: as it was.
         min_width_mm: 0.0,
@@ -655,6 +656,10 @@ mod hollow_persist_tests {
             }],
             options: HollowOptions {
                 wall_mm: 3.1,
+                // The voxel and struts the version 1 document below holds.
+                voxel_mm: 0.8,
+                strut_spacing_mm: 6.0,
+                strut_radius_mm: 0.8,
                 fill: 2,
                 // As hollows were made before #454.
                 min_width_mm: 0.0,
@@ -904,11 +909,11 @@ mod hollow_persist_tests {
     #[test]
     fn a_version_1_document_still_opens() {
         let mut bytes = Vec::new();
-        for v in [3.1f32, 0.65] {
+        for v in [3.1f32, 0.8] {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         bytes.push(2);
-        for v in [4.24f32, 0.35] {
+        for v in [6.0f32, 0.8] {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         bytes.push(1);

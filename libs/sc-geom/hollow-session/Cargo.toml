@@ -3,10 +3,10 @@ name = "bread-hollow-session"
 version = "0.0.1"
 edition = "2024"
 license = "AGPL-3.0-or-later"
-authors = ["SynrgStudio", "Open Resin Alliance and DragonFruit contributors"]
-description = "Runs the DragonFruit hollowing port (bread-hollow-engine) on a SoulCrafted scene leaf as a cancellable job, reusing the voxel session across moves and rotations."
+authors = ["SynrgStudio"]
+description = "Runs the hollowing engine (bread-hollow-engine) on a scene leaf as a cancellable job, reusing the voxel session across moves and rotations."
 categories = ["algorithms"]
-keywords = ["geometry", "hollow", "3d-printing", "SLA", "dragonfruit"]
+keywords = ["geometry", "hollow", "3d-printing", "SLA"]
 repository = "https://codeberg.org/SoulCrafted/Slicer"
 
 [lints]

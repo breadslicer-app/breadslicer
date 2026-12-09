@@ -4,7 +4,6 @@ manufacturer = "ELEGOO"
 family = "Mars"
 name = "Mars 5 Ultra"
 profile_version = "3.0.0"
-image_asset_path = "images/elegoo-mars-5-ultra.png"
 
 [hardware.build_volume]
 x_mm = 153.36
@@ -36,7 +35,7 @@ version = "v3.0"
 
 [[capabilities.output_formats]]
 format = "ctb"
-version = "v5enc"
+version = "v5-encrypted"
 
 [constraints]
 

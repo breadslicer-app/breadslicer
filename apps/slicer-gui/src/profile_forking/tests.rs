@@ -27,7 +27,7 @@ bottom_layer_count = 5
 [per_printer.printer-a]
 normal_exposure_sec = 2.5
 
-[per_printer.generic-machine]
+[per_printer.any-printer]
 normal_exposure_sec = 3.0
 ";
 

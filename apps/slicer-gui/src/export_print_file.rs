@@ -850,7 +850,7 @@ mod export_button_enabled_tests {
     fn params() -> SliceParams {
         SliceParams {
             printer: PrinterId::new("elegoo-mars-5").expect("valid id"),
-            resin: MaterialId::new("standard-405").expect("valid id"),
+            resin: MaterialId::new("generic-standard").expect("valid id"),
             first_layer_height: None,
             adaptive_layers: None,
             aa_level: AaLevel::Off,
@@ -907,7 +907,7 @@ mod export_button_enabled_tests {
     #[test]
     fn a_resin_picked_since_the_slice_blocks_the_export() {
         let current = SliceParams {
-            resin: MaterialId::new("abs-like-405").expect("valid id"),
+            resin: MaterialId::new("generic-abs-like").expect("valid id"),
             ..params()
         };
         assert!(!export_button_enabled(
@@ -984,7 +984,7 @@ light_intensity_mw_per_cm2 = 5.0
 
     const MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -1010,7 +1010,7 @@ retract_speed_mm_min = 150.0
     /// on.
     const UNCALIBRATED_MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"
@@ -1067,7 +1067,7 @@ scale_compensation_pct = { x = 0.0, y = 0.0, z = 0.0 }
             token: String::new(),
             params: SliceParams {
                 printer: PrinterId::new("elegoo-mars-5").expect("valid id"),
-                resin: MaterialId::new("sirayatech-blu").expect("valid id"),
+                resin: MaterialId::new("testcorp-blu").expect("valid id"),
                 first_layer_height: None,
                 adaptive_layers: None,
                 aa_level: AaLevel::Off,
@@ -1519,7 +1519,7 @@ mod prepare_export_tests {
             token: String::new(),
             params: SliceParams {
                 printer: PrinterId::new("elegoo-mars-5").expect("valid id"),
-                resin: MaterialId::new("sirayatech-blu").expect("valid id"),
+                resin: MaterialId::new("testcorp-blu").expect("valid id"),
                 first_layer_height: None,
                 adaptive_layers: None,
                 aa_level: AaLevel::Off,

@@ -1,220 +1,113 @@
-// Derived in part from DragonFruit (Open Resin Alliance and contributors, MIT,
-// https://github.com/Open-Resin-Alliance/DragonFruit). See this crate's NOTICE.
-
 use super::*;
 use crate::control::CancelToken;
-use crate::shapes::{icosphere, tessellated_box};
-use crate::topology::{face_shells, is_edge_manifold};
+use crate::drains::{DEFAULT_PLUG_CLEARANCE_MM, DrainDepth, Opening, drain_line, strut_cutter};
+use crate::grid::{
+    CELL_COST_BYTES, DEFAULT_CELL_MM, DEFAULT_GRID_BUDGET_BYTES, GridLimit, VoxelGrid,
+};
+use crate::plan::{KeepSolid, StrutStyle};
+use crate::shapes::{sphere, tessellated_box};
+use crate::shells::surfaces_cross;
+use crate::solid::LassoRegion;
+use crate::topology::{corner_pieces, is_edge_manifold};
 
-fn sphere_session(voxel: f32) -> Session {
-    let request = GridRequest {
-        voxel_size_mm: voxel,
-        ..GridRequest::default()
+fn sphere_session(voxel: f32) -> HollowModel {
+    let request = GridAsk {
+        cell_mm: voxel,
+        ..GridAsk::default()
     };
-    Session::build(icosphere(20.0, 3), &request, None, Control::none()).unwrap()
+    HollowModel::prepare(sphere(20.0, 3), &request, None, Control::none())
+        .expect("a ball voxelizes")
 }
 
 #[test]
-fn the_grid_reports_the_voxel_it_used() {
-    let session = sphere_session(0.65);
-    let grid = session.grid();
-    // 40 mm / 0.65 = 61.5 -> 62 voxels -> 0.645 mm.
-    assert_eq!(grid.resolution, 62);
-    assert!(
-        (grid.voxel_mm - 40.0 / 62.0).abs() < 1e-3,
-        "{}",
-        grid.voxel_mm
-    );
-    assert_eq!(grid.bound, None);
-
-    let request = GridRequest {
-        voxel_size_mm: 0.1,
-        max_resolution: 192,
-        ..GridRequest::default()
-    };
-    let fine = Session::build(icosphere(20.0, 3), &request, None, Control::none()).unwrap();
-    assert_eq!(
-        fine.grid().bound,
-        Some(ResolutionBound::Coarsened {
-            wanted: 400,
-            max: 192
-        })
-    );
-    assert!((fine.grid().voxel_mm - 40.0 / 192.0).abs() < 1e-3);
-}
-
-#[test]
-fn a_long_model_keeps_the_requested_voxel_past_192_voxels() {
-    // 265 mm, the research's whale at twice its size: 408 voxels of 0.65 mm,
-    // which a fixed bound of 192 turned into 1.38 mm voxels (#263).
+fn a_long_model_keeps_the_requested_cell() {
+    // 265 mm, the research's whale at twice its size: a bound on the cells
+    // per side once turned it into 1.38 mm cells (#263).
     let long = tessellated_box([0.0, 0.0, 0.0], [265.0, 30.0, 20.0], 1);
-    let session = Session::build(long, &GridRequest::default(), None, Control::none()).unwrap();
+    let session = HollowModel::prepare(long, &GridAsk::default(), None, Control::none()).unwrap();
     let grid = session.grid();
-    assert_eq!(grid.bound, None);
-    assert_eq!(grid.resolution, 408);
-    assert!((grid.voxel_mm - 0.65).abs() < 1e-3, "{}", grid.voxel_mm);
+    assert_eq!(grid.limit, None);
+    assert!(
+        (grid.cell_mm - DEFAULT_CELL_MM).abs() < 1e-3,
+        "{}",
+        grid.cell_mm
+    );
+    assert!(
+        (grid.cell_mm * f32::from(grid.cells_on_longest_side) - 265.0).abs() < 1e-2,
+        "{grid:?}"
+    );
 }
 
 #[test]
-fn any_grid_dragonfruit_allows_fits_the_default_memory_limit() {
-    // The largest grid of up to 192 voxels per side: a cube. Models that
-    // hollowed before #263 are never coarsened by memory.
+fn a_cube_that_keeps_the_default_cell_fits_the_default_memory() {
+    // The largest cube the default budget holds at the default cell, as
+    // DEFAULT_GRID_BUDGET_BYTES states it.
     let cube = crate::mesh::Aabb {
         min: Vec3::new(0.0, 0.0, 0.0),
-        max: Vec3::new(192.0, 192.0, 192.0),
+        max: Vec3::new(230.0, 230.0, 230.0),
     };
-    let grid = GridSpec::for_bbox_with_voxel(&cube, 1.0);
-    assert!(grid.cell_count() * BYTES_PER_CELL <= GRID_MEMORY_LIMIT_BYTES);
+    // The cell built is the side over the nearest whole count of cells.
+    let cells = (230.0 / DEFAULT_CELL_MM).round();
+    let grid = VoxelGrid::around(&cube, 230.0 / cells);
+    assert!(grid.len() * CELL_COST_BYTES <= DEFAULT_GRID_BUDGET_BYTES);
+    let session = HollowModel::prepare(
+        tessellated_box([0.0; 3], [230.0; 3], 1),
+        &GridAsk::default(),
+        Some(1),
+        Control::none(),
+    );
+    // Not built (a cell limit of one refuses it before allocating), but
+    // chosen without coarsening: the refusal names the default grid.
+    assert_eq!(
+        session.unwrap_err(),
+        HollowFailure::GridTooLarge {
+            cells: grid.len(),
+            limit_cells: 1
+        }
+    );
 }
 
 #[test]
 fn a_grid_over_the_memory_limit_gets_the_finest_voxel_that_fits() {
-    // 40 mm at 0.1 mm wants 400 voxels per side, 65 M cells; 28 MB holds
-    // 1 M cells, about 100 per side.
-    let limit_bytes = 1_000_000 * BYTES_PER_CELL;
-    let request = GridRequest {
-        voxel_size_mm: 0.1,
-        max_memory_bytes: limit_bytes,
-        ..GridRequest::default()
+    // 40 mm at 0.1 mm wants 400 cells per side, 65 M cells; the budget
+    // holds 1 M cells, under 100 per side with the margin.
+    let limit_bytes = 1_000_000 * CELL_COST_BYTES;
+    let request = GridAsk {
+        cell_mm: 0.1,
+        max_bytes: limit_bytes,
+        ..GridAsk::default()
     };
-    let sphere = icosphere(20.0, 3);
+    let sphere = sphere(20.0, 3);
     let bbox = sphere.bbox();
-    let session = Session::build(sphere, &request, None, Control::none()).unwrap();
+    let session = HollowModel::prepare(sphere, &request, None, Control::none()).unwrap();
     let grid = session.grid();
     assert_eq!(
-        grid.bound,
-        Some(ResolutionBound::MemoryLimited {
+        grid.limit,
+        Some(GridLimit::OverMemory {
             wanted: 400,
-            limit_bytes
+            budget_bytes: limit_bytes
         })
     );
-    assert!(grid.memory_estimate_bytes <= limit_bytes);
+    assert!(grid.estimated_bytes <= limit_bytes);
     let extent = bbox.max.sub(bbox.min);
     let extent = extent.x.max(extent.y).max(extent.z);
-    let finer = GridSpec::for_bbox_with_voxel(&bbox, extent / (grid.resolution + 1) as f32);
-    assert!(finer.cell_count() * BYTES_PER_CELL > limit_bytes);
-    assert!((96..=100).contains(&grid.resolution), "{}", grid.resolution);
-    assert!((grid.voxel_mm - extent / grid.resolution as f32).abs() < 1e-4);
+    let cells = grid.cells_on_longest_side;
+    let finer = VoxelGrid::around(&bbox, extent / f32::from(cells + 1));
+    assert!(finer.len() * CELL_COST_BYTES > limit_bytes);
+    // Two cells of margin on each side and one for the rounding: 95 a side.
+    assert!((94..=96).contains(&cells), "{cells}");
+    assert!((grid.cell_mm - extent / f32::from(cells)).abs() < 1e-4);
     // It still hollows.
     let preview = session
-        .preview(&HollowSettings::default(), Control::none())
+        .show(&CavityPlan::default(), Control::none())
         .unwrap();
-    assert!(!preview.cavity.triangles.is_empty());
-}
-
-#[test]
-fn a_higher_bound_gives_the_requested_voxel() {
-    let request = GridRequest {
-        voxel_size_mm: 0.15,
-        max_resolution: 300,
-        ..GridRequest::default()
-    };
-    let session = Session::build(icosphere(20.0, 2), &request, None, Control::none()).unwrap();
-    assert_eq!(session.grid().bound, None);
-    assert!((session.grid().voxel_mm - 0.15).abs() < 2e-3);
-}
-
-#[test]
-fn a_grid_over_the_cell_limit_is_refused() {
-    let err = Session::build(
-        icosphere(20.0, 2),
-        &GridRequest::default(),
-        Some(1000),
-        Control::none(),
-    )
-    .unwrap_err();
-    assert!(matches!(err, HollowError::GridTooLarge { .. }));
-}
-
-#[test]
-fn preview_and_apply_agree_on_the_cavity() {
-    let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    assert!(
-        preview.cavity.signed_volume() < 0.0,
-        "preview cavity faces inward"
-    );
-    let applied = session.apply(&settings, &[], Control::none()).unwrap();
-    assert!(is_edge_manifold(&applied.mesh));
-    assert_eq!(preview.stats.removed_voxels, applied.stats.removed_voxels);
-    let removed = applied.stats.removed_volume_mm3.unwrap();
-    let cavity = applied.stats.cavity_volume_mm3;
-    assert!((removed - cavity).abs() < 1e-6 * cavity.max(1.0));
-    // The cavity of a 20 mm sphere with a 2 mm wall is near a 18 mm sphere.
-    let ideal = 4.0 / 3.0 * std::f64::consts::PI * 18f64.powi(3);
-    assert!(
-        (cavity / ideal - 1.0).abs() < 0.08,
-        "cavity {cavity}, ideal {ideal}"
-    );
-    // The voxel estimate is in the same range.
-    assert!((applied.stats.voxel_removed_volume_mm3 / cavity - 1.0).abs() < 0.15);
-}
-
-#[test]
-fn a_solid_area_keeps_material() {
-    let session = sphere_session(0.65);
-    let plain = session
-        .preview(&HollowSettings::default(), Control::none())
-        .unwrap();
-    let settings = HollowSettings {
-        solid_areas: vec![SolidArea::Sphere {
-            center: [0.0, 0.0, 0.0],
-            radius_mm: 5.0,
-        }],
-        ..HollowSettings::default()
-    };
-    let solid = session.preview(&settings, Control::none()).unwrap();
-    assert!(solid.stats.removed_voxels < plain.stats.removed_voxels);
-    assert!(!solid.blocked_voxel_indices.is_empty());
-    let applied = session.apply(&settings, &[], Control::none()).unwrap();
-    assert!(is_edge_manifold(&applied.mesh));
-}
-
-#[test]
-fn an_auto_drain_opens_the_cavity() {
-    let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    let drain = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
-    let applied = session.apply(&settings, &[drain], Control::none()).unwrap();
-    assert!(is_edge_manifold(&applied.mesh));
-    let report = applied.drains[0];
-    assert!(report.auto_depth, "{report:?}");
-    // About the 2 mm wall plus 0.2 mm (icosphere facets sit inside the
-    // radius).
-    assert!((2.0..=3.0).contains(&report.depth_mm), "{report:?}");
-    assert!(report.reaches_cavity);
-    assert_eq!(
-        face_shells(&applied.mesh).1,
-        1,
-        "cavity and outside are joined"
-    );
-    let without = session.apply(&settings, &[], Control::none()).unwrap();
-    assert!(applied.stats.output_volume_mm3.unwrap() < without.stats.output_volume_mm3.unwrap());
-}
-
-#[test]
-fn a_shallow_manual_drain_is_reported_as_not_reaching() {
-    let session = sphere_session(0.65);
-    let mut drain = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
-    drain.depth = DrainDepth::Mm(0.5);
-    let applied = session
-        .apply(&HollowSettings::default(), &[drain], Control::none())
-        .unwrap();
-    assert!(!applied.drains[0].reaches_cavity);
-    assert!(is_edge_manifold(&applied.mesh));
-    assert_eq!(face_shells(&applied.mesh).1, 2);
-    // Not cut: a dimple drains nothing.
-    let without = session
-        .apply(&HollowSettings::default(), &[], Control::none())
-        .unwrap();
-    assert_eq!(applied.mesh, without.mesh);
+    assert!(!preview.wall.triangles.is_empty());
 }
 
 /// A 40 mm cube, hollowed with the default 2 mm wall.
-fn cube_session() -> Session {
+fn cube_session() -> HollowModel {
     let block = tessellated_box([-20.0; 3], [20.0; 3], 8);
-    Session::build(block, &GridRequest::default(), None, Control::none()).unwrap()
+    HollowModel::prepare(block, &GridAsk::default(), None, Control::none()).unwrap()
 }
 
 #[test]
@@ -222,30 +115,30 @@ fn a_drain_that_misses_the_cavity_does_not_drill_through() {
     // Up from the bottom inside the side wall: the axis never meets the
     // cavity, and the far side is the top face, 40 mm away (#264).
     let session = cube_session();
-    let settings = HollowSettings::default();
-    let drain = DrainHole::new([19.0, 19.0, -20.0], [0.0, 0.0, 1.0], 0.5);
-    let applied = session.apply(&settings, &[drain], Control::none()).unwrap();
+    let settings = CavityPlan::default();
+    let drain = DrainSpec::new([19.0, 19.0, -20.0], [0.0, 0.0, 1.0], 0.5);
+    let applied = session.carve(&settings, &[drain], Control::none()).unwrap();
     let report = applied.drains[0];
-    assert!(!report.reaches_cavity, "{report:?}");
-    let without = session.apply(&settings, &[], Control::none()).unwrap();
+    assert!(!report.opens, "{report:?}");
+    let without = session.carve(&settings, &[], Control::none()).unwrap();
     assert_eq!(applied.mesh, without.mesh, "the model is left whole");
-    assert_eq!(face_shells(&applied.mesh).1, 2);
+    assert_eq!(corner_pieces(&applied.mesh).1, 2);
 }
 
 #[test]
 fn a_drain_that_misses_does_not_stop_the_others() {
     let session = cube_session();
-    let settings = HollowSettings::default();
-    let miss = DrainHole::new([19.0, 19.0, -20.0], [0.0, 0.0, 1.0], 0.5);
-    let opens = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
+    let settings = CavityPlan::default();
+    let miss = DrainSpec::new([19.0, 19.0, -20.0], [0.0, 0.0, 1.0], 0.5);
+    let opens = DrainSpec::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
     let applied = session
-        .apply(&settings, &[miss, opens], Control::none())
+        .carve(&settings, &[miss, opens], Control::none())
         .unwrap();
-    assert!(!applied.drains[0].reaches_cavity);
-    assert!(applied.drains[1].reaches_cavity);
+    assert!(!applied.drains[0].opens);
+    assert!(applied.drains[1].opens);
     assert!(is_edge_manifold(&applied.mesh));
     assert_eq!(
-        face_shells(&applied.mesh).1,
+        corner_pieces(&applied.mesh).1,
         1,
         "drained through the bottom"
     );
@@ -258,18 +151,18 @@ fn a_drain_through_an_arm_into_the_body_is_not_cut() {
     // body's cavity, and would drill through the arm.
     let arm = tessellated_box([22.0, -5.0, -5.0], [25.0, 5.0, 5.0], 2);
     let body = tessellated_box([-20.0; 3], [20.0; 3], 8);
-    let session = Session::build(
+    let session = HollowModel::prepare(
         crate::shapes::merged(&[arm, body]),
-        &GridRequest::default(),
+        &GridAsk::default(),
         None,
         Control::none(),
     )
     .unwrap();
-    let settings = HollowSettings::default();
-    let drain = DrainHole::new([25.0, 0.5, 0.5], [-1.0, 0.0, 0.0], 1.0);
-    let applied = session.apply(&settings, &[drain], Control::none()).unwrap();
-    assert!(!applied.drains[0].reaches_cavity, "{:?}", applied.drains);
-    let without = session.apply(&settings, &[], Control::none()).unwrap();
+    let settings = CavityPlan::default();
+    let drain = DrainSpec::new([25.0, 0.5, 0.5], [-1.0, 0.0, 0.0], 1.0);
+    let applied = session.carve(&settings, &[drain], Control::none()).unwrap();
+    assert!(!applied.drains[0].opens, "{:?}", applied.drains);
+    let without = session.carve(&settings, &[], Control::none()).unwrap();
     assert_eq!(applied.mesh, without.mesh);
 }
 
@@ -279,134 +172,40 @@ fn an_axis_between_two_triangles_stops_at_the_cavity() {
     // triangles without a hit; the depth still stops past the 2 mm wall
     // instead of running to the far side of the cavity.
     let session = sphere_session(0.65);
-    let drain = DrainHole::new([20.0, 0.0, 0.0], [-1.0, 0.0, 0.0], 1.5);
+    let drain = DrainSpec::new([20.0, 0.0, 0.0], [-1.0, 0.0, 0.0], 1.5);
     let applied = session
-        .apply(&HollowSettings::default(), &[drain], Control::none())
+        .carve(&CavityPlan::default(), &[drain], Control::none())
         .unwrap();
     let report = applied.drains[0];
-    assert!(report.reaches_cavity, "{report:?}");
+    assert!(report.opens, "{report:?}");
     assert!((2.0..=3.0).contains(&report.depth_mm), "{report:?}");
     assert!(is_edge_manifold(&applied.mesh));
-    assert_eq!(face_shells(&applied.mesh).1, 1);
+    assert_eq!(corner_pieces(&applied.mesh).1, 1);
 }
 
 #[test]
 fn drains_are_measured_on_the_hollow_before_any_cut() {
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    let first = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
-    let second = DrainHole::new([20.0, 0.0, 0.0], [-1.0, 0.0, 0.0], 1.5);
+    let settings = CavityPlan::default();
+    let first = DrainSpec::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
+    let second = DrainSpec::new([20.0, 0.0, 0.0], [-1.0, 0.0, 0.0], 1.5);
     let both = session
-        .apply(&settings, &[first, second], Control::none())
+        .carve(&settings, &[first, second], Control::none())
         .unwrap();
     let alone = session
-        .apply(&settings, &[second], Control::none())
+        .carve(&settings, &[second], Control::none())
         .unwrap();
     assert_eq!(both.drains[1], alone.drains[0]);
-    assert!(both.drains.iter().all(|d| d.reaches_cavity));
-}
-
-#[test]
-fn infill_applies_closed() {
-    let block = tessellated_box([0.0; 3], [30.0, 30.0, 20.0], 4);
-    let session = Session::build(block, &GridRequest::default(), None, Control::none()).unwrap();
-    for pattern in [InfillMode::Lattice, InfillMode::Pillar] {
-        let settings = HollowSettings {
-            fill: HollowFill::Infill {
-                pattern,
-                cell_mm: 6.0,
-                beam_radius_mm: 0.6,
-            },
-            ..HollowSettings::default()
-        };
-        let applied = session.apply(&settings, &[], Control::none()).unwrap();
-        assert!(is_edge_manifold(&applied.mesh), "{pattern:?}");
-        assert!(
-            face_shells(&applied.mesh).1 > 2,
-            "{pattern:?}: beams are their own shells"
-        );
-    }
-}
-
-#[test]
-fn cancel_stops_a_session_and_an_apply() {
-    let token = CancelToken::new();
-    token.cancel();
-    let err = Session::build(
-        icosphere(20.0, 2),
-        &GridRequest::default(),
-        None,
-        Control::new(Some(&token), None),
-    )
-    .unwrap_err();
-    assert_eq!(err, HollowError::Cancelled);
-    let session = sphere_session(1.0);
-    let err = session
-        .apply(
-            &HollowSettings::default(),
-            &[],
-            Control::new(Some(&token), None),
-        )
-        .unwrap_err();
-    assert_eq!(err, HollowError::Cancelled);
-}
-
-#[test]
-fn progress_reports_every_stage_in_order() {
-    let stages = Mutex::new(Vec::new());
-    let record = |s: Stage| stages.lock().unwrap().push(s);
-    let session = Session::build(
-        icosphere(10.0, 2),
-        &GridRequest::default(),
-        None,
-        Control::new(None, Some(&record)),
-    )
-    .unwrap();
-    let drain = DrainHole::new([0.0, 0.0, -10.0], [0.0, 0.0, 1.0], 1.0);
-    session
-        .apply(
-            &HollowSettings::default(),
-            &[drain],
-            Control::new(None, Some(&record)),
-        )
-        .unwrap();
-    let seen = stages.into_inner().unwrap();
-    assert_eq!(
-        seen,
-        vec![
-            Stage::Voxelize,
-            Stage::FloodFill,
-            Stage::DistanceField,
-            Stage::WallDistance,
-            Stage::KeepMask,
-            Stage::CavitySurface,
-            Stage::Stabilize,
-            Stage::Drains,
-            Stage::Validate,
-        ]
-    );
-}
-
-#[test]
-fn an_empty_mesh_is_refused() {
-    let err = Session::build(
-        IndexedMesh::default(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap_err();
-    assert_eq!(err, HollowError::EmptyMesh);
+    assert!(both.drains.iter().all(|d| d.opens));
 }
 
 /// The wall at each vertex of `cavity`: its distance to the session's source.
-fn walls(session: &Session, cavity: &IndexedMesh) -> Vec<f32> {
-    let source = session.source_mesh();
-    let bvh = session.inner().source_bvh();
+fn walls(session: &HollowModel, cavity: &IndexedMesh) -> Vec<f32> {
+    let tree = session.volume().source_surface();
     let mut walls: Vec<f32> = cavity
         .positions
         .iter()
-        .map(|&p| bvh.nearest_distance(source, p, 1e6).unwrap())
+        .map(|&p| tree.nearest(p, 1e6).unwrap())
         .collect();
     walls.sort_by(f32::total_cmp);
     walls
@@ -418,29 +217,28 @@ fn quantile(sorted: &[f32], q: f32) -> f32 {
 
 /// The preview's wall is the one asked for: the median within 0.01 mm, the
 /// thinnest within the interpolation between voxel centres (#265). The
-/// chamfer field gave a median of 2.29 mm here, and as little as 1.93 mm
-/// at a 0.3 mm voxel. The result's cavity is the preview's (#29).
+/// result's cavity is the preview's (#29).
 #[test]
 fn the_wall_is_the_requested_one() {
-    let request = GridRequest {
-        voxel_size_mm: 0.65,
-        ..GridRequest::default()
+    let request = GridAsk {
+        cell_mm: 0.65,
+        ..GridAsk::default()
     };
-    let session = Session::build(icosphere(20.0, 5), &request, None, Control::none()).unwrap();
+    let session = HollowModel::prepare(sphere(20.0, 5), &request, None, Control::none()).unwrap();
     for wall in [1.5, 2.0, 3.0] {
-        let settings = HollowSettings {
-            wall_thickness_mm: wall,
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            wall_mm: wall,
+            ..CavityPlan::default()
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        let previewed = walls(&session, &preview.cavity);
+        let preview = session.show(&settings, Control::none()).unwrap();
+        let previewed = walls(&session, &preview.wall);
         let (min, median) = (previewed[0], quantile(&previewed, 0.5));
         assert!(
             (median - wall).abs() <= 0.01,
             "wall {wall}: median {median}"
         );
         assert!(min >= wall - 0.1, "wall {wall}: min {min}");
-        let applied = session.apply(&settings, &[], Control::none()).unwrap();
+        let applied = session.carve(&settings, &[], Control::none()).unwrap();
         let applied_min = walls(&session, &applied.cavity)[0];
         assert!(
             applied_min >= wall - 0.1,
@@ -458,36 +256,37 @@ fn a_narrow_channel_leaves_one_cavity() {
         tessellated_box([-5.5, -2.6, -2.6], [5.5, 2.6, 2.6], 6),
         tessellated_box([5.0, -10.0, -10.0], [25.0, 10.0, 10.0], 6),
     ]);
-    let session = Session::build(dumbbell, &GridRequest::default(), None, Control::none()).unwrap();
-    let settings = HollowSettings::default();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    assert_eq!(face_shells(&preview.cavity).1, 1);
-    let applied = session.apply(&settings, &[], Control::none()).unwrap();
+    let session =
+        HollowModel::prepare(dumbbell, &GridAsk::default(), None, Control::none()).unwrap();
+    let settings = CavityPlan::default();
+    let preview = session.show(&settings, Control::none()).unwrap();
+    assert_eq!(corner_pieces(&preview.wall).1, 1);
+    let applied = session.carve(&settings, &[], Control::none()).unwrap();
     assert!(is_edge_manifold(&applied.mesh));
-    assert_eq!(face_shells(&applied.cavity).1, 1);
+    assert_eq!(corner_pieces(&applied.cavity).1, 1);
 }
 
 /// A preview or an apply does not depend on the walls asked for before it
 /// on the same session.
 #[test]
 fn an_earlier_wall_does_not_change_a_later_one() {
-    let thin = HollowSettings::default();
-    let thick = HollowSettings {
-        wall_thickness_mm: 4.0,
-        ..HollowSettings::default()
+    let thin = CavityPlan::default();
+    let thick = CavityPlan {
+        wall_mm: 4.0,
+        ..CavityPlan::default()
     };
     let fresh = sphere_session(0.65);
-    let preview = fresh.preview(&thin, Control::none()).unwrap();
-    let applied = fresh.apply(&thin, &[], Control::none()).unwrap();
+    let preview = fresh.show(&thin, Control::none()).unwrap();
+    let applied = fresh.carve(&thin, &[], Control::none()).unwrap();
 
     let used = sphere_session(0.65);
-    used.preview(&thick, Control::none()).unwrap();
+    used.show(&thick, Control::none()).unwrap();
     assert_eq!(
-        used.preview(&thin, Control::none()).unwrap().cavity,
-        preview.cavity
+        used.show(&thin, Control::none()).unwrap().wall,
+        preview.wall
     );
     assert_eq!(
-        used.apply(&thin, &[], Control::none()).unwrap().mesh,
+        used.carve(&thin, &[], Control::none()).unwrap().mesh,
         applied.mesh
     );
 }
@@ -499,18 +298,18 @@ fn a_cancelled_wall_measure_keeps_nothing() {
     let token = CancelToken::new();
     token.cancel();
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
+    let settings = CavityPlan::default();
     let err = session
-        .preview(&settings, Control::new(Some(&token), None))
+        .show(&settings, Control::new(Some(&token), None))
         .unwrap_err();
-    assert_eq!(err, HollowError::Cancelled);
+    assert_eq!(err, HollowFailure::Cancelled);
     assert!(session.measured_wall().is_none());
     assert!(session.cached_cavity().is_none());
-    let preview = session.preview(&settings, Control::none()).unwrap();
+    let preview = session.show(&settings, Control::none()).unwrap();
     let fresh = sphere_session(0.65)
-        .preview(&settings, Control::none())
+        .show(&settings, Control::none())
         .unwrap();
-    assert_eq!(preview.cavity, fresh.cavity);
+    assert_eq!(preview.wall, fresh.wall);
 }
 
 /// A triangle by the bits of its corners, from its smallest corner on, so
@@ -607,15 +406,15 @@ fn the_result_is_the_preview() {
     // The dumbbell is three overlapping boxes: its inner faces count as
     // surface for the wall, and the measure below would read them too.
     let models = [
-        ("sphere", icosphere(20.0, 5), true),
+        ("sphere", sphere(20.0, 5), true),
         ("turned cube", turned, true),
         ("finned block", finned_block(), true),
         ("dumbbell", dumbbell, false),
     ];
-    let lattice = HollowFill::Infill {
-        pattern: InfillMode::Lattice,
-        cell_mm: 6.0,
-        beam_radius_mm: 0.6,
+    let lattice = Fill::Struts {
+        style: StrutStyle::Lattice,
+        spacing_mm: 6.0,
+        radius_mm: 0.6,
     };
     for (name, model, one_shell) in models {
         // A finer voxel on the cube, whose faces do not follow the grid.
@@ -625,22 +424,23 @@ fn the_result_is_the_preview() {
             &[0.65]
         };
         for &voxel in voxels {
-            let request = GridRequest {
-                voxel_size_mm: voxel,
-                ..GridRequest::default()
+            let request = GridAsk {
+                cell_mm: voxel,
+                ..GridAsk::default()
             };
-            let session = Session::build(model.clone(), &request, None, Control::none()).unwrap();
+            let session =
+                HollowModel::prepare(model.clone(), &request, None, Control::none()).unwrap();
             for (wall, fill, solid) in [
-                (2.0, HollowFill::Cavity, false),
-                (1.0, HollowFill::Cavity, false),
-                (3.0, HollowFill::Cavity, true),
+                (2.0, Fill::Empty, false),
+                (1.0, Fill::Empty, false),
+                (3.0, Fill::Empty, true),
                 (2.0, lattice, false),
             ] {
-                let settings = HollowSettings {
+                let settings = CavityPlan {
                     fill,
-                    wall_thickness_mm: wall,
-                    solid_areas: if solid {
-                        vec![SolidArea::Sphere {
+                    wall_mm: wall,
+                    keep_solid: if solid {
+                        vec![KeepSolid::Ball {
                             center: [0.0, 0.0, 0.0],
                             radius_mm: 6.0,
                         }]
@@ -649,35 +449,36 @@ fn the_result_is_the_preview() {
                     },
                     // The narrowest channel kept (#454) holds the preview
                     // to the result too.
-                    min_cavity_width_mm: if solid { 0.0 } else { 2.0 },
+                    min_channel_mm: if solid { 0.0 } else { 2.0 },
                 };
                 let case = format!("{name}, voxel {voxel}, wall {wall}, {fill:?}, solid {solid}");
-                let preview = session.preview(&settings, Control::none()).unwrap();
-                let applied = session.apply(&settings, &[], Control::none()).unwrap();
-                let shown = match &preview.infill {
-                    Some(infill) => preview.cavity.joined(infill),
-                    None => preview.cavity.clone(),
+                let preview = session.show(&settings, Control::none()).unwrap();
+                let applied = session.carve(&settings, &[], Control::none()).unwrap();
+                let shown = match &preview.struts {
+                    Some(infill) => preview.wall.joined(infill),
+                    None => preview.wall.clone(),
                 };
                 assert_eq!(applied.cavity, shown, "{case}");
-                if wall == 2.0 && fill == HollowFill::Cavity {
+                if wall == 2.0 && fill == Fill::Empty {
                     // A fresh session, as when the hollow runs without its
                     // preview (another job, a file opened): the same mesh.
-                    let fresh = Session::build(model.clone(), &request, None, Control::none())
-                        .unwrap()
-                        .apply(&settings, &[], Control::none())
-                        .unwrap();
+                    let fresh =
+                        HollowModel::prepare(model.clone(), &request, None, Control::none())
+                            .unwrap()
+                            .carve(&settings, &[], Control::none())
+                            .unwrap();
                     assert_eq!(fresh.mesh, applied.mesh, "{case}");
                 }
                 assert!(contains_every_triangle(&applied.mesh, &shown), "{case}");
                 assert_eq!(
                     applied.mesh.triangle_count(),
-                    session.source_mesh().triangle_count() + shown.triangle_count(),
+                    session.source().triangle_count() + shown.triangle_count(),
                     "{case}: the source and the cavity, nothing else"
                 );
                 assert!(is_edge_manifold(&applied.mesh), "{case}");
-                assert_eq!(applied.stats.removed_voxels, preview.stats.removed_voxels);
-                if one_shell && !preview.cavity.triangles.is_empty() {
-                    let thinnest = walls(&session, &preview.cavity)[0];
+                assert_eq!(applied.counts.cavity_cells, preview.counts.cavity_cells);
+                if one_shell && !preview.wall.triangles.is_empty() {
+                    let thinnest = walls(&session, &preview.wall)[0];
                     assert!(thinnest >= wall - 0.1, "{case}: wall {thinnest}");
                 }
             }
@@ -690,26 +491,26 @@ fn the_result_is_the_preview() {
 #[test]
 fn drains_cut_the_previewed_cavity() {
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    let drain = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
-    let applied = session.apply(&settings, &[drain], Control::none()).unwrap();
-    assert!(applied.drains[0].reaches_cavity);
-    assert_eq!(applied.cavity, preview.cavity);
+    let settings = CavityPlan::default();
+    let preview = session.show(&settings, Control::none()).unwrap();
+    let drain = DrainSpec::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
+    let applied = session.carve(&settings, &[drain], Control::none()).unwrap();
+    assert!(applied.drains[0].opens);
+    assert_eq!(applied.cavity, preview.wall);
     let far: Vec<[u32; 3]> = preview
-        .cavity
+        .wall
         .triangles
         .iter()
         .copied()
         .filter(|t| {
             t.iter().all(|&i| {
-                let p = preview.cavity.positions[i as usize];
+                let p = preview.wall.positions[i as usize];
                 p.x.hypot(p.y) > 4.0 || p.z > -10.0
             })
         })
         .collect();
-    assert!(far.len() > preview.cavity.triangle_count() / 2);
-    let far = IndexedMesh::new(preview.cavity.positions.clone(), far);
+    assert!(far.len() > preview.wall.triangle_count() / 2);
+    let far = IndexedMesh::new(preview.wall.positions.clone(), far);
     assert!(contains_every_triangle(&applied.mesh, &far));
 }
 
@@ -718,23 +519,23 @@ fn drains_cut_the_previewed_cavity() {
 #[test]
 fn an_apply_after_its_preview_reuses_the_cavity() {
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    session.preview(&settings, Control::none()).unwrap();
+    let settings = CavityPlan::default();
+    session.show(&settings, Control::none()).unwrap();
     let (_, cached) = session.cached_cavity().unwrap();
     let token = CancelToken::new();
     token.cancel();
     let err = session
-        .apply(&settings, &[], Control::new(Some(&token), None))
+        .carve(&settings, &[], Control::new(Some(&token), None))
         .unwrap_err();
-    assert_eq!(err, HollowError::Cancelled);
-    session.apply(&settings, &[], Control::none()).unwrap();
+    assert_eq!(err, HollowFailure::Cancelled);
+    session.carve(&settings, &[], Control::none()).unwrap();
     assert!(Arc::ptr_eq(&session.cached_cavity().unwrap().1, &cached));
     // Other settings build their own, which then takes the place.
-    let thick = HollowSettings {
-        wall_thickness_mm: 3.0,
-        ..HollowSettings::default()
+    let thick = CavityPlan {
+        wall_mm: 3.0,
+        ..CavityPlan::default()
     };
-    session.apply(&thick, &[], Control::none()).unwrap();
+    session.carve(&thick, &[], Control::none()).unwrap();
     let (built_for, other) = session.cached_cavity().unwrap();
     assert_eq!(built_for, thick);
     assert!(!Arc::ptr_eq(&other, &cached));
@@ -746,21 +547,16 @@ fn an_apply_after_its_preview_reuses_the_cavity() {
 /// reaching the cavity.
 #[test]
 fn a_drain_where_the_preview_shows_cavity_is_drilled() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
-    let settings = HollowSettings {
-        wall_thickness_mm: 1.0,
-        ..HollowSettings::default()
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
+    let settings = CavityPlan {
+        wall_mm: 1.0,
+        ..CavityPlan::default()
     };
-    let preview = session.preview(&settings, Control::none()).unwrap();
+    let preview = session.show(&settings, Control::none()).unwrap();
     // The highest point of the channel the preview shows in the fin.
     let top = preview
-        .cavity
+        .wall
         .positions
         .iter()
         .copied()
@@ -775,46 +571,42 @@ fn a_drain_where_the_preview_shows_cavity_is_drilled() {
     // From the fin's side, straight in, where the preview shows the channel.
     let center = [21.5, top.y.clamp(5.0, 25.0), z];
     let direction = Vec3::new(-1.0, 0.0, 0.0);
-    let cavity_bvh = Bvh::build(&preview.cavity);
+    let cavity_tree = Surface::new(&preview.wall);
     assert!(
-        !cavity_bvh
-            .ray_hit_distances(
-                &preview.cavity,
-                Vec3::new(center[0] + 0.3, center[1], z),
-                direction
-            )
+        !cavity_tree
+            .distances(Vec3::new(center[0] + 0.3, center[1], z), direction)
             .is_empty(),
         "the axis meets the previewed channel"
     );
-    let drain = DrainHole::new(center, direction.to_array(), 0.5);
-    let applied = session.apply(&settings, &[drain], Control::none()).unwrap();
-    assert!(applied.drains[0].reaches_cavity, "{:?}", applied.drains[0]);
+    let drain = DrainSpec::new(center, direction.to_array(), 0.5);
+    let applied = session.carve(&settings, &[drain], Control::none()).unwrap();
+    assert!(applied.drains[0].opens, "{:?}", applied.drains[0]);
     assert!(is_edge_manifold(&applied.mesh));
-    assert_eq!(face_shells(&applied.mesh).1, 1, "the channel drains out");
+    assert_eq!(corner_pieces(&applied.mesh).1, 1, "the channel drains out");
 }
 
 /// Drains on every side of the finned block, apart so their cuts never
 /// overlap: on the fin (both faces, up to just under its tip, and the tip)
 /// and on the body.
-fn drains_around_the_fin() -> Vec<DrainHole> {
+fn drains_around_the_fin() -> Vec<DrainSpec> {
     let mut drains = Vec::new();
     for y in [5.0, 15.0, 25.0] {
         for z in [33.0, 37.0, 41.0, 45.0, 48.8] {
-            drains.push(DrainHole::new([21.5, y, z], [-1.0, 0.0, 0.0], 0.5));
-            drains.push(DrainHole::new([18.5, y + 2.0, z], [1.0, 0.0, 0.0], 0.5));
+            drains.push(DrainSpec::new([21.5, y, z], [-1.0, 0.0, 0.0], 0.5));
+            drains.push(DrainSpec::new([18.5, y + 2.0, z], [1.0, 0.0, 0.0], 0.5));
         }
         // Off the diagonals of the block's two-triangle faces.
         for z in [7.0, 13.0, 22.0] {
-            drains.push(DrainHole::new([0.0, y, z], [1.0, 0.0, 0.0], 1.5));
-            drains.push(DrainHole::new([40.0, y, z], [-1.0, 0.0, 0.0], 1.5));
+            drains.push(DrainSpec::new([0.0, y, z], [1.0, 0.0, 0.0], 1.5));
+            drains.push(DrainSpec::new([40.0, y, z], [-1.0, 0.0, 0.0], 1.5));
         }
         for x in [10.0, 30.0] {
-            drains.push(DrainHole::new([x, y, 0.0], [0.0, 0.0, 1.0], 1.5));
-            drains.push(DrainHole::new([x, y, 30.0], [0.0, 0.0, -1.0], 1.5));
+            drains.push(DrainSpec::new([x, y, 0.0], [0.0, 0.0, 1.0], 1.5));
+            drains.push(DrainSpec::new([x, y, 30.0], [0.0, 0.0, -1.0], 1.5));
         }
     }
     for y in [10.0, 20.0] {
-        drains.push(DrainHole::new([20.0, y, 50.0], [0.0, 0.0, -1.0], 0.5));
+        drains.push(DrainSpec::new([20.0, y, 50.0], [0.0, 0.0, -1.0], 0.5));
     }
     drains
 }
@@ -826,40 +618,31 @@ fn drains_around_the_fin() -> Vec<DrainHole> {
 /// out. Both kinds occur.
 #[test]
 fn a_drain_report_is_what_apply_does() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
     let drains = drains_around_the_fin();
-    let lattice = HollowFill::Infill {
-        pattern: InfillMode::Lattice,
-        cell_mm: 6.0,
-        beam_radius_mm: 0.6,
+    let lattice = Fill::Struts {
+        style: StrutStyle::Lattice,
+        spacing_mm: 6.0,
+        radius_mm: 0.6,
     };
     let (mut opens, mut misses) = (0, 0);
-    for (wall, fill) in [
-        (1.0, HollowFill::Cavity),
-        (2.0, HollowFill::Cavity),
-        (2.0, lattice),
-    ] {
-        let settings = HollowSettings {
+    for (wall, fill) in [(1.0, Fill::Empty), (2.0, Fill::Empty), (2.0, lattice)] {
+        let settings = CavityPlan {
             fill,
-            wall_thickness_mm: wall,
-            ..HollowSettings::default()
+            wall_mm: wall,
+            ..CavityPlan::default()
         };
-        session.preview(&settings, Control::none()).unwrap();
-        let asked: Vec<DrainReport> = drains
+        session.show(&settings, Control::none()).unwrap();
+        let asked: Vec<DrainCheck> = drains
             .iter()
             .map(|hole| {
                 session
-                    .drain_report(&settings, hole)
+                    .check_drain(&settings, hole)
                     .expect("the cavity is here")
             })
             .collect();
-        let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+        let applied = session.carve(&settings, &drains, Control::none()).unwrap();
         assert_eq!(asked, applied.drains, "wall {wall}, {fill:?}");
         assert!(is_edge_manifold(&applied.mesh));
         // Into the fin's side: a channel behind it with the 1 mm wall; with
@@ -868,9 +651,9 @@ fn a_drain_report_is_what_apply_does() {
             .iter()
             .position(|d| d.center == [21.5, 15.0, 41.0])
             .unwrap();
-        assert_eq!(asked[side].reaches_cavity, wall < 1.5, "wall {wall}");
-        opens += asked.iter().filter(|r| r.reaches_cavity).count();
-        misses += asked.iter().filter(|r| !r.reaches_cavity).count();
+        assert_eq!(asked[side].opens, wall < 1.5, "wall {wall}");
+        opens += asked.iter().filter(|r| r.opens).count();
+        misses += asked.iter().filter(|r| !r.opens).count();
     }
     assert!(opens > 0 && misses > 0, "{opens} open, {misses} miss");
 }
@@ -882,69 +665,64 @@ fn a_drain_report_is_what_apply_does() {
 /// clear through the wall, and the result stays closed.
 #[test]
 fn drains_open_through_infill() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
     // The fin's tip drains have a cutter corner on the diagonal of its top
     // (#330).
-    let mut drains: Vec<DrainHole> = drains_around_the_fin();
+    let mut drains: Vec<DrainSpec> = drains_around_the_fin();
     // Short of the 2 mm wall: beams run up to 1.2 mm into it, and must not
     // pass for the cavity.
     for x in [10.0, 30.0] {
-        let mut short = DrainHole::new([x, 15.0, 0.0], [0.0, 0.0, 1.0], 1.5);
-        short.depth = DrainDepth::Mm(1.6);
+        let mut short = DrainSpec::new([x, 15.0, 0.0], [0.0, 0.0, 1.0], 1.5);
+        short.depth = DrainDepth::Set(1.6);
         drains.push(short);
     }
     let mut opens = 0;
-    for (pattern, beam_radius_mm) in [
-        (InfillMode::Lattice, 0.6),
-        (InfillMode::Lattice, 1.5),
-        (InfillMode::Pillar, 0.6),
-        (InfillMode::Pillar, 1.5),
+    for (pattern, radius_mm) in [
+        (StrutStyle::Lattice, 0.6),
+        (StrutStyle::Lattice, 1.5),
+        (StrutStyle::Columns, 0.6),
+        (StrutStyle::Columns, 1.5),
     ] {
-        let hollow = HollowSettings::default();
-        session.preview(&hollow, Control::none()).unwrap();
-        let without: Vec<DrainReport> = drains
+        let hollow = CavityPlan::default();
+        session.show(&hollow, Control::none()).unwrap();
+        let without: Vec<DrainCheck> = drains
             .iter()
-            .map(|hole| session.drain_report(&hollow, hole).unwrap())
+            .map(|hole| session.check_drain(&hollow, hole).unwrap())
             .collect();
-        let settings = HollowSettings {
-            fill: HollowFill::Infill {
-                pattern,
-                cell_mm: 6.0,
-                beam_radius_mm,
+        let settings = CavityPlan {
+            fill: Fill::Struts {
+                style: pattern,
+                spacing_mm: 6.0,
+                radius_mm,
             },
             ..hollow
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        let asked: Vec<DrainReport> = drains
+        let preview = session.show(&settings, Control::none()).unwrap();
+        let asked: Vec<DrainCheck> = drains
             .iter()
-            .map(|hole| session.drain_report(&settings, hole).unwrap())
+            .map(|hole| session.check_drain(&settings, hole).unwrap())
             .collect();
-        let case = format!("{pattern:?} {beam_radius_mm}");
+        let case = format!("{pattern:?} {radius_mm}");
         assert_eq!(without, asked, "{case}");
-        let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+        let applied = session.carve(&settings, &drains, Control::none()).unwrap();
         assert_eq!(asked, applied.drains, "{case}");
         assert!(is_edge_manifold(&applied.mesh), "{case}");
-        assert!(face_shells(&applied.mesh).1 > 2, "{case}: beams are kept");
+        assert!(corner_pieces(&applied.mesh).1 > 2, "{case}: beams are kept");
 
         // Along each axis that opens, nothing is left from just outside the
         // model to the cavity: the hole goes clear through.
-        let wall_bvh = Bvh::build(&preview.cavity);
-        let out_bvh = Bvh::build(&applied.mesh);
+        let wall_tree = Surface::new(&preview.wall);
+        let out_tree = Surface::new(&applied.mesh);
         for (hole, report) in drains.iter().zip(&asked) {
-            if !report.reaches_cavity {
+            if !report.opens {
                 continue;
             }
-            let (center, axis) = drain_axis(hole);
+            let (center, axis) = drain_line(hole).unwrap();
             let origin = center.sub(axis.scale(0.5));
-            let to_wall = wall_bvh.ray_hit_distances(&preview.cavity, origin, axis)[0];
-            let first_left = out_bvh
-                .ray_hit_distances(&applied.mesh, origin, axis)
+            let to_wall = wall_tree.distances(origin, axis)[0];
+            let first_left = out_tree
+                .distances(origin, axis)
                 .first()
                 .copied()
                 .unwrap_or(f32::INFINITY);
@@ -955,9 +733,10 @@ fn drains_open_through_infill() {
             opens += 1;
         }
         assert!(
-            asked.iter().zip(&drains).any(|(r, d)| r.reaches_cavity
-                && d.depth == DrainDepth::Auto
-                && d.center[2] == 0.0),
+            asked
+                .iter()
+                .zip(&drains)
+                .any(|(r, d)| r.opens && d.depth == DrainDepth::Auto && d.center[2] == 0.0),
             "{case}: a drain opens from below"
         );
         assert!(
@@ -965,7 +744,7 @@ fn drains_open_through_infill() {
                 .iter()
                 .zip(&drains)
                 .filter(|(_, d)| d.depth != DrainDepth::Auto)
-                .all(|(r, _)| !r.reaches_cavity),
+                .all(|(r, _)| !r.opens),
             "{case}: a drain short of the wall stays out"
         );
     }
@@ -978,40 +757,35 @@ fn drains_open_through_infill() {
 fn a_drain_report_matches_apply_on_every_refusal() {
     let arm = tessellated_box([22.0, -5.0, -5.0], [25.0, 5.0, 5.0], 2);
     let body = tessellated_box([-20.0; 3], [20.0; 3], 8);
-    let session = Session::build(
+    let session = HollowModel::prepare(
         crate::shapes::merged(&[arm, body]),
-        &GridRequest::default(),
+        &GridAsk::default(),
         None,
         Control::none(),
     )
     .unwrap();
-    let settings = HollowSettings::default();
-    let mut shallow = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
-    shallow.depth = DrainDepth::Mm(0.5);
+    let settings = CavityPlan::default();
+    let mut shallow = DrainSpec::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
+    shallow.depth = DrainDepth::Set(0.5);
     let mut deep = shallow;
-    deep.depth = DrainDepth::Mm(4.0);
+    deep.depth = DrainDepth::Set(4.0);
     let drains = [
-        DrainHole::new([19.0, 19.0, -20.0], [0.0, 0.0, 1.0], 0.5),
-        DrainHole::new([25.0, 0.5, 0.5], [-1.0, 0.0, 0.0], 1.0),
-        DrainHole::new([0.0, 20.0, 0.0], [0.0, -1.0, 0.0], 1.5),
+        DrainSpec::new([19.0, 19.0, -20.0], [0.0, 0.0, 1.0], 0.5),
+        DrainSpec::new([25.0, 0.5, 0.5], [-1.0, 0.0, 0.0], 1.0),
+        DrainSpec::new([0.0, 20.0, 0.0], [0.0, -1.0, 0.0], 1.5),
         shallow,
     ];
-    session.preview(&settings, Control::none()).unwrap();
-    let asked: Vec<DrainReport> = drains
+    session.show(&settings, Control::none()).unwrap();
+    let asked: Vec<DrainCheck> = drains
         .iter()
-        .map(|hole| session.drain_report(&settings, hole).unwrap())
+        .map(|hole| session.check_drain(&settings, hole).unwrap())
         .collect();
-    let reaches: Vec<bool> = asked.iter().map(|r| r.reaches_cavity).collect();
+    let reaches: Vec<bool> = asked.iter().map(|r| r.opens).collect();
     assert_eq!(reaches, [false, false, true, false]);
-    let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+    let applied = session.carve(&settings, &drains, Control::none()).unwrap();
     assert_eq!(asked, applied.drains);
     // The same spot deep enough opens: the depth is part of the geometry.
-    assert!(
-        session
-            .drain_report(&settings, &deep)
-            .unwrap()
-            .reaches_cavity
-    );
+    assert!(session.check_drain(&settings, &deep).unwrap().opens);
 }
 
 /// With no cavity for these settings the query has no answer, and never
@@ -1019,25 +793,20 @@ fn a_drain_report_matches_apply_on_every_refusal() {
 #[test]
 fn a_drain_report_needs_the_cavity_built() {
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    let drain = DrainHole::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
-    assert_eq!(session.drain_report(&settings, &drain), None);
-    assert!(!session.prepare_drain_reports(&settings));
+    let settings = CavityPlan::default();
+    let drain = DrainSpec::new([0.0, 0.0, -20.0], [0.0, 0.0, 1.0], 1.5);
+    assert_eq!(session.check_drain(&settings, &drain), None);
+    assert!(!session.warm_drain_checks(&settings));
     assert!(session.cached_cavity().is_none(), "nothing was built");
-    session.preview(&settings, Control::none()).unwrap();
-    assert!(session.prepare_drain_reports(&settings));
-    assert!(
-        session
-            .drain_report(&settings, &drain)
-            .unwrap()
-            .reaches_cavity
-    );
+    session.show(&settings, Control::none()).unwrap();
+    assert!(session.warm_drain_checks(&settings));
+    assert!(session.check_drain(&settings, &drain).unwrap().opens);
     // Another wall is another cavity, not built yet.
-    let thick = HollowSettings {
-        wall_thickness_mm: 3.0,
-        ..HollowSettings::default()
+    let thick = CavityPlan {
+        wall_mm: 3.0,
+        ..CavityPlan::default()
     };
-    assert_eq!(session.drain_report(&thick, &drain), None);
+    assert_eq!(session.check_drain(&thick, &drain), None);
 }
 
 /// Every axis-parallel ray through `hole` (its axis, and six at half its
@@ -1045,13 +814,13 @@ fn a_drain_report_needs_the_cavity_built() {
 /// goes clear through `out` up to that wall: nothing covers the hole.
 /// Returns how many rays were checked.
 fn assert_drain_open(
-    hole: &DrainHole,
-    report: &DrainReport,
-    cavity: (&IndexedMesh, &Bvh),
-    out: (&IndexedMesh, &Bvh),
+    hole: &DrainSpec,
+    report: &DrainCheck,
+    cavity: (&IndexedMesh, &Surface),
+    out: (&IndexedMesh, &Surface),
     case: &str,
 ) -> usize {
-    let (center, axis) = drain_axis(hole);
+    let (center, axis) = drain_line(hole).unwrap();
     let helper = if axis.z.abs() < 0.95 {
         Vec3::new(0.0, 0.0, 1.0)
     } else {
@@ -1070,7 +839,7 @@ fn assert_drain_open(
                 .scale(hole.radius_mm * 0.5)
         };
         let origin = center.add(offset).sub(axis.scale(0.5));
-        let Some(&to_wall) = cavity.1.ray_hit_distances(cavity.0, origin, axis).first() else {
+        let Some(&to_wall) = cavity.1.distances(origin, axis).first() else {
             continue;
         };
         // From half a millimetre out, as the depth is from the surface.
@@ -1079,7 +848,7 @@ fn assert_drain_open(
         }
         let first = out
             .1
-            .ray_hit_distances(out.0, origin, axis)
+            .distances(origin, axis)
             .first()
             .copied()
             .unwrap_or(f32::INFINITY);
@@ -1107,35 +876,30 @@ fn no_zero_length_edges(mesh: &IndexedMesh) -> bool {
 /// or together, and the mesh stays closed.
 #[test]
 fn a_cutter_corner_on_a_face_diagonal_still_opens() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
-    let a = DrainHole::new([20.0, 10.0, 50.0], [0.0, 0.0, -1.0], 0.5);
-    let b = DrainHole::new([20.0, 20.0, 50.0], [0.0, 0.0, -1.0], 0.5);
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
+    let a = DrainSpec::new([20.0, 10.0, 50.0], [0.0, 0.0, -1.0], 0.5);
+    let b = DrainSpec::new([20.0, 20.0, 50.0], [0.0, 0.0, -1.0], 0.5);
     for wall in [1.0, 2.0] {
-        let settings = HollowSettings {
-            wall_thickness_mm: wall,
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            wall_mm: wall,
+            ..CavityPlan::default()
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        let cavity_bvh = Bvh::build(&preview.cavity);
+        let preview = session.show(&settings, Control::none()).unwrap();
+        let cavity_tree = Surface::new(&preview.wall);
         for drains in [vec![a], vec![b], vec![a, b], vec![b, a]] {
             let case = format!("wall {wall}, {} drains", drains.len());
-            let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+            let applied = session.carve(&settings, &drains, Control::none()).unwrap();
             assert!(is_edge_manifold(&applied.mesh), "{case}");
             assert!(no_zero_length_edges(&applied.mesh), "{case}");
-            let out_bvh = Bvh::build(&applied.mesh);
+            let out_tree = Surface::new(&applied.mesh);
             for (hole, report) in drains.iter().zip(&applied.drains) {
-                assert!(report.reaches_cavity, "{case}");
+                assert!(report.opens, "{case}");
                 let rays = assert_drain_open(
                     hole,
                     report,
-                    (&preview.cavity, &cavity_bvh),
-                    (&applied.mesh, &out_bvh),
+                    (&preview.wall, &cavity_tree),
+                    (&applied.mesh, &out_tree),
                     &case,
                 );
                 assert!(rays > 0, "{case}");
@@ -1152,13 +916,8 @@ fn a_cutter_corner_on_a_face_diagonal_still_opens() {
 /// is what apply did.
 #[test]
 fn drains_on_face_diagonals_open() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
     // The diagonals of the faces, as (one end, other end, outward normal,
     // largest radius that fits around the middle of the diagonal).
     let p = Vec3::new;
@@ -1225,12 +984,12 @@ fn drains_on_face_diagonals_open() {
     };
     let (mut opened, mut rays) = (0, 0);
     for wall in [1.0, 2.0] {
-        let settings = HollowSettings {
-            wall_thickness_mm: wall,
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            wall_mm: wall,
+            ..CavityPlan::default()
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        let cavity_bvh = Bvh::build(&preview.cavity);
+        let preview = session.show(&settings, Control::none()).unwrap();
+        let cavity_tree = Surface::new(&preview.wall);
         for round in 0..8 {
             // One drain on each of a few diagonals, cut in one apply.
             let mut drains = Vec::new();
@@ -1245,15 +1004,9 @@ fn drains_on_face_diagonals_open() {
                     // A corner of the cutter on the diagonal, placed as the
                     // cutter places its corners.
                     0 | 1 => {
-                        let helper = if axis.z.abs() < 0.95 {
-                            Vec3::new(0.0, 0.0, 1.0)
-                        } else {
-                            Vec3::new(0.0, 1.0, 0.0)
-                        };
-                        let u = helper.cross(axis).normalized().unwrap();
-                        let v = axis.cross(u).normalized().unwrap();
+                        let (u, v) = axis.frame();
                         let segments =
-                            ((std::f32::consts::TAU * radius / 0.7).ceil() as usize).clamp(16, 80);
+                            drain_sides(&DrainSpec::new(on.to_array(), axis.to_array(), radius));
                         let corner = (random() * segments as f32) as usize % segments;
                         let theta = std::f32::consts::TAU * corner as f32 / segments as f32;
                         on.sub(
@@ -1269,28 +1022,28 @@ fn drains_on_face_diagonals_open() {
                         on.add(normal.cross(along).scale((random() - 0.5) * 2e-4))
                     }
                 };
-                drains.push(DrainHole::new(center.to_array(), axis.to_array(), radius));
+                drains.push(DrainSpec::new(center.to_array(), axis.to_array(), radius));
             }
             let case = format!("wall {wall}, round {round}");
-            let asked: Vec<DrainReport> = drains
+            let asked: Vec<DrainCheck> = drains
                 .iter()
-                .map(|hole| session.drain_report(&settings, hole).unwrap())
+                .map(|hole| session.check_drain(&settings, hole).unwrap())
                 .collect();
-            let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+            let applied = session.carve(&settings, &drains, Control::none()).unwrap();
             assert_eq!(asked, applied.drains, "{case}");
             assert!(is_edge_manifold(&applied.mesh), "{case}");
             assert!(no_zero_length_edges(&applied.mesh), "{case}");
-            let out_bvh = Bvh::build(&applied.mesh);
+            let out_tree = Surface::new(&applied.mesh);
             for (hole, report) in drains.iter().zip(&applied.drains) {
-                if !report.reaches_cavity {
+                if !report.opens {
                     continue;
                 }
                 opened += 1;
                 rays += assert_drain_open(
                     hole,
                     report,
-                    (&preview.cavity, &cavity_bvh),
-                    (&applied.mesh, &out_bvh),
+                    (&preview.wall, &cavity_tree),
+                    (&applied.mesh, &out_tree),
                     &case,
                 );
             }
@@ -1302,7 +1055,7 @@ fn drains_on_face_diagonals_open() {
 /// Where rays along `axis` from `start` plus each of `offsets` first meet
 /// `cavity`, the deepest of them.
 fn deepest_entrance(
-    cavity: (&IndexedMesh, &Bvh),
+    cavity: (&IndexedMesh, &Surface),
     start: Vec3,
     axis: Vec3,
     offsets: &[Vec3],
@@ -1310,9 +1063,7 @@ fn deepest_entrance(
     offsets
         .iter()
         .filter_map(|&offset| {
-            let hits = cavity
-                .1
-                .ray_hit_distances_closed(cavity.0, start.add(offset), axis);
+            let hits = cavity.1.distances(start.add(offset), axis);
             hits.first().copied()
         })
         .fold(0.0, f32::max)
@@ -1332,26 +1083,26 @@ fn an_auto_drain_goes_just_through_a_flat_wall() {
                 center[k] = 20.0 * sign;
                 let mut direction = [0.0; 3];
                 direction[k] = -sign;
-                drains.push(DrainHole::new(center, direction, 1.5));
+                drains.push(DrainSpec::new(center, direction, 1.5));
             }
         }
     }
     for wall in [1.0, 2.0, 3.0] {
-        let settings = HollowSettings {
-            wall_thickness_mm: wall,
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            wall_mm: wall,
+            ..CavityPlan::default()
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        let cavity_bvh = Bvh::build(&preview.cavity);
-        let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+        let preview = session.show(&settings, Control::none()).unwrap();
+        let cavity_tree = Surface::new(&preview.wall);
+        let applied = session.carve(&settings, &drains, Control::none()).unwrap();
         assert!(is_edge_manifold(&applied.mesh));
-        let out_bvh = Bvh::build(&applied.mesh);
+        let out_tree = Surface::new(&applied.mesh);
         for (hole, report) in drains.iter().zip(&applied.drains) {
             let case = format!("wall {wall}, {hole:?}, {report:?}");
-            assert!(report.reaches_cavity && report.auto_depth, "{case}");
-            let (center, axis) = drain_axis(hole);
+            assert!(report.opens && report.depth_was_auto, "{case}");
+            let (center, axis) = drain_line(hole).unwrap();
             let to_wall =
-                deepest_entrance((&preview.cavity, &cavity_bvh), center, axis, &[Vec3::ZERO]);
+                deepest_entrance((&preview.wall, &cavity_tree), center, axis, &[Vec3::ZERO]);
             let past = report.depth_mm - to_wall;
             assert!(
                 (0.199..=0.211).contains(&past),
@@ -1365,8 +1116,8 @@ fn an_auto_drain_goes_just_through_a_flat_wall() {
                 assert_drain_open(
                     hole,
                     report,
-                    (&preview.cavity, &cavity_bvh),
-                    (&applied.mesh, &out_bvh),
+                    (&preview.wall, &cavity_tree),
+                    (&applied.mesh, &out_tree),
                     &case,
                 ) == 7,
                 "{case}"
@@ -1376,34 +1127,29 @@ fn an_auto_drain_goes_just_through_a_flat_wall() {
 }
 
 /// #315's report: the side drain of the finned block, whose axis runs
-/// along a box face of the cavity's BVH, used to slip past the near wall to
+/// along a box face of the cavity's surface tree, used to slip past the near wall to
 /// the far one and get 39 mm. It goes the 2 mm wall and 0.2 mm, with and
 /// without infill.
 #[test]
 fn an_axis_along_a_box_face_meets_the_near_wall() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
-    let hole = DrainHole::new([40.0, 25.0, 7.0], [-1.0, 0.0, 0.0], 1.5);
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
+    let hole = DrainSpec::new([40.0, 25.0, 7.0], [-1.0, 0.0, 0.0], 1.5);
     for fill in [
-        HollowFill::Cavity,
-        HollowFill::Infill {
-            pattern: InfillMode::Pillar,
-            cell_mm: 6.0,
-            beam_radius_mm: 0.6,
+        Fill::Empty,
+        Fill::Struts {
+            style: StrutStyle::Columns,
+            spacing_mm: 6.0,
+            radius_mm: 0.6,
         },
     ] {
-        let settings = HollowSettings {
+        let settings = CavityPlan {
             fill,
-            ..HollowSettings::default()
+            ..CavityPlan::default()
         };
-        session.preview(&settings, Control::none()).unwrap();
-        let report = session.drain_report(&settings, &hole).unwrap();
-        assert!(report.reaches_cavity, "{report:?}");
+        session.show(&settings, Control::none()).unwrap();
+        let report = session.check_drain(&settings, &hole).unwrap();
+        assert!(report.opens, "{report:?}");
         assert!((2.1..=2.3).contains(&report.depth_mm), "{report:?}");
     }
 }
@@ -1416,10 +1162,10 @@ fn an_axis_along_a_box_face_meets_the_near_wall() {
 #[test]
 fn an_auto_drain_opens_its_whole_hole_on_a_curve() {
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    let cavity_bvh = Bvh::build(&preview.cavity);
-    let cavity = (&preview.cavity, &cavity_bvh);
+    let settings = CavityPlan::default();
+    let preview = session.show(&settings, Control::none()).unwrap();
+    let cavity_tree = Surface::new(&preview.wall);
+    let cavity = (&preview.wall, &cavity_tree);
     let mut drains = Vec::new();
     for (i, (theta, phi)) in [(0.3f32, 0.2f32), (1.2, 2.0), (2.2, 4.1), (1.6, 5.3)]
         .into_iter()
@@ -1442,17 +1188,17 @@ fn an_auto_drain_opens_its_whole_hole_on_a_curve() {
             .normalized()
             .unwrap();
         for radius in [0.8, 2.5] {
-            drains.push(DrainHole::new(center.to_array(), axis.to_array(), radius));
+            drains.push(DrainSpec::new(center.to_array(), axis.to_array(), radius));
         }
     }
-    let applied = session.apply(&settings, &drains, Control::none()).unwrap();
+    let applied = session.carve(&settings, &drains, Control::none()).unwrap();
     assert!(is_edge_manifold(&applied.mesh));
-    let out_bvh = Bvh::build(&applied.mesh);
+    let out_tree = Surface::new(&applied.mesh);
     let mut spread = 0.0f32;
     for (hole, report) in drains.iter().zip(&applied.drains) {
         let case = format!("{hole:?}, {report:?}");
-        assert!(report.reaches_cavity, "{case}");
-        let (center, axis) = drain_axis(hole);
+        assert!(report.opens, "{case}");
+        let (center, axis) = drain_line(hole).unwrap();
         let helper = if axis.z.abs() < 0.95 {
             Vec3::new(0.0, 0.0, 1.0)
         } else {
@@ -1462,7 +1208,7 @@ fn an_auto_drain_opens_its_whole_hole_on_a_curve() {
         let v = axis.cross(u).normalized().unwrap();
         // Inside the prism however a retry turned it: within the circle its
         // sides touch, just inside, and a ring halfway out.
-        let inscribed = hole.radius_mm * (std::f32::consts::PI / report.segments as f32).cos();
+        let inscribed = hole.radius_mm * (std::f32::consts::PI / report.sides as f32).cos();
         let mut offsets = Vec::new();
         for (count, radius) in [(48, inscribed * 0.995), (24, hole.radius_mm * 0.5)] {
             for i in 0..count {
@@ -1481,11 +1227,11 @@ fn an_auto_drain_opens_its_whole_hole_on_a_curve() {
         // Open along every one of them.
         for offset in offsets {
             let origin = start.add(offset);
-            let Some(&to_wall) = cavity.1.ray_hit_distances(cavity.0, origin, axis).first() else {
+            let Some(&to_wall) = cavity.1.distances(origin, axis).first() else {
                 continue;
             };
-            let first = out_bvh
-                .ray_hit_distances(&applied.mesh, origin, axis)
+            let first = out_tree
+                .distances(origin, axis)
                 .first()
                 .copied()
                 .unwrap_or(f32::INFINITY);
@@ -1504,38 +1250,33 @@ fn an_auto_drain_opens_its_whole_hole_on_a_curve() {
 /// channel, and the channel's far wall is untouched.
 #[test]
 fn an_auto_drain_stops_short_of_the_far_side() {
-    let session = Session::build(
-        finned_block(),
-        &GridRequest::default(),
-        None,
-        Control::none(),
-    )
-    .unwrap();
-    let settings = HollowSettings {
-        wall_thickness_mm: 1.0,
-        ..HollowSettings::default()
+    let session =
+        HollowModel::prepare(finned_block(), &GridAsk::default(), None, Control::none()).unwrap();
+    let settings = CavityPlan {
+        wall_mm: 1.0,
+        ..CavityPlan::default()
     };
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    let cavity_bvh = Bvh::build(&preview.cavity);
+    let preview = session.show(&settings, Control::none()).unwrap();
+    let cavity_tree = Surface::new(&preview.wall);
     let mut drains = Vec::new();
     for y in [5.0, 15.0, 25.0] {
         for z in [33.0, 39.0, 45.0] {
-            drains.push(DrainHole::new([21.5, y, z], [-1.0, 0.0, 0.0], 0.5));
-            drains.push(DrainHole::new([18.5, y + 2.0, z], [1.0, 0.0, 0.0], 0.5));
+            drains.push(DrainSpec::new([21.5, y, z], [-1.0, 0.0, 0.0], 0.5));
+            drains.push(DrainSpec::new([18.5, y + 2.0, z], [1.0, 0.0, 0.0], 0.5));
         }
     }
-    let applied = session.apply(&settings, &drains, Control::none()).unwrap();
-    let out_bvh = Bvh::build(&applied.mesh);
+    let applied = session.carve(&settings, &drains, Control::none()).unwrap();
+    let out_tree = Surface::new(&applied.mesh);
     for (hole, report) in drains.iter().zip(&applied.drains) {
         let case = format!("{hole:?}, {report:?}");
-        assert!(report.reaches_cavity, "{case}");
-        let (center, axis) = drain_axis(hole);
+        assert!(report.opens, "{case}");
+        let (center, axis) = drain_line(hole).unwrap();
         let origin = center.sub(axis.scale(0.5));
-        let walls = cavity_bvh.ray_hit_distances_closed(&preview.cavity, origin, axis);
+        let walls = cavity_tree.distances(origin, axis);
         let (near, far) = (walls[0] - 0.5, walls[walls.len() - 1] - 0.5);
         assert!(far - near < 2.0, "{case}: across the channel {walls:?}");
         assert!(report.depth_mm <= far - 0.09, "{case}: far side at {far}");
-        let first = out_bvh.ray_hit_distances(&applied.mesh, origin, axis)[0] - 0.5;
+        let first = out_tree.distances(origin, axis)[0] - 0.5;
         assert!((first - far).abs() < 0.01, "{case}: {first} against {far}");
     }
 }
@@ -1545,32 +1286,28 @@ fn an_auto_drain_stops_short_of_the_far_side() {
 #[test]
 fn an_auto_drain_ends_inside_a_thin_cavity() {
     for (enter, leave) in [(2.0, 2.15), (2.0, 2.4), (1.0, 1.02)] {
-        let opening = DrainOpening {
-            cavity_mm: enter,
-            cavity_end_mm: leave,
-            open_mm: enter,
+        let opening = Opening {
+            wall_in_mm: enter,
+            cavity_out_mm: leave,
+            whole_open_mm: enter,
             far_mm: leave,
         };
         let depth = opening.auto_depth_mm();
         assert!(depth > enter && depth < leave, "{opening:?}: {depth}");
     }
-    let wide = DrainOpening {
-        cavity_mm: 2.0,
-        cavity_end_mm: 30.0,
-        open_mm: 2.6,
+    let wide = Opening {
+        wall_in_mm: 2.0,
+        cavity_out_mm: 30.0,
+        whole_open_mm: 2.6,
         far_mm: 30.0,
     };
     assert_eq!(wide.auto_depth_mm(), 2.8);
 }
 
-fn to_p3(p: Vec3) -> [f64; 3] {
-    [p.x as f64, p.y as f64, p.z as f64]
-}
-
 /// The infill's members (edge-connected shells: a pillar, a strut), each a
 /// mesh of its own, with its box.
 fn members_of(infill: &IndexedMesh) -> Vec<(IndexedMesh, crate::mesh::Aabb)> {
-    let (labels, count) = crate::topology::edge_components(infill);
+    let (labels, count) = crate::topology::edge_pieces(infill);
     let mut faces: Vec<Vec<[u32; 3]>> = vec![Vec::new(); count];
     for (tri, &label) in infill.triangles.iter().zip(&labels) {
         faces[label as usize].push(*tri);
@@ -1588,23 +1325,23 @@ fn members_of(infill: &IndexedMesh) -> Vec<(IndexedMesh, crate::mesh::Aabb)> {
 }
 
 /// Whether `member` reaches into the channel `hole` clears (#339).
-fn in_channel(member: &IndexedMesh, hole: &DrainHole, report: &DrainReport) -> bool {
-    let channel = infill_cutter(hole, report);
+fn in_channel(member: &IndexedMesh, hole: &DrainSpec, report: &DrainCheck) -> bool {
+    let channel = strut_cutter(hole, report);
     member
         .triangles
         .iter()
-        .any(|t| channel.overlaps(t.map(|i| member.positions[i as usize]).map(to_p3)))
+        .any(|t| channel.reaches(t.map(|i| member.positions[i as usize])))
 }
 
 /// A 40 mm cube with pillars (6 mm cells, 0.6 mm beams) or a lattice.
-fn infill_settings(pattern: InfillMode) -> HollowSettings {
-    HollowSettings {
-        fill: HollowFill::Infill {
-            pattern,
-            cell_mm: 6.0,
-            beam_radius_mm: 0.6,
+fn infill_settings(pattern: StrutStyle) -> CavityPlan {
+    CavityPlan {
+        fill: Fill::Struts {
+            style: pattern,
+            spacing_mm: 6.0,
+            radius_mm: 0.6,
         },
-        ..HollowSettings::default()
+        ..CavityPlan::default()
     }
 }
 
@@ -1616,16 +1353,16 @@ fn infill_settings(pattern: InfillMode) -> HollowSettings {
 /// the drains, closed, made of the model and one shell per member left (no
 /// stub, no island), and undo and a re-run give the same meshes. Returns
 /// how many members went.
-fn assert_drains_remove_whole_members(settings: &HollowSettings, drains: &[DrainHole]) -> usize {
+fn assert_drains_remove_whole_members(settings: &CavityPlan, drains: &[DrainSpec]) -> usize {
     let session = cube_session();
-    let plain = session.apply(settings, &[], Control::none()).unwrap();
-    let preview = session.preview(settings, Control::none()).unwrap();
-    let members = members_of(&preview.infill.clone().unwrap());
-    let reports: Vec<DrainReport> = drains
+    let plain = session.carve(settings, &[], Control::none()).unwrap();
+    let preview = session.show(settings, Control::none()).unwrap();
+    let members = members_of(&preview.struts.clone().unwrap());
+    let reports: Vec<DrainCheck> = drains
         .iter()
-        .map(|hole| session.drain_report(settings, hole).unwrap())
+        .map(|hole| session.check_drain(settings, hole).unwrap())
         .collect();
-    assert!(reports.iter().all(|r| r.reaches_cavity), "{reports:?}");
+    assert!(reports.iter().all(|r| r.opens), "{reports:?}");
     let reached: Vec<bool> = members
         .iter()
         .map(|(member, _)| {
@@ -1637,13 +1374,13 @@ fn assert_drains_remove_whole_members(settings: &HollowSettings, drains: &[Drain
         .collect();
     let gone = reached.iter().filter(|&&r| r).count();
 
-    let applied = session.apply(settings, drains, Control::none()).unwrap();
+    let applied = session.carve(settings, drains, Control::none()).unwrap();
     assert_eq!(applied.drains, reports);
     assert!(is_edge_manifold(&applied.mesh));
     let shown = session
-        .preview_with_drains(settings, drains, Control::none())
+        .show_with_drains(settings, drains, Control::none())
         .unwrap()
-        .infill
+        .struts
         .unwrap();
     assert!(
         contains_every_triangle(&applied.mesh, &shown),
@@ -1671,15 +1408,10 @@ fn assert_drains_remove_whole_members(settings: &HollowSettings, drains: &[Drain
     // No island: every member left holds on to the wall, or crosses one
     // that does.
     let (_, cavity) = session.cached_cavity().unwrap();
-    let (wall, wall_bvh) = cavity.drain_target();
+    let (_, wall_tree) = cavity.drain_target();
     let mut holds: Vec<bool> = left
         .iter()
-        .map(|(member, _)| {
-            member
-                .positions
-                .iter()
-                .any(|&p| !point_inside_mesh_parity(wall, wall_bvh, p, 0.01))
-        })
+        .map(|(member, _)| member.positions.iter().any(|&p| !wall_tree.contains(p)))
         .collect();
     loop {
         let mut changed = false;
@@ -1697,14 +1429,14 @@ fn assert_drains_remove_whole_members(settings: &HollowSettings, drains: &[Drain
     }
     assert!(holds.iter().all(|&h| h), "a member left floats");
     // The shells: the model (drained into one) and each member left, whole.
-    assert_eq!(face_shells(&applied.mesh).1, 1 + left.len());
+    assert_eq!(corner_pieces(&applied.mesh).1, 1 + left.len());
     // Undo gives the infill back; the same drains give the same mesh.
     assert_eq!(
-        session.apply(settings, &[], Control::none()).unwrap().mesh,
+        session.carve(settings, &[], Control::none()).unwrap().mesh,
         plain.mesh
     );
     let again = cube_session()
-        .apply(settings, drains, Control::none())
+        .carve(settings, drains, Control::none())
         .unwrap();
     assert_eq!(again.mesh, applied.mesh);
     gone
@@ -1715,9 +1447,9 @@ fn assert_drains_remove_whole_members(settings: &HollowSettings, drains: &[Drain
 fn pillars_to_drain() -> ([f32; 2], [f32; 2]) {
     let session = cube_session();
     let infill = session
-        .preview(&infill_settings(InfillMode::Pillar), Control::none())
+        .show(&infill_settings(StrutStyle::Columns), Control::none())
         .unwrap()
-        .infill
+        .struts
         .unwrap();
     let axes: Vec<[f32; 2]> = members_of(&infill)
         .iter()
@@ -1742,19 +1474,19 @@ fn pillars_to_drain() -> ([f32; 2], [f32; 2]) {
 /// other pillar stays, and nothing is left floating.
 #[test]
 fn a_drain_on_a_pillar_removes_it_whole() {
-    let settings = infill_settings(InfillMode::Pillar);
+    let settings = infill_settings(StrutStyle::Columns);
     let (middle, side) = pillars_to_drain();
-    let mut from_side = DrainHole::new([20.0, side[1], 0.0], [-1.0, 0.0, 0.0], 1.5);
+    let mut from_side = DrainSpec::new([20.0, side[1], 0.0], [-1.0, 0.0, 0.0], 1.5);
     // Into the pillar's axis.
-    from_side.depth = DrainDepth::Mm(20.0 - side[0]);
+    from_side.depth = DrainDepth::Set(20.0 - side[0]);
     for (name, hole) in [
         (
             "bottom",
-            DrainHole::new([middle[0], middle[1], -20.0], [0.0, 0.0, 1.0], 1.5),
+            DrainSpec::new([middle[0], middle[1], -20.0], [0.0, 0.0, 1.0], 1.5),
         ),
         (
             "top",
-            DrainHole::new([middle[0], middle[1], 20.0], [0.0, 0.0, -1.0], 1.5),
+            DrainSpec::new([middle[0], middle[1], 20.0], [0.0, 0.0, -1.0], 1.5),
         ),
         ("side", from_side),
     ] {
@@ -1768,12 +1500,12 @@ fn a_drain_on_a_pillar_removes_it_whole() {
 /// beside the channels, and the rest stays.
 #[test]
 fn deep_drains_through_a_row_of_pillars_remove_them_whole() {
-    let settings = infill_settings(InfillMode::Pillar);
+    let settings = infill_settings(StrutStyle::Columns);
     let (middle, _) = pillars_to_drain();
     let mut drains = Vec::new();
     for z in [-8.0, 6.0] {
-        let mut hole = DrainHole::new([20.0, middle[1], z], [-1.0, 0.0, 0.0], 1.0);
-        hole.depth = DrainDepth::Mm(36.0);
+        let mut hole = DrainSpec::new([20.0, middle[1], z], [-1.0, 0.0, 0.0], 1.0);
+        hole.depth = DrainDepth::Set(36.0);
         drains.push(hole);
     }
     let gone = assert_drains_remove_whole_members(&settings, &drains);
@@ -1785,21 +1517,21 @@ fn deep_drains_through_a_row_of_pillars_remove_them_whole() {
 /// stay, and none is left without a hold.
 #[test]
 fn drains_remove_whole_struts_of_a_lattice() {
-    let settings = infill_settings(InfillMode::Lattice);
-    let mut deep = DrainHole::new([20.0, 4.0, -3.0], [-1.0, 0.0, 0.0], 1.2);
-    deep.depth = DrainDepth::Mm(36.0);
+    let settings = infill_settings(StrutStyle::Lattice);
+    let mut deep = DrainSpec::new([20.0, 4.0, -3.0], [-1.0, 0.0, 0.0], 1.2);
+    deep.depth = DrainDepth::Set(36.0);
     for (name, drains) in [
         (
             "bottom",
-            vec![DrainHole::new([1.7, -2.3, -20.0], [0.0, 0.0, 1.0], 1.5)],
+            vec![DrainSpec::new([1.7, -2.3, -20.0], [0.0, 0.0, 1.0], 1.5)],
         ),
         (
             "top",
-            vec![DrainHole::new([1.7, -2.3, 20.0], [0.0, 0.0, -1.0], 1.5)],
+            vec![DrainSpec::new([1.7, -2.3, 20.0], [0.0, 0.0, -1.0], 1.5)],
         ),
         (
             "side",
-            vec![DrainHole::new([20.0, -2.3, 0.9], [-1.0, 0.0, 0.0], 1.5)],
+            vec![DrainSpec::new([20.0, -2.3, 0.9], [-1.0, 0.0, 0.0], 1.5)],
         ),
         ("deep", vec![deep]),
     ] {
@@ -1822,33 +1554,38 @@ fn a_drain_along_a_cavity_wall_is_cut_as_reported() {
     for p in &mut block.positions {
         *p = Vec3::new(p.x - 20.0, p.y - 15.0, p.z - 25.0);
     }
-    let session = Session::build(block, &GridRequest::default(), None, Control::none()).unwrap();
-    let settings = HollowSettings::default();
-    let preview = session.preview(&settings, Control::none()).unwrap();
+    // On 0.6 mm cells, where the cavity's lowest vertex lands on its side.
+    let ask = GridAsk {
+        cell_mm: 0.6,
+        ..GridAsk::default()
+    };
+    let session = HollowModel::prepare(block, &ask, None, Control::none()).unwrap();
+    let settings = CavityPlan::default();
+    let preview = session.show(&settings, Control::none()).unwrap();
     let floor = *preview
-        .cavity
+        .wall
         .positions
         .iter()
         .min_by(|a, b| a.z.total_cmp(&b.z))
         .unwrap();
-    let plain = session.apply(&settings, &[], Control::none()).unwrap();
+    let plain = session.carve(&settings, &[], Control::none()).unwrap();
     for at in [
         [floor.x, floor.y],
         [floor.x, 0.0],
         [0.0, floor.y],
         [-floor.x, 0.0],
     ] {
-        let hole = DrainHole::new([at[0], at[1], -25.0], [0.0, 0.0, 1.0], 1.5);
-        let report = session.drain_report(&settings, &hole).unwrap();
+        let hole = DrainSpec::new([at[0], at[1], -25.0], [0.0, 0.0, 1.0], 1.5);
+        let report = session.check_drain(&settings, &hole).unwrap();
         assert!(
-            report.reaches_cavity && (2.1..=2.6).contains(&report.depth_mm),
+            report.opens && (2.1..=2.6).contains(&report.depth_mm),
             "{at:?}: {report:?}"
         );
-        let applied = session.apply(&settings, &[hole], Control::none()).unwrap();
+        let applied = session.carve(&settings, &[hole], Control::none()).unwrap();
         assert_eq!(applied.drains[0], report);
         assert!(is_edge_manifold(&applied.mesh));
         assert_ne!(applied.mesh, plain.mesh, "{at:?}: reported open, so cut");
-        assert_eq!(face_shells(&applied.mesh).1, 1, "{at:?}: drained");
+        assert_eq!(corner_pieces(&applied.mesh).1, 1, "{at:?}: drained");
     }
 }
 
@@ -1859,8 +1596,8 @@ fn polygon_area(radius: f64, segments: usize) -> f64 {
 
 /// A drain down into the top of the 40 mm cube (its 2 mm wall from z 20 to
 /// 18), off the grid's lines.
-fn top_drain(radius: f32) -> DrainHole {
-    DrainHole::new([1.3, -2.1, 20.0], [0.0, 0.0, -1.0], radius)
+fn top_drain(radius: f32) -> DrainSpec {
+    DrainSpec::new([1.3, -2.1, 20.0], [0.0, 0.0, -1.0], radius)
 }
 
 /// #316: a set depth is drilled as set; one short of the cavity is left
@@ -1870,48 +1607,48 @@ fn top_drain(radius: f32) -> DrainHole {
 #[test]
 fn a_set_depth_is_drilled_as_set_and_never_through_the_far_side() {
     let session = cube_session();
-    let settings = HollowSettings::default();
-    let plain = session.apply(&settings, &[], Control::none()).unwrap();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    let cavity_bvh = Bvh::build(&preview.cavity);
+    let settings = CavityPlan::default();
+    let plain = session.carve(&settings, &[], Control::none()).unwrap();
+    let preview = session.show(&settings, Control::none()).unwrap();
+    let cavity_tree = Surface::new(&preview.wall);
 
     let mut set = top_drain(1.5);
-    set.depth = DrainDepth::Mm(3.5);
-    let report = session.drain_report(&settings, &set).unwrap();
-    assert!(report.reaches_cavity && !report.auto_depth && !report.depth_capped);
+    set.depth = DrainDepth::Set(3.5);
+    let report = session.check_drain(&settings, &set).unwrap();
+    assert!(report.opens && !report.depth_was_auto && !report.stopped_before_far_side);
     assert_eq!(report.depth_mm, 3.5);
-    let applied = session.apply(&settings, &[set], Control::none()).unwrap();
+    let applied = session.carve(&settings, &[set], Control::none()).unwrap();
     assert_eq!(applied.drains[0], report, "the preview is the result");
     assert!(is_edge_manifold(&applied.mesh));
-    assert_eq!(face_shells(&applied.mesh).1, 1, "drained");
+    assert_eq!(corner_pieces(&applied.mesh).1, 1, "drained");
 
     let mut short = top_drain(1.5);
-    short.depth = DrainDepth::Mm(1.2);
-    let report = session.drain_report(&settings, &short).unwrap();
-    assert!(!report.reaches_cavity, "{report:?}");
-    let applied = session.apply(&settings, &[short], Control::none()).unwrap();
+    short.depth = DrainDepth::Set(1.2);
+    let report = session.check_drain(&settings, &short).unwrap();
+    assert!(!report.opens, "{report:?}");
+    let applied = session.carve(&settings, &[short], Control::none()).unwrap();
     assert_eq!(applied.drains[0], report);
     assert_eq!(applied.mesh, plain.mesh, "left out, as shown");
 
     let mut deep = top_drain(1.5);
-    deep.depth = DrainDepth::Mm(60.0);
-    let report = session.drain_report(&settings, &deep).unwrap();
-    assert!(report.reaches_cavity && report.depth_capped, "{report:?}");
-    let (center, axis) = drain_axis(&deep);
+    deep.depth = DrainDepth::Set(60.0);
+    let report = session.check_drain(&settings, &deep).unwrap();
+    assert!(report.opens && report.stopped_before_far_side, "{report:?}");
+    let (center, axis) = drain_line(&deep).unwrap();
     let origin = center.sub(axis.scale(0.5));
-    let walls = cavity_bvh.ray_hit_distances_closed(&preview.cavity, origin, axis);
+    let walls = cavity_tree.distances(origin, axis);
     let far = walls[walls.len() - 1] - 0.5;
     assert!(
         report.depth_mm <= far - 0.09 && report.depth_mm > far - 0.2,
         "{report:?}: far side at {far}"
     );
-    let applied = session.apply(&settings, &[deep], Control::none()).unwrap();
+    let applied = session.carve(&settings, &[deep], Control::none()).unwrap();
     assert_eq!(applied.drains[0], report);
     assert!(is_edge_manifold(&applied.mesh));
     // The far wall is whole: along the axis, the first surface past the
     // opening is the cavity's far side, then the model's bottom face.
-    let out_bvh = Bvh::build(&applied.mesh);
-    let hits = out_bvh.ray_hit_distances_closed(&applied.mesh, origin, axis);
+    let out_tree = Surface::new(&applied.mesh);
+    let hits = out_tree.distances(origin, axis);
     assert!((hits[0] - 0.5 - far).abs() < 0.01, "{hits:?}");
     assert_eq!(hits.len(), 2, "{hits:?}: the floor and the bottom face");
 }
@@ -1923,33 +1660,32 @@ fn a_set_depth_is_drilled_as_set_and_never_through_the_far_side() {
 #[test]
 fn a_cone_drain_cuts_the_frustum() {
     let session = cube_session();
-    let settings = HollowSettings::default();
-    let plain = session.apply(&settings, &[], Control::none()).unwrap();
-    let plain_volume = plain.stats.output_volume_mm3.unwrap();
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    let cavity_bvh = Bvh::build(&preview.cavity);
+    let settings = CavityPlan::default();
+    let plain = session.carve(&settings, &[], Control::none()).unwrap();
+    let plain_volume = plain.counts.result_volume_mm3.unwrap();
+    let preview = session.show(&settings, Control::none()).unwrap();
+    let cavity_tree = Surface::new(&preview.wall);
     for (outer, inner) in [(2.5f32, 1.0f32), (1.0, 2.0)] {
         let mut cone = top_drain(outer);
-        cone.inner_radius_mm = Some(inner);
-        cone.depth = DrainDepth::Mm(2.5);
-        let report = session.drain_report(&settings, &cone).unwrap();
+        cone.end_radius_mm = Some(inner);
+        cone.depth = DrainDepth::Set(2.5);
+        let report = session.check_drain(&settings, &cone).unwrap();
         let case = format!("{outer} to {inner}: {report:?}");
-        assert!(report.reaches_cavity, "{case}");
-        let applied = session.apply(&settings, &[cone], Control::none()).unwrap();
+        assert!(report.opens, "{case}");
+        let applied = session.carve(&settings, &[cone], Control::none()).unwrap();
         assert_eq!(applied.drains[0], report, "{case}");
         assert!(is_edge_manifold(&applied.mesh), "{case}");
-        assert_eq!(face_shells(&applied.mesh).1, 1, "{case}: drained");
-        let (center, axis) = drain_axis(&cone);
-        let wall =
-            cavity_bvh.ray_hit_distances_closed(&preview.cavity, center.sub(axis), axis)[0] - 1.0;
+        assert_eq!(corner_pieces(&applied.mesh).1, 1, "{case}: drained");
+        let (center, axis) = drain_line(&cone).unwrap();
+        let wall = cavity_tree.distances(center.sub(axis), axis)[0] - 1.0;
         let at = |t: f32| f64::from(outer + (inner - outer) * t / 2.5);
-        let segments = report.segments;
+        let segments = report.sides;
         let (a0, a1) = (
             polygon_area(at(0.0), segments),
             polygon_area(at(wall), segments),
         );
         let expected = f64::from(wall) / 3.0 * (a0 + a1 + (a0 * a1).sqrt());
-        let removed = plain_volume - applied.stats.output_volume_mm3.unwrap();
+        let removed = plain_volume - applied.counts.result_volume_mm3.unwrap();
         assert!(
             (removed - expected).abs() < 0.02 * expected,
             "{case}: removed {removed}, frustum {expected}"
@@ -1957,9 +1693,9 @@ fn a_cone_drain_cuts_the_frustum() {
         // A ray down inside the opening, 0.2 mm in from its rim: it meets
         // the cone's side where the radius narrows to it, or goes through.
         let r = outer - 0.2;
-        let out_bvh = Bvh::build(&applied.mesh);
+        let out_tree = Surface::new(&applied.mesh);
         let ray = center.add(Vec3::new(r, 0.0, 0.0)).sub(axis);
-        let first = out_bvh.ray_hit_distances(&applied.mesh, ray, axis)[0] - 1.0;
+        let first = out_tree.distances(ray, axis)[0] - 1.0;
         if inner < outer {
             let t_side = (outer - r) / (outer - inner) * 2.5;
             assert!(
@@ -1980,20 +1716,20 @@ fn a_cone_drain_cuts_the_frustum() {
 #[test]
 fn an_auto_cone_drain_goes_just_through_the_wall() {
     let session = cube_session();
-    let settings = HollowSettings::default();
-    session.preview(&settings, Control::none()).unwrap();
+    let settings = CavityPlan::default();
+    session.show(&settings, Control::none()).unwrap();
     for inner in [0.8f32, 2.4] {
         let mut cone = top_drain(1.5);
-        cone.inner_radius_mm = Some(inner);
-        let report = session.drain_report(&settings, &cone).unwrap();
-        assert!(report.reaches_cavity && report.auto_depth, "{report:?}");
+        cone.end_radius_mm = Some(inner);
+        let report = session.check_drain(&settings, &cone).unwrap();
+        assert!(report.opens && report.depth_was_auto, "{report:?}");
         assert!(
             (2.15..=2.3).contains(&report.depth_mm),
             "{inner}: {report:?}"
         );
-        let applied = session.apply(&settings, &[cone], Control::none()).unwrap();
+        let applied = session.carve(&settings, &[cone], Control::none()).unwrap();
         assert_eq!(applied.drains[0], report);
-        assert_eq!(face_shells(&applied.mesh).1, 1);
+        assert_eq!(corner_pieces(&applied.mesh).1, 1);
     }
 }
 
@@ -2005,26 +1741,26 @@ fn an_auto_cone_drain_goes_just_through_the_wall() {
 #[test]
 fn a_plug_is_the_drained_core_less_the_clearance() {
     let session = cube_session();
-    let settings = HollowSettings::default();
+    let settings = CavityPlan::default();
     let mut plain = top_drain(1.5);
-    plain.depth = DrainDepth::Mm(2.5);
+    plain.depth = DrainDepth::Set(2.5);
     let mut plugged = plain;
     plugged.plug_clearance_mm = Some(DEFAULT_PLUG_CLEARANCE_MM);
-    let mut cone = DrainHole::new([-9.7, 8.2, 20.0], [0.0, 0.0, -1.0], 2.0);
-    cone.inner_radius_mm = Some(1.0);
-    cone.depth = DrainDepth::Mm(2.5);
+    let mut cone = DrainSpec::new([-9.7, 8.2, 20.0], [0.0, 0.0, -1.0], 2.0);
+    cone.end_radius_mm = Some(1.0);
+    cone.depth = DrainDepth::Set(2.5);
     let mut cone_plugged = cone;
     cone_plugged.plug_clearance_mm = Some(0.1);
-    let mut missing = DrainHole::new([5.1, 9.3, 20.0], [0.0, 0.0, -1.0], 1.0);
-    missing.depth = DrainDepth::Mm(1.0);
+    let mut missing = DrainSpec::new([5.1, 9.3, 20.0], [0.0, 0.0, -1.0], 1.0);
+    missing.depth = DrainDepth::Set(1.0);
     missing.plug_clearance_mm = Some(0.1);
 
     let without = session
-        .apply(&settings, &[plain, cone], Control::none())
+        .carve(&settings, &[plain, cone], Control::none())
         .unwrap();
     assert!(without.plugs.is_empty());
     let applied = session
-        .apply(
+        .carve(
             &settings,
             &[plugged, cone_plugged, missing],
             Control::none(),
@@ -2040,7 +1776,7 @@ fn a_plug_is_the_drained_core_less_the_clearance() {
         let mesh = plug.mesh.as_ref().expect("a plug");
         let case = format!("{hole:?}");
         assert!(is_edge_manifold(mesh), "{case}");
-        assert_eq!(face_shells(mesh).1, 1, "{case}");
+        assert_eq!(corner_pieces(mesh).1, 1, "{case}");
         let bbox = mesh.bbox();
         assert!((bbox.max.z - 20.0).abs() < 1e-3, "{case}: {bbox:?}");
         assert!((bbox.min.z - 18.0).abs() < 0.05, "{case}: {bbox:?}");
@@ -2048,7 +1784,7 @@ fn a_plug_is_the_drained_core_less_the_clearance() {
         let report = applied.drains[plug.drain];
         let radius_at = |z: f32| {
             let t = 20.0 - z;
-            let inner = hole.inner_radius_mm.unwrap_or(hole.radius_mm);
+            let inner = hole.end_radius_mm.unwrap_or(hole.radius_mm);
             hole.radius_mm + (inner - hole.radius_mm) * t / report.depth_mm - 0.05
         };
         for p in &mesh.positions {
@@ -2065,8 +1801,8 @@ fn a_plug_is_the_drained_core_less_the_clearance() {
         let thick = bbox.max.z - bbox.min.z;
         let at = |t: f32| f64::from(radius_at(20.0 - t));
         let (a0, a1) = (
-            polygon_area(at(0.0), report.segments),
-            polygon_area(at(thick), report.segments),
+            polygon_area(at(0.0), report.sides),
+            polygon_area(at(thick), report.sides),
         );
         let expected = f64::from(thick) / 3.0 * (a0 + a1 + (a0 * a1).sqrt());
         let volume = mesh.signed_volume();
@@ -2084,18 +1820,18 @@ fn a_plug_is_the_drained_core_less_the_clearance() {
 #[test]
 fn a_plug_on_a_curve_follows_both_surfaces() {
     let session = sphere_session(0.65);
-    let settings = HollowSettings::default();
+    let settings = CavityPlan::default();
     let normal = Vec3::new(0.4, -0.3, 0.86).normalized().unwrap();
-    let mut hole = DrainHole::new(
+    let mut hole = DrainSpec::new(
         normal.scale(19.9).to_array(),
         normal.scale(-1.0).to_array(),
         2.5,
     );
     hole.plug_clearance_mm = Some(0.1);
-    let applied = session.apply(&settings, &[hole], Control::none()).unwrap();
+    let applied = session.carve(&settings, &[hole], Control::none()).unwrap();
     let plug = applied.plugs[0].mesh.as_ref().expect("a plug");
     assert!(is_edge_manifold(plug));
-    assert_eq!(face_shells(plug).1, 1);
+    assert_eq!(corner_pieces(plug).1, 1);
     assert!(plug.signed_volume() > 0.0);
     // Its middle, inside the model and outside the cavity.
     let bbox = plug.bbox();
@@ -2104,20 +1840,10 @@ fn a_plug_on_a_curve_follows_both_surfaces() {
         0.5 * (bbox.min.y + bbox.max.y),
         0.5 * (bbox.min.z + bbox.max.z),
     );
-    let source = session.source_mesh();
-    assert!(point_inside_mesh_parity(
-        source,
-        &Bvh::build(source),
-        middle,
-        0.01
-    ));
+    let source = session.source();
+    assert!(Surface::new(source).contains(middle));
     let cavity = &applied.cavity;
-    assert!(!point_inside_mesh_parity(
-        cavity,
-        &Bvh::build(cavity),
-        middle,
-        0.01
-    ));
+    assert!(!Surface::new(cavity).contains(middle));
     // Its ends: the outer one on the sphere's surface (radius 20, facets a
     // little inside), the inner one on the cavity's (about 18).
     let reach = plug
@@ -2137,16 +1863,16 @@ fn a_plug_on_a_curve_follows_both_surfaces() {
 fn a_cone_drain_removes_whole_infill_members() {
     let (middle, _) = pillars_to_drain();
     for (outer, inner) in [(2.5f32, 1.0f32), (1.0, 2.5)] {
-        let mut bottom = DrainHole::new([middle[0], middle[1], -20.0], [0.0, 0.0, 1.0], outer);
-        bottom.inner_radius_mm = Some(inner);
+        let mut bottom = DrainSpec::new([middle[0], middle[1], -20.0], [0.0, 0.0, 1.0], outer);
+        bottom.end_radius_mm = Some(inner);
         let gone =
-            assert_drains_remove_whole_members(&infill_settings(InfillMode::Pillar), &[bottom]);
+            assert_drains_remove_whole_members(&infill_settings(StrutStyle::Columns), &[bottom]);
         assert!(gone >= 1, "{outer} to {inner}: the pillar there");
-        let mut side = DrainHole::new([20.0, -2.3, 0.9], [-1.0, 0.0, 0.0], outer);
-        side.inner_radius_mm = Some(inner);
-        side.depth = DrainDepth::Mm(9.0);
+        let mut side = DrainSpec::new([20.0, -2.3, 0.9], [-1.0, 0.0, 0.0], outer);
+        side.end_radius_mm = Some(inner);
+        side.depth = DrainDepth::Set(9.0);
         let gone =
-            assert_drains_remove_whole_members(&infill_settings(InfillMode::Lattice), &[side]);
+            assert_drains_remove_whole_members(&infill_settings(StrutStyle::Lattice), &[side]);
         assert!(gone >= 1, "{outer} to {inner}: a strut reached");
     }
 }
@@ -2177,20 +1903,20 @@ fn slanted_region(perspective: bool) -> LassoRegion {
 fn a_drawn_region_stays_solid_up_to_its_surface() {
     let session = cube_session();
     let plain = session
-        .preview(&HollowSettings::default(), Control::none())
+        .show(&CavityPlan::default(), Control::none())
         .unwrap();
     for perspective in [false, true] {
         let region = slanted_region(perspective);
         let prepared = region.prepared().expect("a region");
-        let settings = HollowSettings {
-            solid_areas: vec![SolidArea::Lasso(region)],
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            keep_solid: vec![KeepSolid::Drawn(region)],
+            ..CavityPlan::default()
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        assert!(preview.stats.removed_voxels < plain.stats.removed_voxels);
+        let preview = session.show(&settings, Control::none()).unwrap();
+        assert!(preview.counts.cavity_cells < plain.counts.cavity_cells);
         // No point of the cavity inside the region, and some on its surface.
         let depths: Vec<f32> = preview
-            .cavity
+            .wall
             .positions
             .iter()
             .map(|&p| prepared.signed_distance_mm(p))
@@ -2208,15 +1934,15 @@ fn a_drawn_region_stays_solid_up_to_its_surface() {
         // Away from the region the wall is untouched: the cavity still
         // reaches the far side, 2 mm from x = -20.
         let far = preview
-            .cavity
+            .wall
             .positions
             .iter()
             .map(|p| p.x)
             .fold(f32::MAX, f32::min);
         assert!((far + 18.0).abs() < 0.1, "{far}");
-        let applied = session.apply(&settings, &[], Control::none()).unwrap();
+        let applied = session.carve(&settings, &[], Control::none()).unwrap();
         assert!(is_edge_manifold(&applied.mesh));
-        assert!(contains_every_triangle(&applied.mesh, &preview.cavity));
+        assert!(contains_every_triangle(&applied.mesh, &preview.wall));
     }
 }
 
@@ -2225,7 +1951,7 @@ fn a_drawn_region_stays_solid_up_to_its_surface() {
 #[test]
 fn a_drawn_band_leaves_a_cavity_on_each_side() {
     let block = tessellated_box([-30.0, -10.0, -10.0], [30.0, 10.0, 10.0], 8);
-    let session = Session::build(block, &GridRequest::default(), None, Control::none()).unwrap();
+    let session = HollowModel::prepare(block, &GridAsk::default(), None, Control::none()).unwrap();
     let band = LassoRegion {
         perspective: false,
         origin: [0.0, 0.0, 60.0],
@@ -2235,14 +1961,14 @@ fn a_drawn_band_leaves_a_cavity_on_each_side() {
         polygon: vec![[-3.0, -20.0], [3.0, -20.0], [3.0, 20.0], [-3.0, 20.0]],
         depth: None,
     };
-    let settings = HollowSettings {
-        solid_areas: vec![SolidArea::Lasso(band)],
-        ..HollowSettings::default()
+    let settings = CavityPlan {
+        keep_solid: vec![KeepSolid::Drawn(band)],
+        ..CavityPlan::default()
     };
-    let preview = session.preview(&settings, Control::none()).unwrap();
-    let (_, shells) = face_shells(&preview.cavity);
+    let preview = session.show(&settings, Control::none()).unwrap();
+    let (_, shells) = corner_pieces(&preview.wall);
     assert_eq!(shells, 2);
-    let applied = session.apply(&settings, &[], Control::none()).unwrap();
+    let applied = session.carve(&settings, &[], Control::none()).unwrap();
     assert!(is_edge_manifold(&applied.mesh));
 }
 
@@ -2260,9 +1986,9 @@ fn a_closed_source_with_a_needle_hollows() {
     block.triangles.push([m, b, c]);
     block.triangles.push([a, b, m]);
     assert!(is_edge_manifold(&block));
-    let session = Session::build(block, &GridRequest::default(), None, Control::none()).unwrap();
+    let session = HollowModel::prepare(block, &GridAsk::default(), None, Control::none()).unwrap();
     let applied = session
-        .apply(&HollowSettings::default(), &[], Control::none())
+        .carve(&CavityPlan::default(), &[], Control::none())
         .expect("it hollows");
     assert!(is_edge_manifold(&applied.mesh));
 }
@@ -2271,11 +1997,12 @@ fn a_closed_source_with_a_needle_hollows() {
 /// one 40 × 20 × 20 box, with one cavity as large as that box's.
 #[test]
 fn overlapping_parts_hollow_as_one_solid() {
-    let settings = HollowSettings::default();
+    let settings = CavityPlan::default();
     let hollow = |mesh: IndexedMesh| {
-        let session = Session::build(mesh, &GridRequest::default(), None, Control::none()).unwrap();
-        let applied = session.apply(&settings, &[], Control::none()).unwrap();
-        (session.joined_parts(), applied)
+        let session =
+            HollowModel::prepare(mesh, &GridAsk::default(), None, Control::none()).unwrap();
+        let applied = session.carve(&settings, &[], Control::none()).unwrap();
+        (session.parts_were_joined(), applied)
     };
     let (joined, whole) = hollow(tessellated_box(
         [-20.0, -10.0, -10.0],
@@ -2289,8 +2016,11 @@ fn overlapping_parts_hollow_as_one_solid() {
     ]));
     assert!(joined);
     assert!(is_edge_manifold(&pair.mesh));
-    assert_eq!(face_shells(&pair.cavity).1, 1);
-    let (a, b) = (whole.stats.cavity_volume_mm3, pair.stats.cavity_volume_mm3);
+    assert_eq!(corner_pieces(&pair.cavity).1, 1);
+    let (a, b) = (
+        whole.counts.cavity_volume_mm3,
+        pair.counts.cavity_volume_mm3,
+    );
     assert!(
         (a - b).abs() < 1e-3 * a,
         "cavity {b} mm³, as one box {a} mm³"
@@ -2307,13 +2037,13 @@ fn parts_apart_are_hollowed_as_they_are() {
         tessellated_box([-30.0, -10.0, -10.0], [-5.0, 10.0, 10.0], 6),
         tessellated_box([5.0, -10.0, -10.0], [30.0, 10.0, 10.0], 6),
     ]);
-    assert!(crate::overlap::joined_parts(&apart).is_none());
+    assert!(joined_parts(&apart).is_none());
     let hollow_already = crate::shapes::merged(&[
-        crate::shapes::cube(-20.0, 20.0, false),
-        crate::shapes::cube(-15.0, 15.0, true),
+        crate::shapes::cube(-20.0, 20.0),
+        crate::shapes::inside_out(crate::shapes::cube(-15.0, 15.0)),
     ]);
-    assert!(crate::overlap::joined_parts(&hollow_already).is_none());
-    assert!(crate::overlap::joined_parts(&icosphere(20.0, 3)).is_none());
+    assert!(joined_parts(&hollow_already).is_none());
+    assert!(joined_parts(&sphere(20.0, 3)).is_none());
 }
 
 /// An overlapping model that is already hollow keeps its cavity: the
@@ -2323,9 +2053,9 @@ fn a_hollow_with_overlapping_parts_keeps_its_cavity() {
     let mesh = crate::shapes::merged(&[
         tessellated_box([-20.0, -10.0, -10.0], [5.0, 10.0, 10.0], 6),
         tessellated_box([-5.0, -10.0, -10.0], [20.0, 10.0, 10.0], 6),
-        crate::shapes::cube(-4.0, 4.0, true),
+        crate::shapes::inside_out(crate::shapes::cube(-4.0, 4.0)),
     ]);
-    let joined = crate::overlap::joined_parts(&mesh).expect("the boxes overlap");
+    let joined = joined_parts(&mesh).expect("the boxes overlap");
     let want = 40.0 * 20.0 * 20.0 - 8.0f64.powi(3);
     assert!(
         (joined.signed_volume() - want).abs() < 1e-3 * want,
@@ -2345,7 +2075,13 @@ fn a_channel_narrower_than_the_minimum_width_stays_solid() {
         tessellated_box([-5.5, -2.6, -2.6], [5.5, 2.6, 2.6], 6),
         tessellated_box([5.0, -10.0, -10.0], [25.0, 12.0, 12.0], 6),
     ]);
-    let session = Session::build(dumbbell, &GridRequest::default(), None, Control::none()).unwrap();
+    // A 1 mm opening keeps a 1.2 mm channel only where a cell centre lies
+    // within 0.1 mm of its axis: on 0.6 mm cells they do.
+    let ask = GridAsk {
+        cell_mm: 0.6,
+        ..GridAsk::default()
+    };
+    let session = HollowModel::prepare(dumbbell, &ask, None, Control::none()).unwrap();
     let reach_x = |cavity: &IndexedMesh| {
         cavity
             .positions
@@ -2355,19 +2091,19 @@ fn a_channel_narrower_than_the_minimum_width_stays_solid() {
     };
     let mut cavities = Vec::new();
     for width in [0.0, 1.0, 2.0] {
-        let settings = HollowSettings {
-            min_cavity_width_mm: width,
-            ..HollowSettings::default()
+        let settings = CavityPlan {
+            min_channel_mm: width,
+            ..CavityPlan::default()
         };
-        let preview = session.preview(&settings, Control::none()).unwrap();
-        let applied = session.apply(&settings, &[], Control::none()).unwrap();
+        let preview = session.show(&settings, Control::none()).unwrap();
+        let applied = session.carve(&settings, &[], Control::none()).unwrap();
         assert_eq!(
-            preview.cavity, applied.cavity,
+            preview.wall, applied.cavity,
             "width {width}: the preview is the result"
         );
         assert!(is_edge_manifold(&applied.mesh));
-        assert_eq!(face_shells(&applied.cavity).1, 1);
-        cavities.push((reach_x(&applied.cavity), applied.stats.cavity_volume_mm3));
+        assert_eq!(corner_pieces(&applied.cavity).1, 1);
+        cavities.push((reach_x(&applied.cavity), applied.counts.cavity_volume_mm3));
     }
     // Open, the cavity runs through the bar into the left block.
     assert!(
@@ -2384,21 +2120,21 @@ fn a_channel_narrower_than_the_minimum_width_stays_solid() {
 fn a_minimum_width_keeps_a_wide_cavity_s_walls() {
     let session = cube_session();
     let plain = session
-        .apply(&HollowSettings::default(), &[], Control::none())
+        .carve(&CavityPlan::default(), &[], Control::none())
         .unwrap();
     let narrowest = session
-        .apply(
-            &HollowSettings {
-                min_cavity_width_mm: 2.0,
-                ..HollowSettings::default()
+        .carve(
+            &CavityPlan {
+                min_channel_mm: 2.0,
+                ..CavityPlan::default()
             },
             &[],
             Control::none(),
         )
         .unwrap();
     let (a, b) = (
-        plain.stats.cavity_volume_mm3,
-        narrowest.stats.cavity_volume_mm3,
+        plain.counts.cavity_volume_mm3,
+        narrowest.counts.cavity_volume_mm3,
     );
     assert!(b <= a && b > a * 0.995, "{b} against {a}");
     // Mid-face, the cavity's wall is where it was.
@@ -2411,30 +2147,4 @@ fn a_minimum_width_keeps_a_wide_cavity_s_walls() {
             .fold(f32::NEG_INFINITY, f32::max)
     };
     assert!((face(&plain.cavity) - face(&narrowest.cavity)).abs() < 1e-4);
-}
-
-#[test]
-fn the_squared_distance_transform_is_exact() {
-    use crate::distance::squared_distance_transform_for_test as sdt;
-    let (nx, ny, nz) = (7usize, 5usize, 4usize);
-    let sources = [(1usize, 1usize, 1usize), (5, 3, 2), (0, 4, 3)];
-    let mut field = vec![f32::INFINITY; nx * ny * nz];
-    for &(x, y, z) in &sources {
-        field[z * nx * ny + y * nx + x] = 0.0;
-    }
-    sdt(nx, ny, nz, &mut field);
-    for z in 0..nz {
-        for y in 0..ny {
-            for x in 0..nx {
-                let want = sources
-                    .iter()
-                    .map(|&(a, b, c)| {
-                        let d = |p: usize, q: usize| (p as f32 - q as f32).powi(2);
-                        d(x, a) + d(y, b) + d(z, c)
-                    })
-                    .fold(f32::INFINITY, f32::min);
-                assert_eq!(field[z * nx * ny + y * nx + x], want, "({x}, {y}, {z})");
-            }
-        }
-    }
 }

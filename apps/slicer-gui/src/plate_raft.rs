@@ -374,7 +374,6 @@ fn key_of(sets: &[(Arc<SupportSession>, AffineTransform3D)]) -> Key {
     for (session, _) in sets.iter().take(1) {
         if let Some(o) = session.options() {
             o.raft_thickness_mm.to_bits().hash(&mut hasher);
-            o.raft_wall.hash(&mut hasher);
         }
         session.raft_top_mm().to_bits().hash(&mut hasher);
     }

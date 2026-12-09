@@ -12,6 +12,7 @@
 
 pub mod cipher;
 pub mod disclaimer;
+pub mod encrypted;
 pub mod layer_xor;
 pub mod page_address;
 pub mod resin_parameters;
@@ -19,7 +20,6 @@ pub mod rle15;
 pub mod rle7;
 pub mod totals;
 pub mod v5;
-pub mod v5enc;
 pub mod wire;
 
 use crate::preview::{PreviewSize, PreviewSizes};

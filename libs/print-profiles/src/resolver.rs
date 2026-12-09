@@ -10,7 +10,7 @@
 //! following layers:
 //!
 //! - Pick calibrated values from the material's per-printer block
-//!   matched to the printer's id, else from its `generic-machine`
+//!   matched to the printer's id, else from its `any-printer`
 //!   block (recorded as a warning), then fall back to material-level
 //!   defaults for fields that have defaults coverage
 //!   (`bottom_layer_count`, `scale_compensation_pct`, the two light

@@ -30,6 +30,15 @@ lift_distance_mm = 10.0
 lift_speed_mm_min = 120.0
 retract_speed_mm_min = 180.0
 
+[per_printer.anycubic-photon-m3-plus]
+normal_exposure_sec = 2.5
+bottom_exposure_sec = 28.0
+bottom_layer_count = 5
+wait_before_cure_sec = 1.0
+lift_distance_mm = 5.0
+lift_speed_mm_min = 120.0
+retract_speed_mm_min = 180.0
+
 [per_printer.anycubic-photon-m3-premium]
 normal_exposure_sec = 2.5
 bottom_exposure_sec = 25.0
@@ -129,7 +138,7 @@ lift_distance_mm = 8.0
 lift_speed_mm_min = 120.0
 retract_speed_mm_min = 180.0
 
-[per_printer.anycubic-photon-mono-x-6k-m3-plus]
+[per_printer.anycubic-photon-mono-x-6k]
 normal_exposure_sec = 2.0
 bottom_exposure_sec = 23.0
 bottom_layer_count = 6

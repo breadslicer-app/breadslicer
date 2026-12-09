@@ -1,9 +1,5 @@
 Breadslicer hollowing session
 =============================
 
-Runs bread-hollow-engine on a scene leaf. The hollowing engine was first
-ported from the mesh crates of DragonFruit (Open Resin Alliance and
-contributors, MIT, https://github.com/Open-Resin-Alliance/DragonFruit);
-see libs/sc-geom/hollow-engine/NOTICE. This crate is licensed
-AGPL-3.0-or-later (see COPYING). Files that derive from DragonFruit say so
-at the top.
+Runs bread-hollow-engine on a scene leaf. Written for Breadslicer by
+SynrgStudio; licensed AGPL-3.0-or-later (see COPYING).

@@ -1,6 +1,6 @@
 [package]
 name = "sc-slicer-cli"
-version = "0.5.0-beta.4"
+version = "0.5.0-beta.5"
 edition.workspace = true
 license = "AGPL-3.0-or-later"
 autotests = false
@@ -40,13 +40,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 sc-3mf.workspace = true
 sc-mesh-fixtures.workspace = true
-# The support scorecard reads the support engine's plan directly.
-bread-support-bracing = { path = "../../libs/sc-geom/support-bracing" }
-bread-support-geom = { path = "../../libs/sc-geom/support-geom" }
-bread-support-mesh = { path = "../../libs/sc-geom/support-mesh" }
-bread-support-model = { path = "../../libs/sc-geom/support-model" }
-bread-support-pipeline = { path = "../../libs/sc-geom/support-pipeline" }
-bread-support-placement = { path = "../../libs/sc-geom/support-placement" }
+bread-geometry = { path = "../../libs/geometry" }
 
 assert_cmd = "2.0.18"
 png = "0.18.1"

@@ -41,7 +41,7 @@ pub(crate) const RADIUS_MIN_MM: f32 = 0.5;
 pub(crate) const RADIUS_MAX_MM: f32 = 15.0;
 pub(crate) const RADIUS_DEFAULT_MM: f32 = 3.0;
 /// How far apart dabs fall, as a share of the radius.
-const DAB_SPACING: f32 = 0.5;
+const DAB_SPACING: f32 = 0.4;
 /// The most dabs one mouse event fills in: a hit that far away is a jump to
 /// another part of the model, not a stroke.
 const MAX_DABS_PER_MOVE: usize = 48;

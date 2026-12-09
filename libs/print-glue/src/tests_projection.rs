@@ -44,7 +44,7 @@ light_intensity_mw_per_cm2 = 5.0
 
 const MATERIAL_TOML: &str = r#"
 [identity]
-id = "sirayatech-blu"
+id = "testcorp-blu"
 brand = "Siraya Tech"
 family = "standard"
 name = "Blu"

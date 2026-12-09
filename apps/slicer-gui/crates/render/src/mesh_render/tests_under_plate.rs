@@ -25,9 +25,8 @@ use crate::under_plate::under_plate_fade;
 
 const BV: BuildVolume = NO_PRINTER_BUILD_VOLUME;
 const SIZE: u32 = 64;
-/// The rafts' top the tests hand the renderer: the default raft's plate and
-/// wall.
-const RAFT_TOP_MM: f32 = 0.85;
+/// The rafts' top the tests hand the renderer: a raft 0.9 mm tall.
+const RAFT_TOP_MM: f32 = 0.9;
 
 fn renderer() -> Option<Renderer> {
     let (device, queue) = shared_test_device()?;
@@ -1346,4 +1345,72 @@ fn the_support_view_mode_fades_the_supports_from_above() {
         "see-through is fainter: {see_through} against {whole}"
     );
     assert_eq!(contacts, 0, "Contacts leave the supports out");
+}
+
+/// The load paint shows the nearer support, not the more loaded one: each
+/// colour is its own piece, drawn in turn, and a far red one drawn last must
+/// stay behind a near green one.
+#[test]
+fn the_nearer_painted_support_shows_whatever_its_load() {
+    let Some(mut renderer) = renderer() else {
+        eprintln!("skipping: no wgpu adapter available in this environment");
+        return;
+    };
+    let target = Vec3::new(0.0, 0.0, 10.0);
+    let graph = scene_of(vec![square(1.0, 0.0)]);
+    let quad = |z: f32, tint: OverlayTint| {
+        let h = 20.0;
+        Arc::new(OverlayMesh {
+            positions: vec![[-h, -h, z], [h, -h, z], [h, h, z], [-h, h, z]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            tint,
+        })
+    };
+    let mut frame = |pieces: Vec<Arc<OverlayMesh>>| {
+        let paint = StressPaint {
+            bands: Some(Arc::new(StressBands {
+                bottom_mm: 0.0,
+                top_mm: 1.0,
+                bands: vec![0.0],
+                plate: None,
+            })),
+            supports: Some(pieces.into()),
+        };
+        renderer.set_stress(Some(&paint));
+        let mut camera = OrbitCamera::new(target, 50.0);
+        camera.target = target;
+        camera.distance = 60.0;
+        camera.pitch = 0.85f32.asin();
+        camera.yaw = 0.3;
+        renderer.upload_scene(&graph).expect("upload the scene");
+        renderer
+            .workspace_pixels_for_test(
+                SceneRender {
+                    graph: &graph,
+                    selection: &[],
+                    gizmo: None,
+                    clip_z: None,
+                },
+                BV,
+                &camera,
+                SIZE,
+                SIZE,
+            )
+            .expect("the frame is not refused")
+            .expect("a sized frame")
+            .rgba
+    };
+    let near = quad(12.0, OverlayTint::Load0);
+    let far = quad(6.0, OverlayTint::Load7);
+    let alone = frame(vec![near.clone()]);
+    let both = frame(vec![near, far]);
+    let centre = |rgba: &[u8]| {
+        let i = ((SIZE / 2) * SIZE + SIZE / 2) as usize * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let (a, b) = (centre(&alone), centre(&both));
+    assert!(
+        (0..3).all(|k| a[k].abs_diff(b[k]) <= 30),
+        "the near green piece hides the far red one: {a:?} against {b:?}"
+    );
 }

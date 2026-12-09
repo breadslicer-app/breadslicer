@@ -12,16 +12,11 @@ pub use crate::elegoo_settings::machines::Machines;
 
 /// Every machine the wiki publishes a table for, against the printer we
 /// ship for it.
-///
-/// We ship one profile for the Photon Mono X 6K and the Photon M3 Plus,
-/// and the wiki publishes different settings for each. The profile is
-/// keyed to the X 6K's table, the one its name starts with; reading
-/// both would leave the machine with no block wherever they differ.
 const MODELS: [(&str, &[&str]); 24] = [
     ("Photon D2", &["anycubic-photon-d2"]),
     ("Photon M3", &["anycubic-photon-m3"]),
     ("Photon M3 Max", &["anycubic-photon-m3-max"]),
-    ("Photon M3 Plus", &[]),
+    ("Photon M3 Plus", &["anycubic-photon-m3-plus"]),
     ("Photon M3 Premium", &["anycubic-photon-m3-premium"]),
     ("Photon Mono", &["anycubic-photon-mono"]),
     ("Photon Mono 2", &["anycubic-photon-mono-2"]),
@@ -37,7 +32,7 @@ const MODELS: [(&str, &[&str]); 24] = [
     ("Photon Mono SE", &["anycubic-photon-mono-se"]),
     ("Photon Mono SQ", &["anycubic-photon-mono-sq"]),
     ("Photon Mono X", &["anycubic-photon-mono-x"]),
-    ("Photon Mono X 6K", &["anycubic-photon-mono-x-6k-m3-plus"]),
+    ("Photon Mono X 6K", &["anycubic-photon-mono-x-6k"]),
     ("Photon Mono X 6Ks", &["anycubic-photon-mono-x-6ks"]),
     ("Photon Mono X2", &["anycubic-photon-mono-x2"]),
     ("Photon S", &["anycubic-photon-s"]),
@@ -67,12 +62,15 @@ mod machines_tests {
     }
 
     #[test]
-    fn the_shared_profile_follows_the_x_6k_table_only() {
+    fn the_x_6k_and_the_m3_plus_take_their_own_tables() {
         assert_eq!(
             machines_named_by("Photon Mono X 6K"),
-            Machines::Ours(&["anycubic-photon-mono-x-6k-m3-plus"]),
+            Machines::Ours(&["anycubic-photon-mono-x-6k"]),
         );
-        assert_eq!(machines_named_by("Photon M3 Plus"), Machines::NotOurs);
+        assert_eq!(
+            machines_named_by("Photon M3 Plus"),
+            Machines::Ours(&["anycubic-photon-m3-plus"]),
+        );
     }
 
     #[test]

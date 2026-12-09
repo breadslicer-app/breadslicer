@@ -511,3 +511,46 @@ fn a_chitubox_export_gives_its_printer_and_resin() {
     assert!(r.scale.is_some());
     assert_eq!(r.not_imported, vec!["transitionlayercount".to_owned()]);
 }
+
+/// The `.cfg` before `.cfgx`: each resin lists what it sets, prefixed by its
+/// name, and takes the rest from the bare section.
+#[test]
+fn an_older_chitubox_export_gives_its_resins_over_its_bare_section() {
+    let file = "\
+machineType:ELEGOO MARS 2 PRO
+resolutionX:1620
+resolutionY:2560
+machineWidth:82.62
+machineDepth:130.56
+layerHeight:0.05
+bottomLayerCount:5
+normalExposureTime:2
+normalLightIntensityPWM:255
+@@Fast- 50um@@layerHeight:0.05
+@@Fast- 50um@@normalExposureTime:2
+@@Fast- 50um@@bottomLayerExposureTime:30
+@@Fast- 50um@@normalLightIntensityPWM:255
+@@Tough- 50um@@normalExposureTime:4.5
+@@Tough- 50um@@bottomLayerExposureTime:40
+";
+    let printers = read_printer_settings("cfg", file.as_bytes()).unwrap();
+    assert_eq!(printers.len(), 1);
+    let printer = &printers[0];
+    assert_eq!(printer.name, "ELEGOO MARS 2 PRO");
+    assert_eq!(printer.resolution, (1620, 2560));
+    assert_eq!(printer.plate_mm, (82.62, 130.56));
+    let names: Vec<&str> = printer.resins.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Fast- 50um", "Tough- 50um"]);
+    let tough = &printer.resins[1];
+    assert_eq!(tough.layer_height_mm, Some(0.05), "from the bare section");
+    assert_eq!(tough.settings.bottom_layer_count, Some(5));
+    assert_eq!(
+        tough.settings.normal_exposure_sec.map(|s| s.value()),
+        Some(4.5)
+    );
+    assert_eq!(
+        tough.settings.bottom_exposure_sec.map(|s| s.value()),
+        Some(40.0)
+    );
+    assert!(read_printer_settings("cfg", b"not a settings file").is_err());
+}

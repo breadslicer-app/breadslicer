@@ -157,12 +157,12 @@ mod tests {
 
     #[test]
     fn a_mouth_over_the_raft_is_shut_and_one_beside_it_or_above_it_is_not() {
-        // A raft 10 x 10 mm, its top at 0.85 mm.
+        // A raft 10 x 10 mm, its top at 0.9 mm.
         let quad = [
             [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
             [[0.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
         ];
-        let rafts = vec![(quad.to_vec(), 0.85)];
+        let rafts = vec![(quad.to_vec(), 0.9)];
         assert_eq!(shut(&[[5.0, 5.0, 0.9]], &rafts), 1, "on the raft");
         assert_eq!(shut(&[[15.0, 5.0, 0.9]], &rafts), 0, "beside it");
         assert_eq!(shut(&[[5.0, 5.0, 5.0]], &rafts), 0, "lifted over it");
@@ -187,7 +187,7 @@ mod tests {
                 sc_mesh_core::primitives::IndexedTriangle::from_raw_indices([3, 4, 5]),
             ],
         );
-        let top = raft_top(&mesh, &Transform3D::Identity, 0.85);
+        let top = raft_top(&mesh, &Transform3D::Identity, 0.9);
         assert_eq!(top.len(), 1, "the face facing up below the top, alone");
     }
 }

@@ -29,7 +29,7 @@ has_camera = false
 
 [[capabilities.output_formats]]
 format = "ctb"
-version = "v5enc"
+version = "v5-encrypted"
 
 [constraints]
 

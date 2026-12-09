@@ -721,16 +721,16 @@ mod anycubic_wiki_tests {
     }
 
     #[test]
-    fn a_machine_we_ship_nothing_for_is_counted() {
+    fn a_machine_the_wiki_newly_names_is_counted() {
         let mut other = m7_pro();
-        other.heading = "Printing Settings for Photon M3 Plus".into();
+        other.heading = "Printing Settings for Photon Mono M9".into();
         let reading = read(&[other]);
 
         assert!(reading.profiles.is_empty());
         assert_eq!(
             reading.notes,
-            vec![SourceNote::RowsForAMachineWeDoNotShip {
-                model: "Photon M3 Plus".to_owned(),
+            vec![SourceNote::RowsForAnUnknownModel {
+                model: "Photon Mono M9".to_owned(),
                 rows: 3,
             }],
         );

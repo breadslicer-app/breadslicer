@@ -4563,18 +4563,18 @@ msgstr "Enrejado"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Pillars"
-msgstr "Pilares"
+msgid "Columns"
+msgstr "Columnas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Cell size"
-msgstr "Tamaño de celda"
+msgid "Strut spacing"
+msgstr "Separación de los puntales"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Beam radius"
-msgstr "Radio de las barras"
+msgid "Strut radius"
+msgstr "Radio de los puntales"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
@@ -4708,13 +4708,13 @@ msgstr "Listo"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Voxelizing surface"
-msgstr "Voxelizando la superficie"
+msgid "Finding the surface"
+msgstr "Buscando la superficie"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Filling outside"
-msgstr "Rellenando el exterior"
+msgid "Telling inside from outside"
+msgstr "Separando adentro de afuera"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
@@ -4723,23 +4723,23 @@ msgstr "Recuperando los huecos cerrados"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Measuring wall distance"
-msgstr "Midiendo la distancia a la pared"
+msgid "Measuring depth"
+msgstr "Midiendo la profundidad"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Measuring exact wall distance"
-msgstr "Midiendo la distancia exacta a la pared"
+msgid "Measuring the wall"
+msgstr "Midiendo la pared"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Choosing wall voxels"
-msgstr "Eligiendo los vóxeles de la pared"
+msgid "Choosing what stays solid"
+msgstr "Eligiendo lo que queda macizo"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Building cavity surface"
-msgstr "Armando la superficie de la cavidad"
+msgid "Shaping the cavity"
+msgstr "Dando forma a la cavidad"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
@@ -4748,18 +4748,18 @@ msgstr "Armando el relleno"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Checking hollow mesh"
-msgstr "Revisando la malla ahuecada"
+msgid "Joining the hollow"
+msgstr "Uniendo el ahuecado"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Cutting drain holes"
-msgstr "Perforando los agujeros de drenaje"
+msgid "Cutting drains"
+msgstr "Perforando los drenajes"
 
 #: src/hollow_run.rs
 msgctxt "HollowRun"
-msgid "Validating result"
-msgstr "Validando el resultado"
+msgid "Checking the result"
+msgstr "Revisando el resultado"
 
 #: src/hollow_run.rs
 #, rust-format
@@ -5307,21 +5307,6 @@ msgstr "Tamaño"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Detail"
-msgstr "Detalle"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Structure"
-msgstr "Estructura"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Anchor"
-msgstr "Anclaje"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
 msgid "Area per support"
 msgstr "Área por soporte"
 
@@ -5428,6 +5413,11 @@ msgstr "Líneas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
+msgid "Mixed"
+msgstr "Mixta"
+
+#: ui/workspace/inspectors.slint
+msgctxt "Inspector"
 msgid "Off"
 msgstr "Ninguna"
 
@@ -5435,11 +5425,6 @@ msgstr "Ninguna"
 msgctxt "Inspector"
 msgid "Thickness"
 msgstr "Grosor"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Crenelated wall"
-msgstr "Pared almenada"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
@@ -5483,8 +5468,8 @@ msgstr "Eliminar"
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
-msgid "Built-in presets cannot be deleted. Presets are saved as TOML files in the app data folder."
-msgstr "Los presets incluidos no se pueden eliminar. Los presets se guardan como archivos TOML en la carpeta de datos de la app."
+msgid "The presets that ship stay; yours are kept as TOML files in the app data folder."
+msgstr "Los presets que vienen con la app quedan; los tuyos se guardan como archivos TOML en la carpeta de datos de la app."
 
 #: ui/workspace/inspectors.slint
 msgctxt "Inspector"
@@ -9441,26 +9426,6 @@ msgctxt "Inspector"
 msgid "No support starts on the model: what cannot reach the plate is left out, and Review lists it."
 msgstr "Ningún soporte arranca sobre el modelo: lo que no llega a la plataforma queda afuera y la Revisión lo lista."
 
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A pad under each support"
-msgstr "Una almohadilla bajo cada soporte"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Holes between supports"
-msgstr "Agujeros entre soportes"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Peel tabs"
-msgstr "Pestañas para despegar"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Less raft to peel off the film: holes 0 for none. Print one to see how it holds before using it on a plate."
-msgstr "Menos balsa que despegar del film: agujeros 0 para ninguno. Imprimí una para ver cómo agarra antes de usarla en una cama."
-
 #: ui/mesh-viewer.slint
 msgctxt "MeshViewer"
 msgid "Group (Ctrl+G)"
@@ -9495,36 +9460,6 @@ msgstr "Desagrupados: cada modelo vuelve a estar solo."
 msgctxt "Workspace"
 msgid "No group is picked."
 msgstr "No hay ningún grupo elegido."
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Mini supports"
-msgstr "Minisoportes"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A long branch out to an island hangs from the nearest support instead, shorter."
-msgstr "Una rama larga hacia una isla cuelga del soporte más cercano, más corta."
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Adaptive base"
-msgstr "Base adaptable"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A tall support stands on a wider base: from 20 mm up it grows, to one and a half times at 60 mm."
-msgstr "Un soporte alto apoya en una base más ancha: crece desde los 20 mm hasta una vez y media a los 60 mm."
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "Braces as thick as their trunks"
-msgstr "Refuerzos según el tronco"
-
-#: ui/workspace/inspectors.slint
-msgctxt "Inspector"
-msgid "A brace is 0.8 of the thinner trunk it joins, instead of the preset's diameter."
-msgstr "Un refuerzo mide 0,8 del tronco más fino que une, en vez del diámetro del preset."
 
 #: ui/mesh-viewer.slint
 msgctxt "MeshViewer"
@@ -12184,3 +12119,16 @@ msgid "Split into 1 object. Parts a line crosses went to the side their middle i
 msgid_plural "Split into {n} objects. Parts a line crosses went to the side their middle is on."
 msgstr[0] "Separado en 1 objeto. Las partes que corta una línea fueron al lado donde cae su centro."
 msgstr[1] "Separado en {n} objetos. Las partes que corta una línea fueron al lado donde cae su centro."
+
+#: src/scene_loader.rs
+msgctxt "SupportDialog"
+msgid "Supports made again"
+msgstr "Soportes hechos de nuevo"
+
+#: src/scene_loader.rs
+#, rust-format
+msgctxt "SupportDialog"
+msgid "This project's supports were made by an earlier version of Breadslicer, so they were made again. One support you placed or edited by hand could not be put back: check it before printing."
+msgid_plural "This project's supports were made by an earlier version of Breadslicer, so they were made again. {n} supports you placed or edited by hand could not be put back: check them before printing."
+msgstr[0] "Los soportes de este proyecto se hicieron con una versión anterior de Breadslicer, así que se hicieron de nuevo. Un soporte que pusiste o editaste a mano no se pudo volver a poner: revisalo antes de imprimir."
+msgstr[1] "Los soportes de este proyecto se hicieron con una versión anterior de Breadslicer, así que se hicieron de nuevo. {n} soportes que pusiste o editaste a mano no se pudieron volver a poner: revisalos antes de imprimir."

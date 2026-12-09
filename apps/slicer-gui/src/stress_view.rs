@@ -213,9 +213,12 @@ pub(crate) fn support_shares(
         .collect()
 }
 
-/// Each set's supports drawn over themselves, one piece per colour.
+/// Each set's supports drawn over themselves, one piece per colour: the
+/// supports on the plate last, so where a branch meets its trunk the trunk
+/// shows over the branch's end inside it.
 pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) -> Overlay {
     let mut pieces: Vec<Arc<OverlayMesh>> = Vec::new();
+    let mut trunks: Vec<Arc<OverlayMesh>> = Vec::new();
     for (drawn, shares) in sets.iter().zip(shares) {
         let mut by_level: HashMap<u32, Vec<String>> = HashMap::new();
         for (id, share) in shares {
@@ -231,19 +234,28 @@ pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) 
                 .iter()
                 .find(|(id, _)| *id == ids[0])
                 .map_or(0.0, |(_, s)| *s);
-            // Without the feet: they stand in the raft, left as it is.
-            let Ok(mesh) = drawn.session.own_drawing_without_feet(&ids) else {
-                continue;
-            };
-            if mesh.faces().is_empty() {
-                continue;
+            let (on_plate, others): (Vec<String>, Vec<String>) =
+                ids.into_iter().partition(|id| drawn.session.is_trunk(id));
+            for (ids, into) in [(others, &mut pieces), (on_plate, &mut trunks)] {
+                if ids.is_empty() {
+                    continue;
+                }
+                // With the feet: on a raft a support stands on a cone, which
+                // takes its colour instead of showing the raft's through it.
+                let Ok(mesh) = drawn.session.own_drawing_of(&ids) else {
+                    continue;
+                };
+                if mesh.faces().is_empty() {
+                    continue;
+                }
+                into.push(Arc::new(crate::support_run::overlay_of(
+                    &mesh,
+                    load_tint(share),
+                )));
             }
-            pieces.push(Arc::new(crate::support_run::overlay_of(
-                &mesh,
-                load_tint(share),
-            )));
         }
     }
+    pieces.extend(trunks);
     pieces.into()
 }
 
@@ -704,8 +716,7 @@ impl StressView {
                 weak.iter()
                     .filter(|(id, u, part)| {
                         !no_help.contains(&(drawn.leaf, id.clone()))
-                            && crate::support_run::reinforcement(&drawn.session, id, *u, *part)
-                                .is_some()
+                            && crate::support_run::can_reinforce(&drawn.session, id, *u, *part)
                     })
                     .count()
             })

@@ -110,7 +110,7 @@ fn prepared(window: &MainWindow) -> Prepared {
     // On a solid raft: a raft of lines (the default since #435) is drawn
     // again where the copy lands, and its beams may join by a vertex more or
     // less there.
-    p.supports.generate_now(sc_geom::supports::SupportOptions {
+    p.supports.generate_now(sc_geom::supports::SupportSettings {
         raft: sc_geom::supports::RaftMode::Solid,
         ..Default::default()
     });
@@ -194,7 +194,7 @@ fn slices(document: &SceneDocument) -> Vec<(NodeId, ContourStack)> {
         .expect("a scene");
     let (printer, resin) = crate::slice_projection::load_selected_profiles(
         &PrinterId::new("elegoo-saturn-4-ultra").unwrap(),
-        &MaterialId::new("standard-405").unwrap(),
+        &MaterialId::new("generic-standard").unwrap(),
     )
     .expect("profiles");
     let params = sc_print_glue::SlicingParams {
@@ -257,7 +257,7 @@ fn prints_the_same(original: &ContourStack, copy: &ContourStack, shift: [f64; 2]
             "{what}: layer {k} islands"
         );
         let summary = |layer: &sc_sl1cer::contour::ContourLayer| {
-            let mut islands: Vec<(f64, usize, [f64; 2], [f64; 2])> = layer
+            let islands: Vec<(f64, usize, [f64; 2], [f64; 2])> = layer
                 .polygons()
                 .iter()
                 .map(|p| {
@@ -267,10 +267,20 @@ fn prints_the_same(original: &ContourStack, copy: &ContourStack, shift: [f64; 2]
                     (area, p.holes().len(), lo, hi)
                 })
                 .collect();
-            islands.sort_by(|x, y| x.2[0].total_cmp(&y.2[0]).then(x.2[1].total_cmp(&y.2[1])));
             islands
         };
-        for (x, y) in summary(a).iter().zip(&summary(b)) {
+        let copies = summary(b);
+        for x in &summary(a) {
+            // Its copy: the island whose corner the move takes it to.
+            // (Islands in a row share a corner coordinate to a float's
+            // noise, so no sort pairs them up.)
+            let gap = |y: &(f64, usize, [f64; 2], [f64; 2])| {
+                (x.2[0] + shift[0] - y.2[0]).abs() + (x.2[1] + shift[1] - y.2[1]).abs()
+            };
+            let y = copies
+                .iter()
+                .min_by(|p, q| gap(p).total_cmp(&gap(q)))
+                .expect("as many islands");
             holes += x.1;
             assert_eq!(x.1, y.1, "{what}: layer {k} holes");
             assert!(

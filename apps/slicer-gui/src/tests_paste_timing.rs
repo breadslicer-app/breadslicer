@@ -66,7 +66,14 @@ fn wolverine_scene(supported: bool) -> Scene {
             }
             std::thread::sleep(Duration::from_millis(50));
         };
-        for mesh in outcome.sets.into_iter().filter_map(|set| set.mesh) {
+        for mesh in outcome
+            .sets
+            .into_iter()
+            .filter_map(|set| match set.drawing {
+                sc_geom::supports::SetDrawing::Own(mesh) => Some(mesh),
+                _ => set.session.mesh().ok().flatten(),
+            })
+        {
             eprintln!("supports: {} triangles", mesh.faces().len());
             let meta = Some(SceneMetadata {
                 name: Some(SUPPORT_MESH_NAME.to_string()),

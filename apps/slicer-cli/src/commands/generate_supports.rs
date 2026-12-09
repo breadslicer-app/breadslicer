@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use sc_geom::supports::{
-    SUPPORT_MESH_NAME, SupportContact, SupportRequest, SupportSession, is_support_generator,
-    start_supports,
+    PrintScan, SUPPORT_MESH_NAME, SetDrawing, SupportContact, SupportRequest, SupportSession,
+    is_support_generator, start_supports,
 };
 use sc_mesh_core::transform::Transform3D;
 use sc_print_primitives::BuildVolume;
@@ -44,7 +44,7 @@ pub(crate) fn lift_scene(
 /// The height above the plate of the top of the raft [`add_generated_supports`]
 /// builds (its plate and wall), or `None` when it builds none.
 pub(crate) fn generated_raft_top_mm() -> Option<f64> {
-    SupportRequest::default().options.raft_top_mm()
+    SupportRequest::default().settings.raft_top_mm()
 }
 
 /// Draws the supports a `.bread` project kept as data into their empty
@@ -58,7 +58,7 @@ pub(crate) fn restore_support_sets(
 ) -> Vec<SupportSet> {
     let mut sets = Vec::new();
     for document in documents {
-        let restored = if is_support_generator(&document.generator) {
+        let restored = if is_support_generator(&document.generator, document.version) {
             SupportSession::restore_sets_into(
                 scene,
                 document.leaf,
@@ -130,10 +130,12 @@ pub(crate) fn add_generated_supports(
     scene: &mut Scene,
     layer_height_mm: f64,
     pixel_pitch_mm: [f64; 2],
+    scan: Option<PrintScan>,
 ) -> Result<Vec<SupportSet>> {
     let request = SupportRequest {
         layer_height_mm,
         pixel_pitch_mm: Some(pixel_pitch_mm),
+        scan,
         ..Default::default()
     };
     let handle = start_supports(scene, request)
@@ -156,16 +158,35 @@ pub(crate) fn add_generated_supports(
         "[generate-supports] {} model(s), {} island(s), {} support root(s), {} triangle(s) in {:.0} ms",
         outcome.models,
         outcome.islands,
-        outcome.support.collections.roots.len(),
+        outcome
+            .sets
+            .iter()
+            .map(|s| s.session.root_count())
+            .sum::<usize>(),
         outcome.triangles,
         outcome.timings.total.as_secs_f64() * 1e3,
     );
+    if let Some(scan) = outcome.scan {
+        let took = outcome
+            .timings
+            .entries
+            .iter()
+            .find(|e| e.label == "stage:print-scan")
+            .map_or(0.0, |e| e.total.as_secs_f64() * 1e3);
+        eprintln!(
+            "[generate-supports] print scan: {} model(s), {} island(s) unheld, {} tip(s) added, {} left, in {took:.0} ms",
+            scan.models, scan.islands, scan.tips_added, scan.left,
+        );
+    }
     let mut sets = Vec::new();
-    for (mesh, session) in outcome
-        .sets
-        .into_iter()
-        .filter_map(|set| Some((set.mesh?, set.session)))
-    {
+    for (mesh, session) in outcome.sets.into_iter().filter_map(|set| {
+        let mesh = match set.drawing {
+            SetDrawing::Own(mesh) => mesh,
+            SetDrawing::Copy { .. } => set.session.mesh().ok()??,
+            SetDrawing::Nothing => return None,
+        };
+        Some((mesh, set.session))
+    }) {
         let meta = Some(SceneMetadata {
             name: Some(SUPPORT_MESH_NAME.to_string()),
             ..Default::default()

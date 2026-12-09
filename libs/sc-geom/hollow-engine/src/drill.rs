@@ -1,6 +1,6 @@
 //! Drains drilled into a mesh as it is (#447): no cavity is computed.
 //!
-//! [`crate::Session::apply`] cuts drains into the hollow it builds. A
+//! [`crate::HollowModel::carve`] cuts drains into the hollow it builds. A
 //! hollow that came in a file (no record of how it was made) needs no new
 //! cavity, and must not get one: the mesh already has one. [`DrillTarget`] reads it off the mesh, along each
 //! drain's axis: the outer face, the inner wall, and the far side of the
@@ -17,16 +17,18 @@
 use ahash::AHashMap;
 
 use crate::air::AirMap;
-use crate::bvh::Bvh;
 use crate::control::{Control, Stage};
-use crate::drain::{append, intersect_convex_closed, subtract_convex_closed};
-use crate::engine::{
-    DRAIN_RAY_START_MM, DRAIN_SAME_SURFACE_MM, DrainHole, DrainPlug, DrainReport, HollowError,
-    clear_channels, drain_axis, drain_cutter, drain_segments, infill_cutter, opening_across,
-    plug_cutter, report_of_opening,
+use crate::drains::{
+    DrainCheck, DrainSpec, Opening, PROBE_START_MM, Plug, SAME_SURFACE_MM, channel_cutter,
+    check_of, drain_line, drain_sides, opening_across, plug_cutter, strut_cutter,
 };
+use crate::engine::HollowFailure;
+use crate::hole::{intersect, subtract};
 use crate::mesh::{IndexedMesh, Vec3};
-use crate::topology::{EdgeManifoldDefects, edge_components, edge_manifold_defects};
+use crate::shells::append;
+use crate::struts::remove_reached_struts;
+use crate::surface::Surface;
+use crate::topology::{EdgeDefects, edge_defects, edge_pieces};
 
 /// Rays cast from the air behind a wall to tell a closed cavity from the
 /// outside.
@@ -42,8 +44,8 @@ const ON_SURFACE_MM: f32 = 0.5;
 #[derive(Debug)]
 pub struct DrillTarget {
     mesh: IndexedMesh,
-    bvh: Bvh,
-    defects: EdgeManifoldDefects,
+    tree: Surface,
+    defects: EdgeDefects,
     /// Whether each face is on a shell facing out (the model's outside, an
     /// infill member), not a cavity's wall.
     outward: Vec<bool>,
@@ -59,23 +61,23 @@ pub struct Drilled {
     /// The mesh with the drains that open cut, edge-manifold.
     pub mesh: IndexedMesh,
     /// One per drain given, in order.
-    pub drains: Vec<DrainReport>,
+    pub drains: Vec<DrainCheck>,
     /// One per drain cut that asked for a plug, in drain order.
-    pub plugs: Vec<DrainPlug>,
+    pub plugs: Vec<Plug>,
 }
 
 impl DrillTarget {
     pub fn new(mesh: IndexedMesh) -> Self {
-        let bvh = Bvh::build(&mesh);
-        let defects = edge_manifold_defects(&mesh);
-        let (labels, count) = edge_components(&mesh);
+        let tree = Surface::new(&mesh);
+        let defects = edge_defects(&mesh);
+        let (labels, count) = edge_pieces(&mesh);
         let volumes = shell_volumes(&mesh, &labels, count);
         let outward = labels.iter().map(|&l| volumes[l as usize] >= 0.0).collect();
         let sealed = volumes.iter().filter(|&&v| v < 0.0).count();
-        let air = AirMap::new(&mesh, &bvh);
+        let air = AirMap::new(&mesh, &tree);
         Self {
             mesh,
-            bvh,
+            tree,
             defects,
             outward,
             sealed,
@@ -100,14 +102,13 @@ impl DrillTarget {
     /// thickness. A cheaper look than [`DrillTarget::report`], for a map.
     pub fn wall_depth(&self, point: [f32; 3], inward: [f32; 3], rays: usize) -> Option<f32> {
         let axis = Vec3::new(inward[0], inward[1], inward[2]).normalized()?;
-        let start = Vec3::new(point[0], point[1], point[2]).sub(axis.scale(DRAIN_RAY_START_MM));
+        let start = Vec3::new(point[0], point[1], point[2]).sub(axis.scale(PROBE_START_MM));
         let walls = self.walls(start, axis);
-        if walls.len() < 3 || walls.len() % 2 == 1 || walls[0] > DRAIN_RAY_START_MM + ON_SURFACE_MM
-        {
+        if walls.len() < 3 || walls.len() % 2 == 1 || walls[0] > PROBE_START_MM + ON_SURFACE_MM {
             return None;
         }
         self.cavity_behind(start, axis, (walls[1], walls[2]), rays)
-            .then_some(walls[1] - DRAIN_RAY_START_MM)
+            .then_some(walls[1] - PROBE_START_MM)
     }
 
     pub fn mesh(&self) -> &IndexedMesh {
@@ -120,18 +121,18 @@ impl DrillTarget {
     }
 
     /// What `hole` would do: whether it opens into a closed cavity of the
-    /// mesh, and how deep it goes, as [`crate::Session::drain_report`]
+    /// mesh, and how deep it goes, as [`crate::HollowModel::check_drain`]
     /// measures it against a cavity it built.
-    pub fn report(&self, hole: &DrainHole) -> DrainReport {
-        let segments = drain_segments(hole);
-        report_of_opening(hole, 0.0, self.opening(hole, segments), segments)
+    pub fn report(&self, hole: &DrainSpec) -> DrainCheck {
+        let sides = drain_sides(hole);
+        check_of(hole, self.opening(hole, sides), sides)
     }
 
     /// Where `hole` opens into a closed cavity, if its axis reaches one
     /// right through the wall it starts on.
-    fn opening(&self, hole: &DrainHole, segments: usize) -> Option<crate::engine::DrainOpening> {
-        let (center, axis) = drain_axis(hole);
-        let start = center.sub(axis.scale(DRAIN_RAY_START_MM));
+    fn opening(&self, hole: &DrainSpec, sides: usize) -> Option<Opening> {
+        let (center, axis) = drain_line(hole)?;
+        let start = center.sub(axis.scale(PROBE_START_MM));
         // Where a ray from `offset` across the axis leaves the solid into
         // air and meets solid again, from the start plane.
         let span = |offset: Vec3| -> Option<(f32, f32)> {
@@ -149,8 +150,7 @@ impl DrillTarget {
         let walls = self.walls(start, axis);
         // The axis starts outside, enters the wall, leaves it into air and
         // meets the far side of that air.
-        if walls.len() < 3 || walls.len() % 2 == 1 || walls[0] > DRAIN_RAY_START_MM + ON_SURFACE_MM
-        {
+        if walls.len() < 3 || walls.len() % 2 == 1 || walls[0] > PROBE_START_MM + ON_SURFACE_MM {
             return None;
         }
         let (to_cavity, cavity_end) = (walls[1], walls[2]);
@@ -160,7 +160,7 @@ impl DrillTarget {
         Some(opening_across(
             hole,
             axis,
-            segments,
+            sides,
             (to_cavity, cavity_end),
             span,
         ))
@@ -170,11 +170,8 @@ impl DrillTarget {
     /// per surface.
     fn walls(&self, origin: Vec3, dir: Vec3) -> Vec<f32> {
         let mut walls: Vec<f32> = Vec::new();
-        for t in self.bvh.ray_hit_distances_closed(&self.mesh, origin, dir) {
-            if walls
-                .last()
-                .is_none_or(|&last| t - last > DRAIN_SAME_SURFACE_MM)
-            {
+        for t in self.tree.distances(origin, dir) {
+            if walls.last().is_none_or(|&last| t - last > SAME_SURFACE_MM) {
                 walls.push(t);
             }
         }
@@ -200,7 +197,7 @@ impl DrillTarget {
             let r = (1.0 - z * z).max(0.0).sqrt();
             let a = golden * i as f32 + 0.1;
             let dir = Vec3::new(r * a.cos(), r * a.sin(), z);
-            if self.bvh.ray_hit_count(&self.mesh, p, dir) == 0 {
+            if self.tree.crossings(p, dir) == 0 {
                 escapes += 1;
                 if escapes > ENCLOSURE_ESCAPES {
                     return false;
@@ -213,9 +210,9 @@ impl DrillTarget {
     /// Cuts every drain of `holes` that opens into a cavity, each measured
     /// on the mesh as it is before any is cut, so drains do not depend on
     /// their order. A drain that does not open is reported and left uncut.
-    pub fn drill(&self, holes: &[DrainHole], ctl: Control<'_>) -> Result<Drilled, HollowError> {
+    pub fn drill(&self, holes: &[DrainSpec], ctl: Control<'_>) -> Result<Drilled, HollowFailure> {
         if !self.defects.is_clean() {
-            return Err(HollowError::NotClosed(self.defects));
+            return Err(HollowFailure::NotClosed(self.defects));
         }
         ctl.stage(Stage::Drains)?;
         let mut reports = Vec::with_capacity(holes.len());
@@ -223,8 +220,8 @@ impl DrillTarget {
         for (index, hole) in holes.iter().enumerate() {
             ctl.check()?;
             let report = self.report(hole);
-            if report.reaches_cavity {
-                cutters.push((index, drain_cutter(hole, &report)));
+            if report.opens {
+                cutters.push((index, channel_cutter(hole, &report)));
             }
             reports.push(report);
         }
@@ -243,9 +240,9 @@ impl DrillTarget {
             if let Some(clearance) = hole.plug_clearance_mm {
                 ctl.check()?;
                 let cutter = plug_cutter(hole, &reports[*index], clearance);
-                plugs.push(DrainPlug {
+                plugs.push(Plug {
                     drain: *index,
-                    mesh: intersect_convex_closed(body, &cutter)
+                    mesh: intersect(body, &cutter)
                         .ok()
                         .filter(|plug| !plug.triangles.is_empty()),
                 });
@@ -254,7 +251,7 @@ impl DrillTarget {
         let mut mesh = body.clone();
         for (index, cutter) in &cutters {
             ctl.check()?;
-            mesh = subtract_convex_closed(&mesh, cutter).map_err(|error| HollowError::Drain {
+            mesh = subtract(&mesh, cutter).map_err(|error| HollowFailure::DrainCut {
                 index: *index,
                 error,
             })?;
@@ -263,15 +260,15 @@ impl DrillTarget {
             ctl.check()?;
             let channels: Vec<_> = cutters
                 .iter()
-                .map(|(index, _)| (*index, infill_cutter(&holes[*index], &reports[*index])))
+                .map(|(index, _)| (*index, strut_cutter(&holes[*index], &reports[*index])))
                 .collect();
-            let wall_bvh = Bvh::build(wall);
+            let wall_tree = Surface::new(wall);
             append(
                 &mut mesh,
-                &clear_channels(members, &channels, (wall, &wall_bvh)),
+                &remove_reached_struts(members, &channels, (wall, &wall_tree)),
             );
         }
-        ctl.stage(Stage::Validate)?;
+        ctl.stage(Stage::Check)?;
         Ok(Drilled {
             mesh,
             drains: reports,
@@ -292,7 +289,7 @@ struct Parts {
 
 impl Parts {
     fn of(mesh: &IndexedMesh) -> Self {
-        let (labels, count) = edge_components(mesh);
+        let (labels, count) = edge_pieces(mesh);
         if count < 3 {
             // An outer shell and at most one cavity: no members.
             return Self {
@@ -351,7 +348,7 @@ impl Parts {
 /// How many cavities of `mesh` are closed all round (shells facing in): each
 /// traps resin until a drain opens it (#130).
 pub fn sealed_cavities(mesh: &IndexedMesh) -> usize {
-    let (labels, count) = edge_components(mesh);
+    let (labels, count) = edge_pieces(mesh);
     shell_volumes(mesh, &labels, count)
         .iter()
         .filter(|&&v| v < 0.0)

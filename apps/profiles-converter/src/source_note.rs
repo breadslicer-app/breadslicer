@@ -23,28 +23,6 @@ pub enum SourceNote {
     /// No material curation was given, so nothing filled the fields the
     /// sources do not publish.
     NoMaterialCuration,
-    /// The library holds no profile for a machine the source describes,
-    /// so what that machine can do is unknown.
-    MachineOutsideTheLibrary { printer: PrinterId },
-    /// The source and our own profile disagree on whether a machine
-    /// splits its travel into 2 stages. Ours is what the conversion
-    /// followed.
-    TravelSplitDisagrees {
-        printer: PrinterId,
-        source_splits: bool,
-    },
-    /// The source describes a machine whose vat tilts, which no profile
-    /// of ours can represent.
-    TiltingVat { printer: PrinterId },
-    /// The source classifies how a machine separates a layer in a way
-    /// this converter does not recognise.
-    UnrecognisedClassification {
-        printer: PrinterId,
-        classification: String,
-    },
-    /// The source states how many bits a machine's panel drives, which
-    /// no profile of ours records.
-    PanelBitDepth { printer: PrinterId, bits: u32 },
     /// A resin's records spell its name 2 ways. They are one resin, so
     /// one spelling reaches the profile.
     NameSpelledDifferently {
@@ -58,16 +36,9 @@ pub enum SourceNote {
         material: MaterialId,
         advice: String,
     },
-    /// A resin's records give one machine a different value from
-    /// another for a field a profile carries once, so the profile
-    /// carries none of them.
-    DefaultVariesByMachine {
-        material: MaterialId,
-        field: &'static str,
-    },
     /// Our own curation and the source both state a field, and they
-    /// disagree. Ours is what the profile carries, because the source
-    /// curates as we do while our figure comes from the manufacturer.
+    /// disagree. Ours is what the profile carries: our figure comes from
+    /// the manufacturer's data sheet.
     CurationOverridesTheSource {
         material: MaterialId,
         field: &'static str,
@@ -173,45 +144,6 @@ impl fmt::Display for SourceNote {
             Self::NoMaterialCuration => f.write_str(
                 "no material curation was given, so no profile carries a figure its source does not publish",
             ),
-            Self::MachineOutsideTheLibrary { printer } => write!(
-                f,
-                "the printer library has no profile for {:?}, so its calibration blocks carry no second travel stage",
-                printer.as_str(),
-            ),
-            Self::TravelSplitDisagrees {
-                printer,
-                source_splits: true,
-            } => write!(
-                f,
-                "the source splits the travel of {:?} into 2 stages, our own profile does not",
-                printer.as_str(),
-            ),
-            Self::TravelSplitDisagrees {
-                printer,
-                source_splits: false,
-            } => write!(
-                f,
-                "the source moves the platform of {:?} in one go, our own profile splits its travel",
-                printer.as_str(),
-            ),
-            Self::TiltingVat { printer } => write!(
-                f,
-                "the source describes {:?} as a machine whose vat tilts, which our profiles cannot represent: what was written for it is a platform that lifts",
-                printer.as_str(),
-            ),
-            Self::UnrecognisedClassification {
-                printer,
-                classification,
-            } => write!(
-                f,
-                "the source classifies {:?} as {classification:?}, which this converter does not recognise",
-                printer.as_str(),
-            ),
-            Self::PanelBitDepth { printer, bits } => write!(
-                f,
-                "the source states a {bits}-bit panel for {:?}, which our profiles do not record: their grayscale support comes from the anti-aliasing flag alone",
-                printer.as_str(),
-            ),
             Self::NameSpelledDifferently {
                 material,
                 kept,
@@ -224,11 +156,6 @@ impl fmt::Display for SourceNote {
             Self::AdviceInTheName { material, advice } => write!(
                 f,
                 "the source's name for {:?} carries the advice {advice:?}, which no profile of ours records",
-                material.as_str(),
-            ),
-            Self::DefaultVariesByMachine { material, field } => write!(
-                f,
-                "the source gives {:?} a different {field} per machine, so its defaults carry none and every calibration block keeps its own",
                 material.as_str(),
             ),
             Self::CurationOverridesTheSource {
@@ -366,16 +293,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_note_names_the_machine_it_is_about() {
-        let note = SourceNote::MachineOutsideTheLibrary {
-            printer: PrinterId::new("elegoo-mars-5").unwrap(),
-        };
-        let message = note.to_string();
-        assert!(message.contains("elegoo-mars-5"), "{message}");
-        assert!(message.contains("second travel stage"), "{message}");
-    }
-
-    #[test]
     fn the_missing_library_note_says_what_it_cost() {
         let message = SourceNote::NoPrinterLibrary.to_string();
         assert!(message.contains("printer library"), "{message}");
@@ -383,93 +300,36 @@ mod tests {
     }
 
     #[test]
-    fn a_disagreement_says_which_side_splits_the_travel() {
-        let disagreement = |source_splits| {
-            SourceNote::TravelSplitDisagrees {
-                printer: PrinterId::new("elegoo-mars-3").unwrap(),
-                source_splits,
-            }
-            .to_string()
-        };
-
-        let theirs = disagreement(true);
-        assert!(theirs.contains("the source splits"), "{theirs}");
-        assert!(theirs.contains("elegoo-mars-3"), "{theirs}");
-
-        let ours = disagreement(false);
-        assert!(ours.contains("our own profile splits"), "{ours}");
-    }
-
-    #[test]
-    fn the_tilting_note_says_what_was_written_instead() {
-        let message = SourceNote::TiltingVat {
-            printer: PrinterId::new("elegoo-saturn-4-ultra").unwrap(),
-        }
-        .to_string();
-        assert!(message.contains("elegoo-saturn-4-ultra"), "{message}");
-        assert!(message.contains("vat tilts"), "{message}");
-        assert!(message.contains("platform that lifts"), "{message}");
-    }
-
-    #[test]
-    fn an_unrecognised_classification_quotes_the_word_the_source_used() {
-        let message = SourceNote::UnrecognisedClassification {
-            printer: PrinterId::new("elegoo-mars-5").unwrap(),
-            classification: "peristaltic".to_owned(),
-        }
-        .to_string();
-        assert!(message.contains("\"peristaltic\""), "{message}");
-    }
-
-    #[test]
     fn a_second_spelling_note_shows_both_spellings() {
         let message = SourceNote::NameSpelledDifferently {
-            material: MaterialId::new("sirayatech-blu-clear-v2-emerald-blue").unwrap(),
-            kept: "Blu (Clear V2 / Emerald Blue)".to_owned(),
-            passed_over: "Blu (Clear V2/Emerald Blue)".to_owned(),
+            material: MaterialId::new("siraya-tech-blu-clear").unwrap(),
+            kept: "Blu (Clear / Blue)".to_owned(),
+            passed_over: "Blu (Clear/Blue)".to_owned(),
         }
         .to_string();
-        assert!(
-            message.contains("Blu (Clear V2 / Emerald Blue)"),
-            "{message}"
-        );
-        assert!(message.contains("Blu (Clear V2/Emerald Blue)"), "{message}");
+        assert!(message.contains("Blu (Clear / Blue)"), "{message}");
+        assert!(message.contains("Blu (Clear/Blue)"), "{message}");
     }
 
     #[test]
     fn an_advice_note_carries_the_advice_itself() {
         let message = SourceNote::AdviceInTheName {
-            material: MaterialId::new("sirayatech-blu-nylon-black").unwrap(),
-            advice: "Use Extra Heavy support".to_owned(),
+            material: MaterialId::new("siraya-tech-tenacious").unwrap(),
+            advice: "Print it thick".to_owned(),
         }
         .to_string();
-        assert!(message.contains("sirayatech-blu-nylon-black"), "{message}");
-        assert!(message.contains("Use Extra Heavy support"), "{message}");
-    }
-
-    #[test]
-    fn a_varying_default_says_where_the_value_still_lives() {
-        let message = SourceNote::DefaultVariesByMachine {
-            material: MaterialId::new("sirayatech-rebound-55a-black").unwrap(),
-            field: "bottom_layer_count",
-        }
-        .to_string();
-        assert!(
-            message.contains("sirayatech-rebound-55a-black"),
-            "{message}"
-        );
-        assert!(message.contains("bottom_layer_count"), "{message}");
-        assert!(message.contains("calibration block"), "{message}");
+        assert!(message.contains("siraya-tech-tenacious"), "{message}");
+        assert!(message.contains("Print it thick"), "{message}");
     }
 
     #[test]
     fn a_discarded_resin_note_says_why_it_was_dropped() {
         let message = SourceNote::MaterialDiscarded {
-            material: MaterialId::new("sirayatech-easy-grey").unwrap(),
+            material: MaterialId::new("siraya-tech-fast-grey").unwrap(),
             status: "discontinued",
         }
         .to_string();
-        assert!(message.contains("sirayatech-easy-grey"), "{message}");
+        assert!(message.contains("siraya-tech-fast-grey"), "{message}");
         assert!(message.contains("discontinued"), "{message}");
         assert!(message.contains("no profile was written"), "{message}");
     }
@@ -485,17 +345,6 @@ mod tests {
             message.contains("\"siraya-tech-simple-grey-clear-smoky-black\" under \"siraya-tech-simple-clear-grey-smoky-black\""),
             "{message}"
         );
-    }
-
-    #[test]
-    fn the_bit_depth_note_says_where_our_grayscale_flag_comes_from() {
-        let message = SourceNote::PanelBitDepth {
-            printer: PrinterId::new("elegoo-jupiter-2").unwrap(),
-            bits: 3,
-        }
-        .to_string();
-        assert!(message.contains("3-bit panel"), "{message}");
-        assert!(message.contains("anti-aliasing flag"), "{message}");
     }
 
     #[test]

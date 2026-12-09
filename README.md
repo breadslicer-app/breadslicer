@@ -60,7 +60,7 @@ click **More info**, then **Run anyway**.
 
 **Supports**
 - Presets by model size (miniatures, figures, statues), each editable on a live drawing of the support.
-- One raft for all, line or solid rafts, kickstands and braces.
+- One raft for all, line or solid rafts, and braces sized by the forces on them.
 - Hand tools: add, line, area, move a tip, brace, and move any part of a support with the gizmo.
 - Pre-supported files are recognised: keep their supports, separate them or replace them.
 - Supports painted by the force on their tips as each layer peels, a structural check of the whole frame, and one click to reinforce the weak ones.
@@ -111,13 +111,12 @@ Breadslicer is free. If it helps you, you can support it on
 
 <sub>**Acknowledgements.** Breadslicer is based on [SoulCrafted Slicer](https://codeberg.org/SoulCrafted/Slicer)
 (MyMiniFactory, CTRLback; AGPL-3.0). Its history up to the fork (1379 commits, to upstream
-`fd238bbd`) lives there; here it is a single import commit. Parts of its support and hollowing engines derive from
-[DragonFruit](https://github.com/Open-Resin-Alliance/DragonFruit) (Open Resin Alliance; the support system under AGPL-3.0-or-later, the hollowing engine from its MIT crates). The Creality
+`fd238bbd`) lives there; here it is a single import commit. The Creality
 `.cxdlp` writer, the ChiTuBox `.ctb` writer for versions 2 to 4 and the Anycubic writers (the ZIP family, `.pwsz`
 and the rest, and the binary family, `.pwmx`, `.pwma`, `.pm3`, `.pws` and the rest) are ported from
 [UVtools](https://github.com/sn4k3/UVtools) (Tiago Conceição / sn4k3 and UVtools contributors; AGPL-3.0),
 and the bundled printers are converted from its printer catalog.
-Thanks to all three projects. Their notices are kept in the source as their licenses require; see
+Thanks to both projects. Their notices are kept in the source as their licenses require; see
 [`NOTICE`](NOTICE).
 The `.bread` project format uses [meshoptimizer](https://github.com/zeux/meshoptimizer)
 (Arseny Kapoulkine; MIT) and [Zstandard](https://github.com/facebook/zstd) (Meta; BSD); see

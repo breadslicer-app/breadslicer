@@ -646,6 +646,26 @@ impl SceneLoader {
                         details: details.as_str().into(),
                     });
                 }
+                let remade = &prepared.restored_supports;
+                if remade.remade > 0 {
+                    crate::breadcrumbs::note(&format!(
+                        "load: {} support set(s) of the earlier engine made again, {} hand edit(s) not put back",
+                        remade.remade, remade.hand_edits_lost
+                    ));
+                }
+                if remade.hand_edits_lost > 0 {
+                    let lost = remade.hand_edits_lost;
+                    self.dialogs.show_info(move || InfoTexts {
+                        heading: ctr!("SupportDialog", "Supports made again"),
+                        message: ctr!(
+                            "SupportDialog",
+                            "This project's supports were made by an earlier version of Breadslicer, so they were made again. One support you placed or edited by hand could not be put back: check it before printing.",
+                            "This project's supports were made by an earlier version of Breadslicer, so they were made again. {n} supports you placed or edited by hand could not be put back: check them before printing.",
+                            lost
+                        ),
+                        details: "".into(),
+                    });
+                }
                 Some(Finished::Scene(prepared))
             }
             Err(err) => {

@@ -113,7 +113,7 @@ fn a_bread_project_opens_with_its_hollows() {
     let hollows = vec![HollowDocument {
         leaf: model,
         original: Arc::new(unit_cube_mesh()),
-        hollower: "df".to_owned(),
+        hollower: "breadslicer".to_owned(),
         version: 1,
         document: b"how it was hollowed".to_vec(),
     }];
@@ -150,7 +150,7 @@ fn a_bread_project_opens_with_its_settings_and_supports() {
     let supports = vec![SupportDocument {
         model: Some(scene.roots()[0]),
         leaf: support_leaf,
-        generator: "df".to_owned(),
+        generator: "breadslicer".to_owned(),
         version: 1,
         document: b"{\"state\":{}}".to_vec(),
     }];
@@ -175,7 +175,7 @@ fn a_bread_project_opens_with_its_settings_and_supports() {
     let [support] = project.supports.as_slice() else {
         panic!("one support document");
     };
-    assert_eq!(support.generator, "df");
+    assert_eq!(support.generator, "breadslicer");
     assert_eq!(support.document, supports[0].document);
     // The model leaf keeps its mesh and pose; the support leaf comes back
     // empty, for the application to rebuild.
@@ -548,12 +548,7 @@ fn the_roles_of_leaves_come_back_with_the_file() {
 fn a_file_without_roles_reads_them_from_the_old_names() {
     use sc_mesh_core::{MeshMetadata, MeshRole};
     let mut scene = Scene::new();
-    for name in [
-        "Hero",
-        "Imported supports",
-        "Supports (DragonFruit)",
-        "Raft",
-    ] {
+    for name in ["Hero", "Imported supports", "Supports (earlier)", "Raft"] {
         let mut mesh = unit_cube_mesh();
         mesh.set_meta(Some(MeshMetadata {
             name: Some(name.to_owned()),
