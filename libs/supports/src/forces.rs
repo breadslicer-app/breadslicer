@@ -468,9 +468,9 @@ fn lay(set: &mut SupportSet, a: Standing, b: Standing, laying: &Laying<'_>) -> u
         (run.max(least), true)
     };
     let r = bracing.diameter_mm / 2.0;
-    let mut except: Vec<u32> = vec![a.id, b.id];
-    except.extend(set.carried_by(a.id));
-    except.extend(set.carried_by(b.id));
+    let mut except: Vec<u32> = Vec::new();
+    carried_tree(set, a.id, &mut except);
+    carried_tree(set, b.id, &mut except);
     let mut from_a = true;
     let mut z = floor;
     let mut laid = 0;
@@ -599,6 +599,24 @@ pub fn tie_members(
 
 fn flat(a: P3, b: P3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// Appends `root` and every support transitively hung from it into `out`.
+fn carried_tree(set: &SupportSet, root: u32, out: &mut Vec<u32>) {
+    let start = out.len();
+    if !out.contains(&root) {
+        out.push(root);
+    }
+    let mut i = start;
+    while i < out.len() {
+        let parent = out[i];
+        i += 1;
+        for s in &set.supports {
+            if matches!(s.end, End::Hung { from } if from == parent) && !out.contains(&s.id) {
+                out.push(s.id);
+            }
+        }
+    }
 }
 
 /// What each part of the frame is.

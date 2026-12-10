@@ -194,6 +194,8 @@ pub struct Router<'a> {
     parent: std::collections::HashMap<u32, u32>,
     /// Direct children hung from each support id.
     children: std::collections::HashMap<u32, Vec<u32>>,
+    /// Placed `End::Plate` pillars `(id, foot_xy)` for bracing-neighbour checks.
+    plate_pillars: Vec<(u32, [f64; 2])>,
     /// The heights of the tips each standing support holds, its own and
     /// those hung from it down any chain.
     tips_on: std::collections::HashMap<u32, Vec<f64>>,
@@ -225,6 +227,7 @@ impl<'a> Router<'a> {
             roots: Default::default(),
             parent: Default::default(),
             children: Default::default(),
+            plate_pillars: Vec::new(),
             tips_on: Default::default(),
         };
         for s in &set.supports {
@@ -401,6 +404,24 @@ impl<'a> Router<'a> {
         true
     }
 
+    /// Whether `host` (standing on the plate) already has another standing
+    /// pillar within `reach_mm` to brace against. A lone pillar cannot be
+    /// braced, so it must be evaluated at its full unbraced height.
+    fn has_bracing_neighbour(&self, host: &Support, reach_mm: f64) -> bool {
+        let Some(foot) = host.path.last() else {
+            return false;
+        };
+        let r2 = reach_mm * reach_mm;
+        self.plate_pillars.iter().any(|&(id, xy)| {
+            if id == host.id {
+                return false;
+            }
+            let dx = xy[0] - foot[0];
+            let dy = xy[1] - foot[1];
+            dx * dx + dy * dy <= r2
+        })
+    }
+
     /// Takes `support` as placed: later spans keep clear of it.
     pub fn record(&mut self, support: &Support) {
         let root = match support.end {
@@ -408,6 +429,12 @@ impl<'a> Router<'a> {
                 self.parent.insert(support.id, from);
                 self.children.entry(from).or_default().push(support.id);
                 self.roots.get(&from).copied().unwrap_or(from)
+            }
+            End::Plate => {
+                if let Some(foot) = support.path.last() {
+                    self.plate_pillars.push((support.id, [foot[0], foot[1]]));
+                }
+                support.id
             }
             _ => support.id,
         };
@@ -1033,18 +1060,18 @@ fn route_with_tip(
             host.path.windows(2).map(|w| (w[0], w[1])).collect()
         };
         let tip_load_n = (spacing_mm * spacing_mm * crate::forces::PEEL_N_PER_MM2).max(0.02);
-        let bracing_layer = r.rules.bracing.as_ref().map(|b| b.layer_mm);
+        let bracing = r.rules.bracing.as_ref();
         let braced_run_for = |s: &Support| -> f64 {
-            match (s.end, bracing_layer) {
-                (End::Plate, Some(layer_mm)) => {
-                    crate::forces::sway_run_mm(s.profile.shaft_mm, tip_load_n, layer_mm)
+            match (s.end, bracing) {
+                (End::Plate, Some(b)) if r.has_bracing_neighbour(s, b.reach_mm) => {
+                    crate::forces::sway_run_mm(s.profile.shaft_mm, tip_load_n, b.layer_mm)
                 }
                 _ => f64::INFINITY,
             }
         };
         // Where the host is held: what its path runs on below each segment,
         // and how soft that is.
-        let held = held_at(set, host, bracing_layer, tip_load_n);
+        let held = held_at(set, host, &braced_run_for);
         // Only tips peeling on the same layer band pull on the column with
         // this one: lower tips (present during retries and print_scan) are
         // already cured into the model, and higher tips print later.
@@ -1337,23 +1364,14 @@ fn hold_of(s: &Support) -> f64 {
 fn held_at(
     set: &SupportSet,
     host: &Support,
-    bracing_layer: Option<f64>,
-    tip_load_n: f64,
+    braced_run_for: &dyn Fn(&Support) -> f64,
 ) -> (f64, f64) {
-    (
-        hold_of(host),
-        inherited_give(set, host, bracing_layer, tip_load_n),
-    )
+    (hold_of(host), inherited_give(set, host, braced_run_for))
 }
 
 /// The give at the join of a support hung from another (mm/N): that one's
 /// column below the join, and what it hangs from in turn.
-fn inherited_give(
-    set: &SupportSet,
-    s: &Support,
-    bracing_layer: Option<f64>,
-    tip_load_n: f64,
-) -> f64 {
+fn inherited_give(set: &SupportSet, s: &Support, braced_run_for: &dyn Fn(&Support) -> f64) -> f64 {
     let mut give = 0.0;
     let mut at = s;
     // A chain of links ends on a support that stands; 64 is far past any.
@@ -1362,14 +1380,7 @@ fn inherited_give(
         let Some(next) = set.get(from) else { break };
         let join = *at.path.last().expect("a path");
         let (along, _) = next.nearest_along(join);
-        let mut col = next.path_length() - along - hold_of(next);
-        if let (End::Plate, Some(layer_mm)) = (next.end, bracing_layer) {
-            col = col.min(crate::forces::sway_run_mm(
-                next.profile.shaft_mm,
-                tip_load_n,
-                layer_mm,
-            ));
-        }
+        let col = (next.path_length() - along - hold_of(next)).min(braced_run_for(next));
         give += compliance(col, next.profile.shaft_mm);
         at = next;
     }

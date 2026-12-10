@@ -117,7 +117,9 @@ fn a_box_s_sections_have_its_area() {
 #[test]
 fn a_floating_box_stands_on_its_supports() {
     let (mut p, mut t) = (Vec::new(), Vec::new());
-    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 5.0], [10.0, 10.0, 12.0]);
+    // High enough off the plate for 2.0 mm-spaced tips to branch onto pillars
+    // within the 38° overhang limit without stacking finer reinforcement bands.
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 10.0], [10.0, 10.0, 17.0]);
     let made = generate(&p, &t, None, &minis(), None, &[], &|| false);
     assert!(made.unplaced.is_empty(), "{:?}", made.unplaced);
     made.set.check().unwrap();
