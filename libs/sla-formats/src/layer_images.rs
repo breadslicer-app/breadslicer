@@ -18,13 +18,16 @@
 //! UVtools writes the layers its own tools add.
 
 use rayon::prelude::*;
-use sc_print_primitives::{Mirror, PanelRotation};
+use std::cell::RefCell;
+
+use sc_print_primitives::{AaLevel, Mirror, PanelRotation};
 use sc_sl1cer::contour::{ContourLayer, ContourStack};
 use sc_sl1cer::raster::pixel_map::PixelMap;
 use sc_sl1cer::raster::rasterize_layer;
 use sc_sl1cer::raster::rle::{LayerRaster, RleRun};
 
 use crate::raster_setup::RasterSetup;
+use crate::row_order::turn_ccw;
 
 /// Layers made per core before the batch is written.
 const LAYERS_PER_CORE: usize = 4;
@@ -251,28 +254,51 @@ pub fn layer_pixels(layer: &ContourLayer, raster: &RasterSetup) -> LayerRaster {
 struct Frames<'a> {
     layers: &'a [ContourLayer],
     raster: &'a RasterSetup,
-    /// Projection straight into the stored panel frame (already rotated
-    /// when `raster.panel_rotation()` is [`PanelRotation::Ccw90`]).
+    /// The projection the layers are rasterised with: straight into the
+    /// stored panel frame, or the plate's frame when the rows are turned
+    /// afterwards (`turn`).
     pixel_map: PixelMap,
+    /// Whether the rasterised rows are turned a quarter turn before they
+    /// reach the codec.
+    turn: bool,
+    /// The panel frame, as stored.
     width: u32,
     height: u32,
     dimmest_stored: u8,
 }
 
+thread_local! {
+    /// The buffers a turn reuses from layer to layer on one core.
+    static TURN_BUFFERS: RefCell<(Vec<u8>, Vec<RleRun>)> = RefCell::default();
+}
+
 impl<'a> Frames<'a> {
+    /// On a panel turned [`PanelRotation::Ccw90`], a layer without any
+    /// anti-aliasing is rasterised straight into the turned frame: the same
+    /// pixels, faster. With anti-aliasing (or Z anti-aliasing) the
+    /// sub-samples run along the plate's rows, so the layer is rasterised in
+    /// the plate's frame and its rows are turned: the greys the layer view
+    /// shows are the file's own (#929).
     fn new(layers: &'a [ContourLayer], raster: &'a RasterSetup, dimmest_stored: u8) -> Self {
-        let base_map = plate_pixel_map(raster);
-        let pixel_map = match raster.panel_rotation() {
-            PanelRotation::None => base_map,
-            PanelRotation::Ccw90 => base_map.rotated_ccw90(),
+        let plate_map = plate_pixel_map(raster);
+        let plate = *raster.pixel_resolution();
+        let smoothed = raster.aa() != AaLevel::Off || raster.z_layers().is_some();
+        let (pixel_map, turn, width, height) = match raster.panel_rotation() {
+            PanelRotation::None => (plate_map, false, plate.x(), plate.y()),
+            PanelRotation::Ccw90 if smoothed => (plate_map, true, plate.y(), plate.x()),
+            PanelRotation::Ccw90 => {
+                let turned = plate_map.rotated_ccw90();
+                let panel = turned.pixel_resolution();
+                (turned, false, panel.x(), panel.y())
+            }
         };
-        let panel_res = pixel_map.pixel_resolution();
         Self {
             layers,
             raster,
             pixel_map,
-            width: panel_res.x(),
-            height: panel_res.y(),
+            turn,
+            width,
+            height,
             dimmest_stored: dimmest_stored.max(1),
         }
     }
@@ -291,7 +317,18 @@ impl<'a> Frames<'a> {
             .z_layers()
             .and_then(|z| z.compose(index, pixels.runs(), &self.pixel_map, self.raster));
         let rows = composed.as_deref().unwrap_or(pixels.runs());
-        use_rows(rows)
+        if !self.turn {
+            return use_rows(rows);
+        }
+        // Taken out, not borrowed: a dark layer's placeholder turns another
+        // layer from inside `use_rows`.
+        let (mut lit, mut turned) = TURN_BUFFERS.with_borrow_mut(std::mem::take);
+        // The plate's frame is the panel's turned back: as wide as the panel
+        // is tall.
+        turn_ccw(rows, self.height, self.width, &mut lit, &mut turned);
+        let out = use_rows(&turned);
+        TURN_BUFFERS.with_borrow_mut(|buffers| *buffers = (lit, turned));
+        out
     }
 
     /// Where in `rows` the first fully lit pixel sits, or failing one
