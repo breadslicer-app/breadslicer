@@ -38,6 +38,8 @@ use bread_structure::{Frame, Load, Loads, Material, Target, buckling_runs, membe
 
 use std::collections::HashMap;
 
+use rayon::prelude::*;
+
 use crate::model::{Brace, End, SupportSet};
 use crate::route::{SUPPORT_GAP_MM, segment_distance};
 use crate::vec3::{P3, distance};
@@ -99,29 +101,57 @@ pub fn sections(positions: &[[f32; 3]], triangles: &[[u32; 3]], step: f64) -> Ve
         return Vec::new();
     }
     let count = ((hi - lo) / step).floor() as usize + 1;
-    let mut area = vec![0.0f64; count];
-    let mut mx = vec![0.0f64; count];
-    let mut my = vec![0.0f64; count];
-    for t in triangles {
-        let c = t.map(|i| positions[i as usize].map(f64::from));
-        let zmin = c.iter().map(|p| p[2]).fold(f64::MAX, f64::min);
-        let zmax = c.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
-        let first = ((zmin - lo) / step).ceil().max(0.0) as usize;
-        let last = (((zmax - lo) / step).floor() as usize).min(count - 1);
-        for k in first..=last.min(count - 1) {
-            if first > last {
-                break;
-            }
-            let z = lo + k as f64 * step;
-            if let Some((a, b)) = crossing(c, z) {
-                // a → b runs with the solid on its left, seen from above.
-                let cross = a[0] * b[1] - b[0] * a[1];
-                area[k] += cross / 2.0;
-                mx[k] += (a[0] + b[0]) * cross / 6.0;
-                my[k] += (a[1] + b[1]) * cross / 6.0;
-            }
-        }
-    }
+    let (area, mx, my) = triangles
+        .par_chunks(16_384)
+        .fold(
+            || {
+                (
+                    vec![0.0f64; count],
+                    vec![0.0f64; count],
+                    vec![0.0f64; count],
+                )
+            },
+            |(mut area, mut mx, mut my), chunk| {
+                for t in chunk {
+                    let c = t.map(|i| positions[i as usize].map(f64::from));
+                    let zmin = c[0][2].min(c[1][2]).min(c[2][2]);
+                    let zmax = c[0][2].max(c[1][2]).max(c[2][2]);
+                    let first = ((zmin - lo) / step).ceil().max(0.0) as usize;
+                    let last = (((zmax - lo) / step).floor() as usize).min(count - 1);
+                    if first > last {
+                        continue;
+                    }
+                    for k in first..=last {
+                        let z = lo + k as f64 * step;
+                        if let Some((a, b)) = crossing(c, z) {
+                            // a → b runs with the solid on its left, seen from above.
+                            let cross = a[0] * b[1] - b[0] * a[1];
+                            area[k] += cross / 2.0;
+                            mx[k] += (a[0] + b[0]) * cross / 6.0;
+                            my[k] += (a[1] + b[1]) * cross / 6.0;
+                        }
+                    }
+                }
+                (area, mx, my)
+            },
+        )
+        .reduce(
+            || {
+                (
+                    vec![0.0f64; count],
+                    vec![0.0f64; count],
+                    vec![0.0f64; count],
+                )
+            },
+            |(mut a1, mut x1, mut y1), (a2, x2, y2)| {
+                for k in 0..count {
+                    a1[k] += a2[k];
+                    x1[k] += x2[k];
+                    y1[k] += y2[k];
+                }
+                (a1, x1, y1)
+            },
+        );
     (0..count)
         .filter(|&k| area[k] > 0.0)
         .map(|k| Section {
@@ -135,16 +165,21 @@ pub fn sections(positions: &[[f32; 3]], triangles: &[[u32; 3]], step: f64) -> Ve
 /// Where the face `c` crosses height `z`, as a segment running with the
 /// solid on its left (seen from above), for a face wound outward.
 fn crossing(c: [[f64; 3]; 3], z: f64) -> Option<([f64; 2], [f64; 2])> {
-    let mut pts = Vec::with_capacity(2);
+    let mut pts = [[0.0f64; 2]; 2];
+    let mut len = 0usize;
     for i in 0..3 {
         let (p, q) = (c[i], c[(i + 1) % 3]);
         let (dp, dq) = (p[2] - z, q[2] - z);
         if (dp < 0.0) != (dq < 0.0) {
+            if len >= 2 {
+                return None;
+            }
             let t = dp / (dp - dq);
-            pts.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+            pts[len] = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+            len += 1;
         }
     }
-    if pts.len() != 2 {
+    if len != 2 {
         return None;
     }
     // The face's normal, flattened, points out of the solid: the segment
@@ -453,8 +488,8 @@ fn lay(set: &mut SupportSet, a: Standing, b: Standing, laying: &Laying<'_>) -> u
             let mut h = rise;
             loop {
                 let ends = ([lo.foot[0], lo.foot[1], z], [hi.foot[0], hi.foot[1], z + h]);
-                if (laying.clear)(ends.0, ends.1, r)
-                    && laying.shafts.clear(ends.0, ends.1, r, &except)
+                if laying.shafts.clear(ends.0, ends.1, r, &except)
+                    && (laying.clear)(ends.0, ends.1, r)
                 {
                     set.add_brace(Brace {
                         id: 0,
@@ -583,11 +618,13 @@ fn frame_of(set: &SupportSet, layer: f64, tips: bool) -> (Frame, Vec<Owner>, usi
     let mut frame = Frame::new();
     let mut owners = Vec::new();
     let body = frame.body([0.0, 0.0, layer], false);
+    let by_id: HashMap<u32, &crate::model::Support> =
+        set.supports.iter().map(|s| (s.id, s)).collect();
     // Where each support is joined, along its path.
     let mut joins: HashMap<u32, Vec<f64>> = HashMap::new();
     for s in &set.supports {
         if let End::Hung { from } = s.end
-            && let Some(host) = set.get(from)
+            && let Some(host) = by_id.get(&from)
         {
             let (at, _) = host.nearest_along(*s.path.last().expect("a path"));
             joins.entry(from).or_default().push(at);
@@ -636,7 +673,7 @@ fn frame_of(set: &SupportSet, layer: f64, tips: bool) -> (Frame, Vec<Owner>, usi
         }
     }
     for (i, b) in set.braces.iter().enumerate() {
-        let (Some(a), Some(c)) = (set.get(b.a), set.get(b.b)) else {
+        let (Some(a), Some(c)) = (by_id.get(&b.a), by_id.get(&b.b)) else {
             continue;
         };
         let (na, nb) = (
@@ -692,73 +729,97 @@ impl Carried {
 pub fn carried(set: &SupportSet, sections: &[Section]) -> Carried {
     let mut largest: Vec<&Section> = sections.iter().collect();
     largest.sort_by(|a, b| b.area_mm2.total_cmp(&a.area_mm2));
+    let top_sections: Vec<&Section> = largest.into_iter().take(LAYERS).collect();
+    let material = Material::GREEN_RESIN;
+    let per_layer: Vec<Carried> = top_sections
+        .par_iter()
+        .map(|section| {
+            let mut local = Carried {
+                braces: vec![0.0; set.braces.len()],
+                ..Carried::default()
+            };
+            let (frame, owners, body) = frame_of(set, section.z, true);
+            let up = PEEL_N_PER_MM2 * section.area_mm2;
+            let side = SIDEWAYS * up;
+            let at = [section.middle[0], section.middle[1], section.z];
+            let cases: Vec<Loads> = [
+                [0.0, 0.0],
+                [side, 0.0],
+                [-side, 0.0],
+                [0.0, side],
+                [0.0, -side],
+            ]
+            .iter()
+            .map(|s| {
+                vec![Load {
+                    target: Target::Body(body),
+                    at,
+                    force: [s[0], s[1], up],
+                }]
+            })
+            .collect();
+            let Ok(solved) = solve(&frame, &material, &cases) else {
+                return local;
+            };
+            let (columns, column_owners, _) = frame_of(set, section.z, false);
+            let runs = buckling_runs(&columns, &material);
+            let mut critical = vec![0.0; owners.len()];
+            let mut k = 0;
+            for (m, owner) in owners.iter().enumerate() {
+                if let Owner::Support(_, true) = owner {
+                    let beam = frame.members()[m];
+                    let (a, b) = (frame.nodes()[beam.a], frame.nodes()[beam.b]);
+                    let d = beam.d_a.min(beam.d_b);
+                    let i = std::f64::consts::PI * d.powi(4) / 64.0;
+                    let l = distance(a, b).max(1e-6);
+                    critical[m] = std::f64::consts::PI.powi(2) * material.e_mpa * i / (l * l);
+                } else {
+                    debug_assert_eq!(column_owners.get(k), Some(owner));
+                    critical[m] = runs.get(k).copied().unwrap_or(0.0);
+                    k += 1;
+                }
+            }
+            for case in &solved.forces {
+                for (m, forces) in case.iter().enumerate() {
+                    let Some(forces) = forces else { continue };
+                    match owners[m] {
+                        Owner::Support(id, tip) => {
+                            let check = member_check(&frame, m, forces, critical[m]);
+                            let work = (check.stress_mpa / STRENGTH_MPA).max(check.buckling);
+                            let held = if tip {
+                                &mut local.tips
+                            } else {
+                                &mut local.shafts
+                            }
+                            .entry(id)
+                            .or_insert(0.0);
+                            *held = held.max(work);
+                        }
+                        Owner::Brace(i) => {
+                            let n = forces.axial_n().abs();
+                            local.braces[i] = local.braces[i].max(n);
+                        }
+                    }
+                }
+            }
+            local
+        })
+        .collect();
     let mut out = Carried {
         braces: vec![0.0; set.braces.len()],
         ..Carried::default()
     };
-    let material = Material::GREEN_RESIN;
-    for section in largest.into_iter().take(LAYERS) {
-        let (frame, owners, body) = frame_of(set, section.z, true);
-        let up = PEEL_N_PER_MM2 * section.area_mm2;
-        let side = SIDEWAYS * up;
-        let at = [section.middle[0], section.middle[1], section.z];
-        let cases: Vec<Loads> = [
-            [0.0, 0.0],
-            [side, 0.0],
-            [-side, 0.0],
-            [0.0, side],
-            [0.0, -side],
-        ]
-        .iter()
-        .map(|s| {
-            vec![Load {
-                target: Target::Body(body),
-                at,
-                force: [s[0], s[1], up],
-            }]
-        })
-        .collect();
-        let Ok(solved) = solve(&frame, &material, &cases) else {
-            continue;
-        };
-        // The columns: the shafts' runs, the tips left out; each tip its own
-        // short column, pinned at both ends.
-        let (columns, column_owners, _) = frame_of(set, section.z, false);
-        let runs = buckling_runs(&columns, &material);
-        let mut critical = vec![0.0; owners.len()];
-        let mut k = 0;
-        for (m, owner) in owners.iter().enumerate() {
-            if let Owner::Support(_, true) = owner {
-                let beam = frame.members()[m];
-                let (a, b) = (frame.nodes()[beam.a], frame.nodes()[beam.b]);
-                let d = beam.d_a.min(beam.d_b);
-                let i = std::f64::consts::PI * d.powi(4) / 64.0;
-                let l = distance(a, b).max(1e-6);
-                critical[m] = std::f64::consts::PI.powi(2) * material.e_mpa * i / (l * l);
-            } else {
-                debug_assert_eq!(column_owners.get(k), Some(owner));
-                critical[m] = runs.get(k).copied().unwrap_or(0.0);
-                k += 1;
-            }
+    for local in per_layer {
+        for (id, w) in local.shafts {
+            let e = out.shafts.entry(id).or_insert(0.0);
+            *e = e.max(w);
         }
-        for case in &solved.forces {
-            for (m, forces) in case.iter().enumerate() {
-                let Some(forces) = forces else { continue };
-                match owners[m] {
-                    Owner::Support(id, tip) => {
-                        let check = member_check(&frame, m, forces, critical[m]);
-                        let work = (check.stress_mpa / STRENGTH_MPA).max(check.buckling);
-                        let held = if tip { &mut out.tips } else { &mut out.shafts }
-                            .entry(id)
-                            .or_insert(0.0);
-                        *held = held.max(work);
-                    }
-                    Owner::Brace(i) => {
-                        let n = forces.axial_n().abs();
-                        out.braces[i] = out.braces[i].max(n);
-                    }
-                }
-            }
+        for (id, w) in local.tips {
+            let e = out.tips.entry(id).or_insert(0.0);
+            *e = e.max(w);
+        }
+        for (o, l) in out.braces.iter_mut().zip(local.braces) {
+            *o = o.max(l);
         }
     }
     out

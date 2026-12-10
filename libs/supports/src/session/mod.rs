@@ -683,23 +683,8 @@ impl SupportSession {
             .filter(|s| {
                 let r = s.profile.shaft_mm / 2.0 + crate::route::NEIGHBOUR_CLEARANCE_MM;
                 let line = line_of(s);
-                line.windows(2).any(|w| {
-                    let seg_lo = [0, 1, 2].map(|k| w[0][k].min(w[1][k]) - r);
-                    let seg_hi = [0, 1, 2].map(|k| w[0][k].max(w[1][k]) + r);
-                    let hits_any_box = obstacles
-                        .iter()
-                        .any(|o| (0..3).all(|k| seg_lo[k] <= o.hi[k] && seg_hi[k] >= o.lo[k]));
-                    if !hits_any_box {
-                        return false;
-                    }
-                    let len = distance(w[0], w[1]);
-                    let n = ((len / 0.25).ceil() as usize).max(1);
-                    (0..=n).any(|i| {
-                        let t = i as f64 / n as f64;
-                        let p = [0, 1, 2].map(|k| w[0][k] + (w[1][k] - w[0][k]) * t);
-                        obstacles.iter().any(|o| o.near(p, r))
-                    })
-                })
+                line.windows(2)
+                    .any(|w| obstacles.iter().any(|o| o.segment_near(w[0], w[1], r)))
             })
             .map(|s| s.id)
             .collect()

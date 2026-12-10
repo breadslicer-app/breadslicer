@@ -128,7 +128,22 @@ impl Obstacle {
         let (s, c) = self.turn.sin_cos();
         let (x, y) = (p[0] - self.offset[0], p[1] - self.offset[1]);
         let q = [c * x + s * y, -s * x + c * y, p[2] - self.offset[2]];
-        self.tree.nearest(q, reach).is_some()
+        self.tree.any_within(q, reach)
+    }
+
+    /// Whether the model is within `reach` of the world segment `a..b`.
+    pub fn segment_near(&self, a: P3, b: P3, reach: f64) -> bool {
+        if (0..3)
+            .any(|k| a[k].max(b[k]) + reach < self.lo[k] || a[k].min(b[k]) - reach > self.hi[k])
+        {
+            return false;
+        }
+        let (s, c) = self.turn.sin_cos();
+        let to_local = |p: P3| {
+            let (x, y) = (p[0] - self.offset[0], p[1] - self.offset[1]);
+            [c * x + s * y, -s * x + c * y, p[2] - self.offset[2]]
+        };
+        self.tree.segment_within(to_local(a), to_local(b), reach)
     }
 }
 
@@ -147,6 +162,14 @@ pub enum Mode {
     Own,
 }
 
+/// Cell width of the 2D spatial grid indexing placed support spans (mm).
+const SPAN_CELL_MM: f64 = 4.0;
+
+#[inline]
+fn span_cell(v: f64) -> i32 {
+    (v / SPAN_CELL_MM).floor() as i32
+}
+
 /// Routes tips one at a time against what is placed already: a run's, or a
 /// hand edit's.
 #[derive(Debug)]
@@ -155,6 +178,8 @@ pub struct Router<'a> {
     rules: &'a Rules,
     top: f64,
     spans: Vec<Span>,
+    /// 2D spatial grid of indices into `spans` for fast clearance checks.
+    span_grid: std::collections::HashMap<(i32, i32), Vec<usize>>,
     /// The grid's origin and spacing, and the nodes in use.
     grid: Option<([f64; 2], f64)>,
     used_nodes: std::collections::HashSet<(i64, i64)>,
@@ -165,6 +190,8 @@ pub struct Router<'a> {
     obstacles: Vec<Obstacle>,
     /// The support each placed one stands on, down its chain of links.
     roots: std::collections::HashMap<u32, u32>,
+    /// Direct children hung from each support id.
+    children: std::collections::HashMap<u32, Vec<u32>>,
     /// The heights of the tips each standing support holds, its own and
     /// those hung from it down any chain.
     tips_on: std::collections::HashMap<u32, Vec<f64>>,
@@ -188,11 +215,13 @@ impl<'a> Router<'a> {
             rules,
             top: set.raft.top_mm(),
             spans: Vec::new(),
+            span_grid: Default::default(),
             grid,
             used_nodes: Default::default(),
             lenient: false,
             obstacles: Vec::new(),
             roots: Default::default(),
+            children: Default::default(),
             tips_on: Default::default(),
         };
         for s in &set.supports {
@@ -253,15 +282,41 @@ impl<'a> Router<'a> {
 
     /// Whether a rod stays clear of every support but `except`.
     fn clear_of_supports(&self, a: P3, b: P3, radius: f64, except: &[u32]) -> bool {
-        self.lenient
-            || self.spans.iter().all(|s| {
-                except.contains(&s.support)
-                    || segment_distance(a, b, s.a, s.b) >= radius + s.radius + SUPPORT_GAP_MM
-            })
+        if self.lenient || self.spans.is_empty() {
+            return true;
+        }
+        let pad = radius + SUPPORT_GAP_MM;
+        let x0 = span_cell(a[0].min(b[0]) - pad);
+        let x1 = span_cell(a[0].max(b[0]) + pad);
+        let y0 = span_cell(a[1].min(b[1]) - pad);
+        let y1 = span_cell(a[1].max(b[1]) + pad);
+        let z_lo = a[2].min(b[2]) - pad;
+        let z_hi = a[2].max(b[2]) + pad;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                let Some(bucket) = self.span_grid.get(&(cx, cy)) else {
+                    continue;
+                };
+                for &idx in bucket {
+                    let s = &self.spans[idx];
+                    if s.a[2].max(s.b[2]) + s.radius < z_lo || s.a[2].min(s.b[2]) - s.radius > z_hi
+                    {
+                        continue;
+                    }
+                    if except.contains(&s.support) {
+                        continue;
+                    }
+                    if segment_distance(a, b, s.a, s.b) < radius + s.radius + SUPPORT_GAP_MM {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     fn clear(&self, a: P3, b: P3, radius: f64, skip: f64, except: &[u32]) -> bool {
-        self.clear_of_model(a, b, radius, skip) && self.clear_of_supports(a, b, radius, except)
+        self.clear_of_supports(a, b, radius, except) && self.clear_of_model(a, b, radius, skip)
     }
 
     /// The tip's axis (from the contact out) and its tip's base, or `None` when
@@ -311,7 +366,7 @@ impl<'a> Router<'a> {
             let tip_base = add(c.at, scale(axis, p.tip.length_mm));
             if !self.tree.inside(tip_base) && self.tip_clear(c.at, axis, normal.unwrap_or(down), p)
             {
-                if self.tree.nearest(tip_base, shaft_reach).is_none() {
+                if !self.tree.any_within(tip_base, shaft_reach) {
                     return Some((axis, tip_base));
                 }
                 fallback.get_or_insert((axis, tip_base));
@@ -335,7 +390,7 @@ impl<'a> Router<'a> {
         while t <= len {
             let point = add(at, scale(axis, t));
             let allowed = (0.9 * t * rise).min(radius + MODEL_GAP_MM).max(radius);
-            if self.tree.nearest(point, allowed).is_some() {
+            if self.tree.any_within(point, allowed) {
                 return false;
             }
             t += step;
@@ -346,7 +401,10 @@ impl<'a> Router<'a> {
     /// Takes `support` as placed: later spans keep clear of it.
     pub fn record(&mut self, support: &Support) {
         let root = match support.end {
-            End::Hung { from } => self.roots.get(&from).copied().unwrap_or(from),
+            End::Hung { from } => {
+                self.children.entry(from).or_default().push(support.id);
+                self.roots.get(&from).copied().unwrap_or(from)
+            }
             _ => support.id,
         };
         self.roots.insert(support.id, root);
@@ -355,12 +413,22 @@ impl<'a> Router<'a> {
         }
         let radius = support.profile.shaft_mm / 2.0;
         for w in support.path.windows(2) {
+            let idx = self.spans.len();
             self.spans.push(Span {
                 a: w[0],
                 b: w[1],
                 radius,
                 support: support.id,
             });
+            let x0 = span_cell(w[0][0].min(w[1][0]) - radius);
+            let x1 = span_cell(w[0][0].max(w[1][0]) + radius);
+            let y0 = span_cell(w[0][1].min(w[1][1]) - radius);
+            let y1 = span_cell(w[0][1].max(w[1][1]) + radius);
+            for cx in x0..=x1 {
+                for cy in y0..=y1 {
+                    self.span_grid.entry((cx, cy)).or_default().push(idx);
+                }
+            }
         }
     }
 }
@@ -376,23 +444,18 @@ pub(crate) fn clear_of_model_and_obstacles(
     skip: f64,
 ) -> bool {
     let len = distance(a, b);
-    let step = radius.max(0.25);
+    let start = if skip > 0.0 && len > 0.0 {
+        let f = (skip / len).min(1.0);
+        add(a, scale(sub(b, a), f))
+    } else {
+        a
+    };
     let reach = radius + MODEL_GAP_MM;
-    let wide = radius + NEIGHBOUR_CLEARANCE_MM;
-    let mut t = skip.min(len);
-    loop {
-        let p = add(a, scale(sub(b, a), if len > 0.0 { t / len } else { 0.0 }));
-        if tree.nearest(p, reach).is_some() {
-            return false;
-        }
-        if obstacles.iter().any(|o| o.near(p, wide)) {
-            return false;
-        }
-        if t >= len {
-            return true;
-        }
-        t = (t + step).min(len);
+    if tree.segment_within(start, b, reach) {
+        return false;
     }
+    let wide = radius + NEIGHBOUR_CLEARANCE_MM;
+    !obstacles.iter().any(|o| o.segment_near(start, b, wide))
 }
 
 /// `n` turned toward `toward` (both unit) until it is at most `max_deg`
@@ -610,14 +673,7 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
     if radius < profile.tip.diameter_mm / 2.0 {
         return crevice_plug(r, contact, profile, gap);
     }
-    let steps = ((distance(tip_base, shaft_end) / 0.1).ceil() as usize).max(1);
-    let clear = (0..=steps).all(|i| {
-        let p = add(
-            tip_base,
-            scale(sub(shaft_end, tip_base), i as f64 / steps as f64),
-        );
-        r.tree.nearest(p, radius).is_none()
-    });
+    let clear = !r.tree.segment_within(tip_base, shaft_end, radius);
     if !clear || !r.clear_of_supports(tip_base, shaft_end, radius, &[]) {
         return crevice_plug(r, contact, profile, gap);
     }
@@ -658,10 +714,7 @@ fn crevice_plug(r: &Router<'_>, contact: &Contact, profile: &Profile, gap: f64) 
     // Wider than the tip, the gap is room enough to keep the plug's middle
     // off the model beside it: nothing within its radius there, short of
     // the faces above and below.
-    if gap > profile.tip.diameter_mm
-        && r.tree
-            .nearest(middle, radius.min(PLUG_SIDE_SHARE * gap))
-            .is_some()
+    if gap > profile.tip.diameter_mm && r.tree.any_within(middle, radius.min(PLUG_SIDE_SHARE * gap))
     {
         return None;
     }
@@ -702,20 +755,7 @@ const LOW_SOCKET_MM: f64 = 0.05;
 /// Whether a rod from `a` to `b` of `radius` stays clear of the model in
 /// `tree`.
 pub fn clear_of_model(tree: &Tree, a: P3, b: P3, radius: f64) -> bool {
-    let len = distance(a, b);
-    let step = radius.max(0.25);
-    let reach = radius + MODEL_GAP_MM;
-    let mut t = 0.0;
-    loop {
-        let p = add(a, scale(sub(b, a), if len > 0.0 { t / len } else { 0.0 }));
-        if tree.nearest(p, reach).is_some() {
-            return false;
-        }
-        if t >= len {
-            return true;
-        }
-        t = (t + step).min(len);
-    }
+    !tree.segment_within(a, b, radius + MODEL_GAP_MM)
 }
 
 /// Every candidate routed: the supports of one model, and what was left
@@ -866,8 +906,7 @@ fn route_one(
                 // try crevice and shorter cones before giving up.
                 let shaft_blocked = r
                     .tree
-                    .nearest(tip_base, profile.shaft_mm / 2.0 + MODEL_GAP_MM)
-                    .is_some();
+                    .any_within(tip_base, profile.shaft_mm / 2.0 + MODEL_GAP_MM);
                 if !shaft_blocked {
                     return Err(why);
                 }
@@ -973,7 +1012,9 @@ fn route_with_tip(
             _ => f64::MIN,
         };
         let mut except = vec![host.id];
-        except.extend(set.carried_by(host.id));
+        if let Some(kids) = r.children.get(&host.id) {
+            except.extend_from_slice(kids);
+        }
         let segments: Vec<(P3, P3)> = if host.path.len() == 1 {
             vec![(host.path[0], host.path[0])]
         } else {
