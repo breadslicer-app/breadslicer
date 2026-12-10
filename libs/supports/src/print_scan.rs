@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use bread_review::checks::islands;
 use bread_review::{
-    PlateRegions, ReviewContext, ReviewInput, ReviewLeaf, ReviewOptions, TipCone, TipPlanOptions,
-    plan_tips,
+    PlateRegions, ReviewContext, ReviewInput, ReviewLeaf, ReviewOptions, SweepWatch, TipCone,
+    TipPlanOptions, plan_tips,
 };
 use rayon::prelude::*;
 use sc_mesh_core::IndexedMesh;
@@ -122,13 +122,13 @@ pub(crate) fn hold_islands(
 fn world_meshes(
     scene: &Scene,
     models: &[NodeId],
-) -> Result<HashMap<NodeId, IndexedMesh>, SceneError> {
+) -> Result<HashMap<NodeId, Arc<IndexedMesh>>, SceneError> {
     let mut out = HashMap::new();
     scene.for_each_expanded_leaf::<SceneError, _>(CsgPolicy::Refuse, |id, world, mesh| {
         if models.contains(&id)
             && let Ok(baked) = sc_scene::bake_mesh_to_world(mesh, world)
         {
-            out.insert(id, baked);
+            out.insert(id, Arc::new(baked));
         }
         Ok(())
     })?;
@@ -152,13 +152,13 @@ fn footprint_middle(mesh: &IndexedMesh) -> Option<[f64; 2]> {
 }
 
 /// `mesh` cut on `profile`'s layers, moved by `-origin` first.
-fn cut(mesh: &IndexedMesh, origin: [f64; 2], profile: &SliceProfile) -> Option<ContourStack> {
+fn cut(mesh: &Arc<IndexedMesh>, origin: [f64; 2], profile: &SliceProfile) -> Option<ContourStack> {
     let mut scene = Scene::new();
     let moved = Transform3D::Affine(AffineTransform3D::from_translation([
         -origin[0], -origin[1], 0.0,
     ]));
     let leaf = scene
-        .add_leaf(None, moved, LeafPayload::Mesh(Arc::new(mesh.clone())))
+        .add_leaf(None, moved, LeafPayload::Mesh(Arc::clone(mesh)))
         .ok()?;
     scene.add_root(leaf).ok()?;
     match slice_scene_leaves(&scene, profile, &SliceCancel::new(), &|_| true).ok()? {
@@ -198,7 +198,7 @@ fn contacts_of(session: &SupportSession) -> Vec<SupportContact> {
 /// what it did, and whether it changed the session.
 fn scan_set(
     session: &mut SupportSession,
-    mesh: &IndexedMesh,
+    mesh: &Arc<IndexedMesh>,
     profile: &SliceProfile,
     scan: &PrintScan,
     stop: &(dyn Fn() -> bool + Sync),
@@ -213,6 +213,24 @@ fn scan_set(
     };
     report.models = 1;
     let options = ReviewOptions::default();
+    let Ok(base_input) = ReviewInput::from_profile(vec![ReviewLeaf::new(None, &stack)], profile)
+    else {
+        return (report, false);
+    };
+    let cancel = SliceCancel::new();
+    let watch = SweepWatch {
+        cancel: &cancel,
+        on_layer: &|_| {
+            if stop() {
+                cancel.cancel();
+            }
+        },
+    };
+    // PlateRegions depends only on the model contours, never on the tips, so
+    // sweep it once (solid-only: islands never read air) and reuse across passes.
+    let Some(regions) = PlateRegions::sweep_solid(&base_input, &options.sweep, watch) else {
+        return (report, false);
+    };
     let smallest = crate::preset_data::smallest_size();
     let mut changed = false;
     for pass in 0..=SCAN_PASSES {
@@ -224,7 +242,6 @@ fn scan_set(
             break;
         };
         let input = input.with_tips(cones(&contacts_of(session), origin));
-        let regions = PlateRegions::compute(&input, &options.sweep);
         let found = islands::run(
             &ReviewContext::new(&input, &regions),
             &options.islands,

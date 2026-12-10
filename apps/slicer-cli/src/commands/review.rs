@@ -95,6 +95,7 @@ pub(crate) fn review(args: ReviewArgs, libraries: &ProfileLibraries) -> Result<(
         support_lift_mm,
         tips,
         support_layers,
+        support_box_mm: plate.support_box_mm(),
     };
     let input = context
         .input(leaves)
@@ -133,6 +134,8 @@ pub(crate) fn review(args: ReviewArgs, libraries: &ProfileLibraries) -> Result<(
             options,
             lift: (context.raft_top_mm, context.support_lift_mm),
             frame: plate.frame(),
+            plate: &plate,
+            regions: &regions,
         };
         let fills = if args.fix_all { picked } else { Vec::new() };
         Some(fix_the_list(scene, sets, &report, fills, &answer)?)
@@ -186,6 +189,10 @@ struct NewSlice<'a> {
     lift: (Option<f64>, Option<f64>),
     /// How the first slice read the scene's points.
     frame: PlateFrame,
+    /// The first slice's contours, reused when model geometry did not change.
+    plate: &'a SlicedPlate,
+    /// The first slice's swept regions, reused when only support tips changed.
+    regions: &'a PlateRegions,
 }
 
 /// One tip of the plan and how it went.
@@ -311,21 +318,56 @@ fn fix_the_list(
         });
     }
 
-    let started = Instant::now();
-    let plate = slice_scene(&scene, answer.printer, answer.material, answer.options)?;
-    let slicing = started.elapsed();
+    let sets: Vec<SupportSet> = sets.into_iter().map(SupportSet::refreshed).collect();
+    let any_edited = edited.contains(&true);
+    let updated_extent = if any_edited {
+        support_extent_in_scene(&scene, &sets, answer.plate, &answer.frame)
+    } else {
+        SupportExtent {
+            layers: support_layers(answer.plate, &sets),
+            box_mm: answer.plate.support_box_mm(),
+        }
+    };
+    let plate_top_mm = answer
+        .plate
+        .schedule()
+        .iter_slab_tops()
+        .last()
+        .unwrap_or(0.0);
+    // Models did not change; when adaptive layers are off and the updated
+    // supports stay within the existing schedule height, the model contours
+    // (and, without cavity fills, the swept regions) are unchanged.
+    let reuse_plate = answer.options.adaptive_layers.is_none()
+        && updated_extent.box_mm.is_none_or(|b| b[4] <= plate_top_mm);
+
+    let (fresh_plate, slicing) = if reuse_plate {
+        (None, Duration::ZERO)
+    } else {
+        let started = Instant::now();
+        let plate = slice_scene(&scene, answer.printer, answer.material, answer.options)?;
+        (Some(plate), started.elapsed())
+    };
+    let active_plate = fresh_plate.as_ref().unwrap_or(answer.plate);
 
     let started = Instant::now();
-    let filled = fill_stack(fills.iter().copied(), plate.schedule());
-    let sets: Vec<SupportSet> = sets.into_iter().map(SupportSet::refreshed).collect();
+    let filled = fill_stack(fills.iter().copied(), active_plate.schedule());
+    let (active_layers, active_box_mm) = if fresh_plate.is_some() {
+        (
+            support_layers(active_plate, &sets),
+            active_plate.support_box_mm(),
+        )
+    } else {
+        (updated_extent.layers, updated_extent.box_mm)
+    };
     let context = PlateContext {
-        plate: &plate,
+        plate: active_plate,
         raft_top_mm: answer.lift.0,
         support_lift_mm: answer.lift.1,
-        tips: support_tips(&plate, &sets),
-        support_layers: support_layers(&plate, &sets),
+        tips: support_tips(active_plate, &sets),
+        support_layers: active_layers,
+        support_box_mm: active_box_mm,
     };
-    let mut leaves = model_leaves(&plate, &sets);
+    let mut leaves = model_leaves(active_plate, &sets);
     leaves.extend(
         filled
             .as_ref()
@@ -335,8 +377,10 @@ fn fix_the_list(
         .input(leaves)
         .map_err(|err| anyhow!("internal error: the sliced stacks do not fit the run: {err}"))?;
     let options = ReviewOptions::default();
-    let regions = PlateRegions::compute(&input, &options.sweep);
-    let mut again = check_regions(&ReviewContext::new(&input, &regions), &options);
+    let fresh_regions = (fresh_plate.is_some() || filled.is_some())
+        .then(|| PlateRegions::compute(&input, &options.sweep));
+    let active_regions = fresh_regions.as_ref().unwrap_or(answer.regions);
+    let mut again = check_regions(&ReviewContext::new(&input, active_regions), &options);
     note_too_small(&mut again, &sets);
     Ok(FixedList {
         diameter_mm,
@@ -350,6 +394,58 @@ fn fix_the_list(
         reviewing: started.elapsed(),
         report: again,
     })
+}
+
+struct SupportExtent {
+    layers: Range<usize>,
+    box_mm: Option<[f64; 5]>,
+}
+
+/// Computes the support bounding box and covered layer span directly from the
+/// support meshes in `scene` on `plate`'s schedule, avoiding a full re-slice.
+fn support_extent_in_scene(
+    scene: &Scene,
+    sets: &[SupportSet],
+    plate: &SlicedPlate,
+    frame: &PlateFrame,
+) -> SupportExtent {
+    let mut box_mm: Option<[f64; 5]> = None;
+    let mut min_z = f64::INFINITY;
+    let mut max_z = f64::NEG_INFINITY;
+    for set in sets {
+        let (Ok(world), Ok(mesh)) = (
+            scene.world_transform_of(set.leaf),
+            scene.mesh_at_leaf(set.leaf),
+        ) else {
+            continue;
+        };
+        for &vertex in mesh.vertices() {
+            let w = world.apply_to_vertex(vertex).coords().map(f64::from);
+            let [x, y, z] = frame.point_mm(set.leaf, w);
+            min_z = min_z.min(z);
+            max_z = max_z.max(z);
+            box_mm = Some(match box_mm {
+                None => [x, y, x, y, z],
+                Some([x0, y0, x1, y1, top]) => {
+                    [x0.min(x), y0.min(y), x1.max(x), y1.max(y), top.max(z)]
+                }
+            });
+        }
+    }
+    let layers = if min_z <= max_z {
+        let mut first = None;
+        let mut last = 0usize;
+        for (layer, z) in plate.schedule().iter_z().enumerate() {
+            if z >= min_z && z <= max_z {
+                first.get_or_insert(layer);
+                last = layer;
+            }
+        }
+        first.map_or(0..0, |f| f..last + 1)
+    } else {
+        0..0
+    };
+    SupportExtent { layers, box_mm }
 }
 
 /// Writes down the islands of `report` too small for any tip as notes, as the
@@ -445,6 +541,7 @@ struct PlateContext<'p> {
     support_lift_mm: Option<f64>,
     tips: Vec<TipCone>,
     support_layers: Range<usize>,
+    support_box_mm: Option<[f64; 5]>,
 }
 
 impl PlateContext<'_> {
@@ -457,7 +554,7 @@ impl PlateContext<'_> {
             .with_raft_top_mm(self.raft_top_mm)
             .with_support_lift_mm(self.support_lift_mm)
             .with_tips(self.tips.clone())
-            .with_support_extent(self.support_layers.clone(), self.plate.support_box_mm()))
+            .with_support_extent(self.support_layers.clone(), self.support_box_mm))
     }
 }
 
@@ -476,6 +573,7 @@ pub(crate) fn cleaned_stack(
         support_lift_mm: None,
         tips: support_tips(plate, sets),
         support_layers: support_layers(plate, sets),
+        support_box_mm: plate.support_box_mm(),
     };
     let input = context
         .input(leaves)

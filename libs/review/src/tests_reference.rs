@@ -729,3 +729,106 @@ fn layer_spans_tile_the_height_from_the_plate() {
     }
     assert!((spans[3].top_mm - 0.25).abs() < 1e-12);
 }
+
+/// Full-screen reference for `link_air`, operating on uncropped `LayerPixels`.
+fn full_screen_air_links(
+    lower: &LayerPixels,
+    upper: &LayerPixels,
+    drain_width_px: u32,
+    height_px: u32,
+) -> Vec<Overlap> {
+    let mut shared: Vec<Run> = Vec::new();
+    for_each_overlap(&lower.air, &upper.air, |i, j, _| {
+        if lower.air_enclosed[lower.air_labels[i] as usize]
+            || upper.air_enclosed[upper.air_labels[j] as usize]
+        {
+            let (a, b) = (lower.air[i], upper.air[j]);
+            shared.push(Run::new(a.row, a.x0.max(b.x0), a.x1.min(b.x1)));
+        }
+    });
+    let shared = runs::open(&shared, drain_width_px, height_px);
+    let mut pairs: Vec<Overlap> = vec![
+        Overlap {
+            lower: 0,
+            upper: 0,
+            pixels: 0,
+        };
+        shared.len()
+    ];
+    for_each_overlap(&shared, &lower.air, |i, j, px| {
+        pairs[i].lower = lower.air_labels[j];
+        pairs[i].pixels = u64::from(px);
+    });
+    for_each_overlap(&shared, &upper.air, |i, j, _| {
+        pairs[i].upper = upper.air_labels[j];
+    });
+    merged_pairs(pairs)
+}
+
+#[test]
+fn cropped_air_matches_full_screen_opening_on_random_plates() {
+    let configs = [
+        SweepOptions::default(),
+        SweepOptions {
+            min_wall_px: 1,
+            drain_width_px: 5,
+            ..SweepOptions::default()
+        },
+        RAW,
+    ];
+    for options in configs {
+        for seed in 1..=25u64 {
+            let plate = random_plate(seed, 20);
+            let fixture = build(&plate);
+            let input = fixture.input();
+            let regions = PlateRegions::compute(&input, &options);
+            let full: Vec<LayerPixels> = (0..plate.len())
+                .map(|k| LayerPixels::compute(&input, k, &options))
+                .collect();
+            for k in 0..plate.len() {
+                let mut got = regions.layer(k).clone();
+                got.starts.clear();
+                got.stray.clear();
+                for r in got.solid.iter_mut().chain(got.air.iter_mut()) {
+                    r.below_px = 0;
+                    r.above_px = 0;
+                }
+                assert_eq!(
+                    got,
+                    full[k].regions(W, H),
+                    "options={options:?} seed={seed} layer={k}"
+                );
+                if k > 0 {
+                    let expected_links =
+                        full_screen_air_links(&full[k - 1], &full[k], options.drain_width_px, H);
+                    assert_eq!(
+                        regions.air_links(k),
+                        expected_links.as_slice(),
+                        "air links options={options:?} seed={seed} layer={k}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn solid_only_sweep_matches_full_sweep_solid_tables() {
+    let options = SweepOptions::default();
+    for seed in 1..=10u64 {
+        let plate = random_plate(seed, 16);
+        let fixture = build(&plate);
+        let input = fixture.input();
+        let full = PlateRegions::compute(&input, &options);
+        let solid = PlateRegions::compute_solid(&input, &options);
+        assert_eq!(solid.layers().len(), full.layers().len());
+        for k in 0..plate.len() {
+            assert_eq!(solid.layer(k).solid, full.layer(k).solid);
+            assert_eq!(solid.layer(k).stray, full.layer(k).stray);
+            assert_eq!(solid.layer(k).starts, full.layer(k).starts);
+            assert_eq!(solid.solid_links(k), full.solid_links(k));
+            assert!(solid.layer(k).air.is_empty());
+            assert!(solid.air_links(k).is_empty());
+        }
+    }
+}
