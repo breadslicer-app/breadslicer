@@ -167,6 +167,8 @@ pub(crate) struct World {
     /// Per model, its first triangle.
     pub(crate) starts: Vec<usize>,
     pub(crate) tree: Arc<Tree>,
+    /// Cached world bounding box `[min, max]`.
+    pub(crate) bounds: [P3; 2],
 }
 
 impl World {
@@ -180,12 +182,22 @@ impl World {
             positions.extend(m.world_positions());
             triangles.extend(m.geometry.triangles.iter().map(|t| t.map(|i| i + base)));
         }
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in &positions {
+            for k in 0..3 {
+                let v = f64::from(p[k]);
+                lo[k] = lo[k].min(v);
+                hi[k] = hi[k].max(v);
+            }
+        }
         let tree = tree.unwrap_or_else(|| Arc::new(Tree::new(&positions, &triangles)));
         World {
             positions,
             triangles,
             starts,
             tree,
+            bounds: [lo, hi],
         }
     }
 
@@ -198,22 +210,12 @@ impl World {
 
     /// The footprint on the plate, `[x0, y0, x1, y1]`.
     pub(crate) fn footprint(&self) -> [f64; 4] {
-        self.positions.iter().fold(
-            [
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ],
-            |b, p| {
-                [
-                    b[0].min(f64::from(p[0])),
-                    b[1].min(f64::from(p[1])),
-                    b[2].max(f64::from(p[0])),
-                    b[3].max(f64::from(p[1])),
-                ]
-            },
-        )
+        [
+            self.bounds[0][0],
+            self.bounds[0][1],
+            self.bounds[1][0],
+            self.bounds[1][1],
+        ]
     }
 }
 
@@ -658,14 +660,7 @@ impl SupportSession {
             return Vec::new();
         }
         let reach = crate::route::NEIGHBOUR_REACH_MM;
-        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for m in self.models.iter() {
-            let [a, b] = m.bounds();
-            for k in 0..3 {
-                lo[k] = lo[k].min(a[k]);
-                hi[k] = hi[k].max(b[k]);
-            }
-        }
+        let [lo, hi] = self.world().bounds;
         self.neighbours
             .iter()
             .filter(|n| {
@@ -689,6 +684,14 @@ impl SupportSession {
                 let r = s.profile.shaft_mm / 2.0 + crate::route::NEIGHBOUR_CLEARANCE_MM;
                 let line = line_of(s);
                 line.windows(2).any(|w| {
+                    let seg_lo = [0, 1, 2].map(|k| w[0][k].min(w[1][k]) - r);
+                    let seg_hi = [0, 1, 2].map(|k| w[0][k].max(w[1][k]) + r);
+                    let hits_any_box = obstacles
+                        .iter()
+                        .any(|o| (0..3).all(|k| seg_lo[k] <= o.hi[k] && seg_hi[k] >= o.lo[k]));
+                    if !hits_any_box {
+                        return false;
+                    }
                     let len = distance(w[0], w[1]);
                     let n = ((len / 0.25).ceil() as usize).max(1);
                     (0..=n).any(|i| {
@@ -742,13 +745,16 @@ impl SupportSession {
         // Highest first, as a run places them.
         let mut contacts = contacts;
         contacts.sort_by(|a, b| b.0.at[2].total_cmp(&a.0.at[2]));
+        let mut router =
+            crate::route::Router::new(&world.tree, &rules, world.footprint(), &out.set)
+                .with_obstacles(obstacles);
         for (contact, profile) in contacts {
-            let mut router =
-                crate::route::Router::new(&world.tree, &rules, world.footprint(), &out.set)
-                    .with_obstacles(obstacles.clone());
             match router.place(&out.set, &contact, &profile, crate::route::Mode::Auto) {
                 Ok(support) => {
                     out.add_routed(support);
+                    if let Some(added) = out.set.supports.last() {
+                        router.record(added);
+                    }
                     placed += 1;
                 }
                 Err(_) => lost += 1,

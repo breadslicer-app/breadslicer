@@ -127,7 +127,7 @@ fn foot_contact(s: &Support) -> Option<SupportContact> {
     })
 }
 
-fn contacts(s: &Support) -> Vec<SupportContact> {
+pub(crate) fn contacts(s: &Support) -> Vec<SupportContact> {
     top_contact(s).into_iter().chain(foot_contact(s)).collect()
 }
 
@@ -151,11 +151,6 @@ impl SupportSession {
                 contacts: contacts(s),
             })
             .collect()
-    }
-
-    /// The contacts of support `id`.
-    pub(crate) fn contacts_of(&self, id: u32) -> Vec<SupportContact> {
-        self.set.get(id).map(contacts).unwrap_or_default()
     }
 
     /// Where every support standing on the model stands.

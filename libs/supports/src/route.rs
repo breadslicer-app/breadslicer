@@ -248,24 +248,7 @@ impl<'a> Router<'a> {
     /// Whether a rod from `a` to `b` of `radius` stays clear of the model,
     /// skipping its first `skip` mm (a tip's end, which touches it).
     fn clear_of_model(&self, a: P3, b: P3, radius: f64, skip: f64) -> bool {
-        let len = distance(a, b);
-        let step = radius.max(0.25);
-        let reach = radius + MODEL_GAP_MM;
-        let mut t = skip.min(len);
-        loop {
-            let p = add(a, scale(sub(b, a), if len > 0.0 { t / len } else { 0.0 }));
-            if self.tree.nearest(p, reach).is_some() {
-                return false;
-            }
-            let wide = radius + NEIGHBOUR_CLEARANCE_MM;
-            if self.obstacles.iter().any(|o| o.near(p, wide)) {
-                return false;
-            }
-            if t >= len {
-                return true;
-            }
-            t = (t + step).min(len);
-        }
+        clear_of_model_and_obstacles(self.tree, &self.obstacles, a, b, radius, skip)
     }
 
     /// Whether a rod stays clear of every support but `except`.
@@ -356,6 +339,36 @@ impl<'a> Router<'a> {
                 support: support.id,
             });
         }
+    }
+}
+
+/// Whether a rod from `a` to `b` of `radius` stays clear of `tree` and
+/// `obstacles`, skipping its first `skip` mm.
+pub(crate) fn clear_of_model_and_obstacles(
+    tree: &Tree,
+    obstacles: &[Obstacle],
+    a: P3,
+    b: P3,
+    radius: f64,
+    skip: f64,
+) -> bool {
+    let len = distance(a, b);
+    let step = radius.max(0.25);
+    let reach = radius + MODEL_GAP_MM;
+    let wide = radius + NEIGHBOUR_CLEARANCE_MM;
+    let mut t = skip.min(len);
+    loop {
+        let p = add(a, scale(sub(b, a), if len > 0.0 { t / len } else { 0.0 }));
+        if tree.nearest(p, reach).is_some() {
+            return false;
+        }
+        if obstacles.iter().any(|o| o.near(p, wide)) {
+            return false;
+        }
+        if t >= len {
+            return true;
+        }
+        t = (t + step).min(len);
     }
 }
 
@@ -1042,10 +1055,29 @@ fn route_one(
     // at a time (a bend moved by less finds the same way past the model),
     // no farther than the lever the shaft's strength allows: the tip's
     // sideways reach, the same as a link's.
+    // 5. Try standing on the model below first (a single vertical raycast), so
+    // the bent-trunk search only probes out to `gap`: any bend farther out than
+    // a clear drop onto the model would be discarded anyway, and on hollow
+    // ceilings this avoids hundreds of futile bent-trunk probes.
+    let on_model = if r.rules.plate_only {
+        None
+    } else {
+        stand_on_model(
+            r,
+            contact,
+            profile,
+            tip_base,
+            radius,
+            r.rules.search_ground_mm.max(0.0),
+        )
+    };
+    let max_bend = on_model
+        .as_ref()
+        .map_or(reach.sideways_mm, |(gap, _)| reach.sideways_mm.min(*gap));
     let mut bent = None;
     let out_step = profile.shaft_mm.max(0.1);
     let mut k = out_step;
-    'out: while k <= reach.sideways_mm {
+    'out: while k <= max_bend {
         let d = k;
         k += out_step;
 
@@ -1066,18 +1098,6 @@ fn route_one(
             }
         }
     }
-    let on_model = if r.rules.plate_only {
-        None
-    } else {
-        stand_on_model(
-            r,
-            contact,
-            profile,
-            tip_base,
-            radius,
-            r.rules.search_ground_mm.max(0.0),
-        )
-    };
     match (bent, on_model) {
         (Some((d, trunk)), Some((gap, stick))) => {
             return Ok(if d <= gap { trunk } else { stick });
