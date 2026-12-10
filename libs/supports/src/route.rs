@@ -265,7 +265,9 @@ impl<'a> Router<'a> {
     }
 
     /// The tip's axis (from the contact out) and its tip's base, or `None` when
-    /// its cone runs into the model either way.
+    /// its cone runs into the model either way. Prefers an axis whose `tip_base`
+    /// also clears the full shaft radius so downstream routing does not fail at
+    /// `t = 0`.
     fn tip(&self, c: &Contact, p: &Profile) -> Option<(P3, P3)> {
         let down = [0.0, 0.0, -1.0];
         let normal = unit(c.normal);
@@ -276,25 +278,46 @@ impl<'a> Router<'a> {
         let pulled = normal.map(|n| lean_toward(down, n, TIP_OFF_NORMAL_DEG));
         let leaning = normal.map(|n| lean_toward(n, down, MAX_TIP_TILT_DEG));
         // Then the normal (leaning at most so far), straight down, then 6
-        // ways round down at 30°.
-        let around = (0..6).map(|k| {
-            let a = k as f64 / 6.0 * std::f64::consts::TAU;
-            let (s, c) = (30f64.to_radians().sin(), 30f64.to_radians().cos());
-            [s * a.cos(), s * a.sin(), -c]
-        });
+        // ways round down at 30° and 6 more at 50° (within MAX_TIP_TILT_DEG).
+        let ring = |deg: f64| {
+            let (s, c_deg) = (deg.to_radians().sin(), deg.to_radians().cos());
+            (0..6).map(move |k| {
+                let a = k as f64 / 6.0 * std::f64::consts::TAU;
+                [s * a.cos(), s * a.sin(), -c_deg]
+            })
+        };
+        let shaft_reach = p.shaft_mm / 2.0 + MODEL_GAP_MM;
+        let mut fallback: Option<(P3, P3)> = None;
+        let mut tried: [P3; 3] = [[0.0; 3]; 3];
+        let mut tried_len = 0usize;
         for axis in pulled
             .into_iter()
             .chain(leaning)
             .chain([down])
-            .chain(around)
+            .chain(ring(30.0))
+            .chain(ring(50.0))
         {
+            // Skip duplicate initial axes (e.g. pulled == down on flat faces).
+            if tried_len < 3 {
+                if tried[..tried_len]
+                    .iter()
+                    .any(|prev| dot(*prev, axis) > 1.0 - 1e-9)
+                {
+                    continue;
+                }
+                tried[tried_len] = axis;
+                tried_len += 1;
+            }
             let tip_base = add(c.at, scale(axis, p.tip.length_mm));
             if !self.tree.inside(tip_base) && self.tip_clear(c.at, axis, normal.unwrap_or(down), p)
             {
-                return Some((axis, tip_base));
+                if self.tree.nearest(tip_base, shaft_reach).is_none() {
+                    return Some((axis, tip_base));
+                }
+                fallback.get_or_insert((axis, tip_base));
             }
         }
-        None
+        fallback
     }
 
     /// Whether a tip's cone along `axis` from `at` stays off the model. It
@@ -479,7 +502,16 @@ fn stand_on_model(
         return None;
     }
     let up_from = [ground[0], ground[1], ground[2] + foot.length_mm];
-    if !r.clear(tip_base, up_from, radius, 0.0, &[]) {
+    // Short model-to-model bars shrink to a mini support (`mini_if_short`),
+    // so check clearance with the mini rod's radius when it qualifies.
+    let total_len = distance(contact.at, tip_base) + hit.t;
+    let check_radius =
+        if total_len <= profile.tip.length_mm + foot.length_mm + 2.0 * profile.shaft_mm {
+            (profile.tip.diameter_mm / MINI_TIP_OF_ROD / 2.0).min(radius)
+        } else {
+            radius
+        };
+    if !r.clear(tip_base, up_from, check_radius, 0.0, &[]) {
         return None;
     }
     Some((
@@ -576,7 +608,7 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
     // down; never thinner than its tip.
     let radius = (profile.shaft_mm / 2.0).min(0.8 * cone * -contact.normal[2]);
     if radius < profile.tip.diameter_mm / 2.0 {
-        return None;
+        return crevice_plug(r, contact, profile, gap);
     }
     let steps = ((distance(tip_base, shaft_end) / 0.1).ceil() as usize).max(1);
     let clear = (0..=steps).all(|i| {
@@ -587,7 +619,7 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
         r.tree.nearest(p, radius).is_none()
     });
     if !clear || !r.clear_of_supports(tip_base, shaft_end, radius, &[]) {
-        return None;
+        return crevice_plug(r, contact, profile, gap);
     }
     let mut profile = *profile;
     profile.shaft_mm = 2.0 * radius;
@@ -826,27 +858,56 @@ fn route_one(
     mode: Mode,
     spacing_mm: f64,
 ) -> Result<Support, Why> {
-    let Some((axis, tip_base)) = r.tip(contact, profile) else {
-        // Its cone runs into the model whichever way: in a crevice, a
-        // short stick straight down may still fit.
-        if !r.rules.plate_only
-            && let Some(stick) = crevice_stick(r, contact, profile)
-        {
-            return Ok(stick);
-        }
-        // Or a shorter cone fits where the whole one runs into the model
-        // (#926): a small island beside the body leaves no room for the
-        // preset's length, and the shaft takes over sooner.
-        for share in SHORTER_TIPS {
-            let mut short = *profile;
-            short.tip.length_mm = (profile.tip.length_mm * share)
-                .max(SHORTEST_TIP_DIAMETERS * profile.tip.diameter_mm);
-            if short.tip.length_mm < profile.tip.length_mm && r.tip(contact, &short).is_some() {
-                return route_one(r, set, contact, &short, mode, spacing_mm);
+    if let Some((axis, tip_base)) = r.tip(contact, profile) {
+        match route_with_tip(r, set, contact, profile, mode, spacing_mm, axis, tip_base) {
+            Ok(support) => return Ok(support),
+            Err(why) => {
+                // If `tip_base` itself sat inside the shaft clearance of a wall,
+                // try crevice and shorter cones before giving up.
+                let shaft_blocked = r
+                    .tree
+                    .nearest(tip_base, profile.shaft_mm / 2.0 + MODEL_GAP_MM)
+                    .is_some();
+                if !shaft_blocked {
+                    return Err(why);
+                }
             }
         }
-        return Err(Why::TipBlocked);
-    };
+    }
+    // Its cone (or tip_base) runs into the model: in a crevice, a short stick
+    // straight down may still fit.
+    if !r.rules.plate_only
+        && let Some(stick) = crevice_stick(r, contact, profile)
+    {
+        return Ok(stick);
+    }
+    // Or a shorter cone fits where the whole one runs into the model (#926):
+    // a small island beside the body leaves no room for the preset's length.
+    for share in SHORTER_TIPS {
+        let mut short = *profile;
+        short.tip.length_mm =
+            (profile.tip.length_mm * share).max(SHORTEST_TIP_DIAMETERS * profile.tip.diameter_mm);
+        if short.tip.length_mm < profile.tip.length_mm
+            && let Some((axis, tip_base)) = r.tip(contact, &short)
+            && let Ok(support) =
+                route_with_tip(r, set, contact, &short, mode, spacing_mm, axis, tip_base)
+        {
+            return Ok(support);
+        }
+    }
+    Err(Why::TipBlocked)
+}
+
+fn route_with_tip(
+    r: &mut Router<'_>,
+    set: &SupportSet,
+    contact: &Contact,
+    profile: &Profile,
+    mode: Mode,
+    spacing_mm: f64,
+    axis: P3,
+    tip_base: P3,
+) -> Result<Support, Why> {
     let radius = profile.shaft_mm / 2.0;
     let floor = r.top + profile.base_thickness_mm + profile.join_cone_mm;
     if tip_base[2] <= floor + HANG_ABOVE_BASE_MM {
