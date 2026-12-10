@@ -190,6 +190,8 @@ pub struct Router<'a> {
     obstacles: Vec<Obstacle>,
     /// The support each placed one stands on, down its chain of links.
     roots: std::collections::HashMap<u32, u32>,
+    /// Parent support id for each hung support.
+    parent: std::collections::HashMap<u32, u32>,
     /// Direct children hung from each support id.
     children: std::collections::HashMap<u32, Vec<u32>>,
     /// The heights of the tips each standing support holds, its own and
@@ -221,6 +223,7 @@ impl<'a> Router<'a> {
             lenient: false,
             obstacles: Vec::new(),
             roots: Default::default(),
+            parent: Default::default(),
             children: Default::default(),
             tips_on: Default::default(),
         };
@@ -402,6 +405,7 @@ impl<'a> Router<'a> {
     pub fn record(&mut self, support: &Support) {
         let root = match support.end {
             End::Hung { from } => {
+                self.parent.insert(support.id, from);
                 self.children.entry(from).or_default().push(support.id);
                 self.roots.get(&from).copied().unwrap_or(from)
             }
@@ -1015,23 +1019,42 @@ fn route_with_tip(
         if let Some(kids) = r.children.get(&host.id) {
             except.extend_from_slice(kids);
         }
+        // Include the host's ancestor chain so joining near the lower end of
+        // a branch does not collide with the pillar it hangs from.
+        let mut anc = host.id;
+        for _ in 0..64 {
+            let Some(&p) = r.parent.get(&anc) else { break };
+            except.push(p);
+            anc = p;
+        }
         let segments: Vec<(P3, P3)> = if host.path.len() == 1 {
             vec![(host.path[0], host.path[0])]
         } else {
             host.path.windows(2).map(|w| (w[0], w[1])).collect()
         };
+        let tip_load_n = (spacing_mm * spacing_mm * crate::forces::PEEL_N_PER_MM2).max(0.02);
+        let bracing_layer = r.rules.bracing.as_ref().map(|b| b.layer_mm);
+        let braced_run_for = |s: &Support| -> f64 {
+            match (s.end, bracing_layer) {
+                (End::Plate, Some(layer_mm)) => {
+                    crate::forces::sway_run_mm(s.profile.shaft_mm, tip_load_n, layer_mm)
+                }
+                _ => f64::INFINITY,
+            }
+        };
         // Where the host is held: what its path runs on below each segment,
         // and how soft that is.
-        let held = held_at(set, host);
-        // The tips on the host's tree that print with this one or before
-        // pull on its column with it; those higher print later, when this
-        // tip is held by the model printed round it.
+        let held = held_at(set, host, bracing_layer, tip_load_n);
+        // Only tips peeling on the same layer band pull on the column with
+        // this one: lower tips (present during retries and print_scan) are
+        // already cured into the model, and higher tips print later.
         let root = r.roots.get(&host.id).copied().unwrap_or(host.id);
-        let with = contact.at[2] + r.rules.layer_mm;
-        let sharing = 1 + r
-            .tips_on
-            .get(&root)
-            .map_or(0, |zs| zs.iter().filter(|&&z| z <= with).count());
+        let band_lo = contact.at[2] - r.rules.layer_mm;
+        let band_hi = contact.at[2] + r.rules.layer_mm;
+        let sharing = 1 + r.tips_on.get(&root).map_or(0, |zs| {
+            zs.iter().filter(|&&z| z >= band_lo && z <= band_hi).count()
+        });
+        let host_braced_run = braced_run_for(host);
         let mut below: f64 = host.path_length() - held.0;
         // When the best point is blocked, the others are tried a quarter of
         // the host's width apart: a join moves no farther than that from
@@ -1052,6 +1075,7 @@ fn route_with_tip(
                     shaft_mm: host.profile.shaft_mm,
                     inherited: held.1,
                     sharing: sharing as f64,
+                    braced_run_mm: host_braced_run,
                 },
             };
             let at = |t: f64| add(a, scale(sub(b, a), t));
@@ -1310,13 +1334,26 @@ fn hold_of(s: &Support) -> f64 {
 /// Where `host` is held: the length of its path at the lower end that is
 /// not a free column, and the give of what it hangs from at its join (mm/N;
 /// none for the plate or the model).
-fn held_at(set: &SupportSet, host: &Support) -> (f64, f64) {
-    (hold_of(host), inherited_give(set, host))
+fn held_at(
+    set: &SupportSet,
+    host: &Support,
+    bracing_layer: Option<f64>,
+    tip_load_n: f64,
+) -> (f64, f64) {
+    (
+        hold_of(host),
+        inherited_give(set, host, bracing_layer, tip_load_n),
+    )
 }
 
 /// The give at the join of a support hung from another (mm/N): that one's
 /// column below the join, and what it hangs from in turn.
-fn inherited_give(set: &SupportSet, s: &Support) -> f64 {
+fn inherited_give(
+    set: &SupportSet,
+    s: &Support,
+    bracing_layer: Option<f64>,
+    tip_load_n: f64,
+) -> f64 {
     let mut give = 0.0;
     let mut at = s;
     // A chain of links ends on a support that stands; 64 is far past any.
@@ -1325,10 +1362,15 @@ fn inherited_give(set: &SupportSet, s: &Support) -> f64 {
         let Some(next) = set.get(from) else { break };
         let join = *at.path.last().expect("a path");
         let (along, _) = next.nearest_along(join);
-        give += compliance(
-            next.path_length() - along - hold_of(next),
-            next.profile.shaft_mm,
-        );
+        let mut col = next.path_length() - along - hold_of(next);
+        if let (End::Plate, Some(layer_mm)) = (next.end, bracing_layer) {
+            col = col.min(crate::forces::sway_run_mm(
+                next.profile.shaft_mm,
+                tip_load_n,
+                layer_mm,
+            ));
+        }
+        give += compliance(col, next.profile.shaft_mm);
         at = next;
     }
     give
@@ -1344,19 +1386,19 @@ struct HostAt {
     shaft_mm: f64,
     inherited: f64,
     /// The tips on the host's tree that pull on it while this one's first
-    /// layer peels, this one with them: each pulls about as hard (they are
-    /// spread over the surface by their zones), so the column moves under
-    /// all of them at once. Tips are routed from the highest down, so most
-    /// on the tree are higher, print later and do not count.
+    /// layer peels, this one with them.
     sharing: f64,
+    /// Maximum unbraced column run for a braced plate pillar (`INFINITY` when
+    /// unbraced).
+    braced_run_mm: f64,
 }
 
 impl HostAt {
     /// How far the host moves sideways at `p` on the segment, per newton of
     /// this tip's pull, with the pull of the others on it.
     fn give(&self, p: P3) -> f64 {
-        self.sharing
-            * (self.inherited + compliance(distance(p, self.end) + self.beyond_mm, self.shaft_mm))
+        let col = (distance(p, self.end) + self.beyond_mm).min(self.braced_run_mm);
+        self.sharing * (self.inherited + compliance(col, self.shaft_mm))
     }
 }
 
