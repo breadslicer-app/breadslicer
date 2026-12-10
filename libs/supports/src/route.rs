@@ -325,11 +325,12 @@ impl<'a> Router<'a> {
         self.clear_of_supports(a, b, radius, except) && self.clear_of_model(a, b, radius, skip)
     }
 
-    /// The tip's axis (from the contact out) and its tip's base, or `None` when
-    /// its cone runs into the model either way. Prefers an axis whose `tip_base`
-    /// also clears the full shaft radius so downstream routing does not fail at
+    /// The tip's axis (from the contact out), its tip's base, and whether that
+    /// base clears the model by a whole shaft's radius; `None` when its cone
+    /// runs into the model either way. Prefers an axis whose `tip_base` also
+    /// clears the full shaft radius so downstream routing does not fail at
     /// `t = 0`.
-    fn tip(&self, c: &Contact, p: &Profile) -> Option<(P3, P3)> {
+    fn tip(&self, c: &Contact, p: &Profile) -> Option<(P3, P3, bool)> {
         let down = [0.0, 0.0, -1.0];
         let normal = unit(c.normal);
         // A layer peels straight up: a tip along the pull only stretches,
@@ -348,7 +349,7 @@ impl<'a> Router<'a> {
             })
         };
         let shaft_reach = p.shaft_mm / 2.0 + MODEL_GAP_MM;
-        let mut fallback: Option<(P3, P3)> = None;
+        let mut fallback: Option<(P3, P3, bool)> = None;
         let mut tried: [P3; 3] = [[0.0; 3]; 3];
         let mut tried_len = 0usize;
         for axis in pulled
@@ -373,12 +374,23 @@ impl<'a> Router<'a> {
             if !self.tree.inside(tip_base) && self.tip_clear(c.at, axis, normal.unwrap_or(down), p)
             {
                 if !self.tree.any_within(tip_base, shaft_reach) {
-                    return Some((axis, tip_base));
+                    return Some((axis, tip_base, true));
                 }
-                fallback.get_or_insert((axis, tip_base));
+                fallback.get_or_insert((axis, tip_base, false));
             }
         }
         fallback
+    }
+
+    /// Whether a shaft of `radius` starting at `tip_base` runs into the model
+    /// (`tree_clear` says whether it clears the model's own tree) or a
+    /// neighbour there: then no span of that radius from it can be clear.
+    fn tip_base_shaft_blocked(&self, tip_base: P3, radius: f64, tree_clear: bool) -> bool {
+        !tree_clear
+            || self
+                .obstacles
+                .iter()
+                .any(|o| o.near(tip_base, radius + NEIGHBOUR_CLEARANCE_MM))
     }
 
     /// Whether a tip's cone along `axis` from `at` stays off the model. It
@@ -585,6 +597,7 @@ fn stand_on_model(
     tip_base: P3,
     radius: f64,
     reach: f64,
+    shaft_blocked: bool,
 ) -> Option<(f64, Support)> {
     let hit = r
         .tree
@@ -605,6 +618,11 @@ fn stand_on_model(
         } else {
             radius
         };
+    // A rod as wide as the shaft cannot clear from a base the shaft already
+    // runs into; only the thinner mini rod might.
+    if shaft_blocked && check_radius >= radius {
+        return None;
+    }
     if !r.clear(tip_base, up_from, check_radius, 0.0, &[]) {
         return None;
     }
@@ -929,24 +947,33 @@ fn route_one(
     mode: Mode,
     spacing_mm: f64,
 ) -> Result<Support, Why> {
-    if let Some((axis, tip_base)) = r.tip(contact, profile) {
-        match route_with_tip(r, set, contact, profile, mode, spacing_mm, axis, tip_base) {
+    let mut crevice_tried = false;
+    if let Some((axis, tip_base, shaft_clear)) = r.tip(contact, profile) {
+        match route_with_tip(
+            r,
+            set,
+            contact,
+            profile,
+            mode,
+            spacing_mm,
+            (axis, tip_base, shaft_clear),
+            &mut crevice_tried,
+        ) {
             Ok(support) => return Ok(support),
             Err(why) => {
                 // If `tip_base` itself sat inside the shaft clearance of a wall,
                 // try crevice and shorter cones before giving up.
-                let shaft_blocked = r
-                    .tree
-                    .any_within(tip_base, profile.shaft_mm / 2.0 + MODEL_GAP_MM);
-                if !shaft_blocked {
+                if shaft_clear {
                     return Err(why);
                 }
             }
         }
     }
     // Its cone (or tip_base) runs into the model: in a crevice, a short stick
-    // straight down may still fit.
-    if !r.rules.plate_only
+    // straight down may still fit (unless the routing above tried it already,
+    // against the same supports).
+    if !crevice_tried
+        && !r.rules.plate_only
         && let Some(stick) = crevice_stick(r, contact, profile)
     {
         return Ok(stick);
@@ -958,9 +985,9 @@ fn route_one(
         short.tip.length_mm =
             (profile.tip.length_mm * share).max(SHORTEST_TIP_DIAMETERS * profile.tip.diameter_mm);
         if short.tip.length_mm < profile.tip.length_mm
-            && let Some((axis, tip_base)) = r.tip(contact, &short)
+            && let Some(tip) = r.tip(contact, &short)
             && let Ok(support) =
-                route_with_tip(r, set, contact, &short, mode, spacing_mm, axis, tip_base)
+                route_with_tip(r, set, contact, &short, mode, spacing_mm, tip, &mut false)
         {
             return Ok(support);
         }
@@ -975,13 +1002,33 @@ fn route_with_tip(
     profile: &Profile,
     mode: Mode,
     spacing_mm: f64,
-    axis: P3,
-    tip_base: P3,
+    (axis, tip_base, tree_clear): (P3, P3, bool),
+    crevice_tried: &mut bool,
 ) -> Result<Support, Why> {
     let radius = profile.shaft_mm / 2.0;
     let floor = r.top + profile.base_thickness_mm + profile.join_cone_mm;
     if tip_base[2] <= floor + HANG_ABOVE_BASE_MM {
         return low_support(r, contact, profile, axis, floor);
+    }
+    // The tip's base already within a shaft's clearance of the model or a
+    // neighbour: no link, pillar or trunk of the shaft's width can leave it
+    // (every one starts there). Only what stands on the model with a thinner
+    // rod, or a stick from the contact, may still fit: the same that steps 5
+    // to 7 below would find.
+    if r.tip_base_shaft_blocked(tip_base, radius, tree_clear) {
+        if mode == Mode::Hang || r.rules.plate_only {
+            return Err(Why::NoWay);
+        }
+        let near_ground = r.rules.search_ground_mm.max(0.0);
+        for reach in [near_ground, FARTHEST_GROUND_MM] {
+            if let Some((_, stick)) =
+                stand_on_model(r, contact, profile, tip_base, radius, reach, true)
+            {
+                return Ok(stick);
+            }
+        }
+        *crevice_tried = true;
+        return crevice_stick(r, contact, profile).ok_or(Why::NoWay);
     }
     let made = |path: Vec<P3>, end: End| Support {
         id: 0,
@@ -1222,6 +1269,7 @@ fn route_with_tip(
             tip_base,
             radius,
             r.rules.search_ground_mm.max(0.0),
+            false,
         )
     };
     let max_bend = on_model
@@ -1263,17 +1311,25 @@ fn route_with_tip(
     // else holds the tip: a long stick onto it beats an island left
     // unsupported (and the tips round it hang from it).
     if !r.rules.plate_only
-        && let Some((_, stick)) =
-            stand_on_model(r, contact, profile, tip_base, radius, FARTHEST_GROUND_MM)
+        && let Some((_, stick)) = stand_on_model(
+            r,
+            contact,
+            profile,
+            tip_base,
+            radius,
+            FARTHEST_GROUND_MM,
+            false,
+        )
     {
         return Ok(stick);
     }
     // 7. In a crevice, the model close below: a short stick straight down
     // from the contact, its cones shortened to fit.
-    if !r.rules.plate_only
-        && let Some(stick) = crevice_stick(r, contact, profile)
-    {
-        return Ok(stick);
+    if !r.rules.plate_only {
+        *crevice_tried = true;
+        if let Some(stick) = crevice_stick(r, contact, profile) {
+            return Ok(stick);
+        }
     }
     Err(Why::NoWay)
 }
