@@ -157,8 +157,9 @@ pub fn read(
 }
 
 /// Each face's surface normal: the area-weighed normal of the faces whose
-/// centres lie within [`SURFACE_MM`] of its own (itself included), found on
-/// a grid of cells that wide.
+/// centres lie within [`SURFACE_MM`] of its own (itself included), aggregated
+/// in fine sub-buckets inside each `SURFACE_MM` cell so dense sculpts stay
+/// fast, and skipping opposing-side normals so thin walls do not cancel out.
 fn surface_normals(
     positions: &[[f32; 3]],
     triangles: &[[u32; 3]],
@@ -166,6 +167,12 @@ fn surface_normals(
     areas: &[f64],
 ) -> Vec<[f64; 3]> {
     use std::collections::HashMap;
+    struct SubBucket {
+        center: [f64; 3],
+        sum_n: [f64; 3],
+        dir: [f64; 3],
+    }
+    const SUB_MM: f64 = SURFACE_MM / 4.0;
     let centres: Vec<[f64; 3]> = triangles
         .par_iter()
         .map(|t| {
@@ -173,12 +180,49 @@ fn surface_normals(
             [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.0)
         })
         .collect();
-    let cell = |p: [f64; 3]| p.map(|v| (v / SURFACE_MM).floor() as i64);
-    let mut grid: HashMap<[i64; 3], Vec<u32>> = HashMap::new();
+    #[derive(Default)]
+    struct SubAccum {
+        wc: [f64; 3],
+        area: f64,
+        sum_n: [f64; 3],
+    }
+    // Aggregate faces by (sub-voxel, faces_down) first so dense meshes collapse
+    // hundreds of faces per cell into ~4-12 buckets without cancelling thin walls.
+    let mut sub_map: HashMap<([i64; 3], bool), SubAccum> = HashMap::new();
     for (f, c) in centres.iter().enumerate() {
-        if areas[f] > 0.0 {
-            grid.entry(cell(*c)).or_default().push(f as u32);
+        let a = areas[f];
+        if a <= 0.0 {
+            continue;
         }
+        let n = normals[f];
+        let sub_key = (c.map(|v| (v / SUB_MM).floor() as i64), n[2] < 0.0);
+        let entry = sub_map.entry(sub_key).or_default();
+        entry.wc = [
+            entry.wc[0] + c[0] * a,
+            entry.wc[1] + c[1] * a,
+            entry.wc[2] + c[2] * a,
+        ];
+        entry.area += a;
+        entry.sum_n = [
+            entry.sum_n[0] + n[0] * a,
+            entry.sum_n[1] + n[1] * a,
+            entry.sum_n[2] + n[2] * a,
+        ];
+    }
+    let cell = |p: [f64; 3]| p.map(|v| (v / SURFACE_MM).floor() as i64);
+    let mut grid: HashMap<[i64; 3], Vec<SubBucket>> = HashMap::new();
+    for ((_, _), acc) in sub_map {
+        let center = acc.wc.map(|v| v / acc.area);
+        let sum_n = acc.sum_n;
+        let nlen = (sum_n[0] * sum_n[0] + sum_n[1] * sum_n[1] + sum_n[2] * sum_n[2]).sqrt();
+        let dir = if nlen > 0.0 {
+            sum_n.map(|v| v / nlen)
+        } else {
+            [0.0; 3]
+        };
+        grid.entry(cell(center))
+            .or_default()
+            .push(SubBucket { center, sum_n, dir });
     }
     let r2 = SURFACE_MM * SURFACE_MM;
     (0..triangles.len())
@@ -188,6 +232,7 @@ fn surface_normals(
                 return normals[f];
             }
             let c = centres[f];
+            let own = normals[f];
             let home = cell(c);
             let mut sum = [0.0f64; 3];
             for dx in -1..=1 {
@@ -197,25 +242,27 @@ fn surface_normals(
                         else {
                             continue;
                         };
-                        for &g in near {
-                            let o = centres[g as usize];
-                            let d2 = (o[0] - c[0]).powi(2)
-                                + (o[1] - c[1]).powi(2)
-                                + (o[2] - c[2]).powi(2);
+                        for b in near {
+                            let d2 = (b.center[0] - c[0]).powi(2)
+                                + (b.center[1] - c[1]).powi(2)
+                                + (b.center[2] - c[2]).powi(2);
                             if d2 <= r2 {
-                                let (n, a) = (normals[g as usize], areas[g as usize]);
-                                sum = [sum[0] + n[0] * a, sum[1] + n[1] * a, sum[2] + n[2] * a];
+                                let align =
+                                    own[0] * b.dir[0] + own[1] * b.dir[1] + own[2] * b.dir[2];
+                                if align > -0.25 {
+                                    sum = [
+                                        sum[0] + b.sum_n[0],
+                                        sum[1] + b.sum_n[1],
+                                        sum[2] + b.sum_n[2],
+                                    ];
+                                }
                             }
                         }
                     }
                 }
             }
             let len = (sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]).sqrt();
-            if len > 0.0 {
-                sum.map(|v| v / len)
-            } else {
-                normals[f]
-            }
+            if len > 0.0 { sum.map(|v| v / len) } else { own }
         })
         .collect()
 }
@@ -235,9 +282,7 @@ fn rests(positions: &[[f32; 3]], t: [u32; 3], tree: &Tree, reach: f64) -> bool {
     // Start a hair under the face, so the face itself is not met; only an
     // up-facing side of the model holds it.
     const PAST_ITSELF: f64 = 1e-4;
-    tree.hits(centre, [0.0, 0.0, -1.0], PAST_ITSELF, reach, Edges::Closed)
-        .iter()
-        .any(|hit| hit.front)
+    tree.any_front_hit(centre, [0.0, 0.0, -1.0], PAST_ITSELF, reach, Edges::Closed)
 }
 
 /// Joins faces of one zone across their edges; regions under their rule's

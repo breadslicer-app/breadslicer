@@ -32,6 +32,7 @@ pub mod preview;
 pub mod print_program;
 pub mod printer_file_format;
 pub mod raster_setup;
+#[cfg(test)]
 pub(crate) mod row_order;
 pub mod threemf;
 pub mod write;

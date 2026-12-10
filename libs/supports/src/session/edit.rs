@@ -14,7 +14,7 @@ use crate::session::hand::{HandEdit, StoredHow};
 use crate::session::{SupportSession, World, line_distance, named, parse, sid};
 use crate::settings::profile_of;
 use crate::shapes::Builder;
-use crate::vec3::{P3, add, length, sub, unit};
+use crate::vec3::{P3, add, distance, length, sub, unit};
 use sc_mesh_core::IndexedMesh;
 
 /// How far round a point the surface a tip sits on is read (#491).
@@ -27,6 +27,9 @@ pub const COVERED_AGREEMENT: f64 = 0.25;
 const REVIEW_ABOVE_MM: f64 = 0.5;
 /// How far under that point the search for it starts (mm): a few layers.
 const REVIEW_UNDER_MM: f64 = 0.15;
+/// How far `add_tip_among` may fall back to nearest surface when the upward
+/// ray misses (mm): tight enough not to snap onto an unrelated side wall.
+const REVIEW_FALLBACK_REACH_MM: f64 = 0.35;
 /// How far "Add support here", Fix all and an island's tips may move a
 /// point to one a support holds (mm).
 pub const REVIEW_NUDGE_MM: f64 = 0.3;
@@ -221,10 +224,14 @@ impl SupportSession {
 
     /// The contact a click at `point` makes, or why it makes none.
     fn contact_at(&self, point: P3) -> Result<Contact, EditError> {
+        self.contact_within(point, ADD_REACH_MM)
+    }
+
+    fn contact_within(&self, point: P3, reach: f64) -> Result<Contact, EditError> {
         let world = self.world();
         let near = world
             .tree
-            .nearest(point, ADD_REACH_MM)
+            .nearest(point, reach)
             .ok_or(EditError::NothingThere)?;
         let normal = Self::surface_normal(&world, near.point, near.face);
         if normal[2] > FACES_UP_Z {
@@ -244,18 +251,21 @@ impl SupportSession {
     fn contact_above(&self, point: P3, reach: f64) -> Option<Contact> {
         let world = self.world();
         // From just under it: the point may lie on the layer the island
-        // starts in, inside it; under an island there is air.
+        // starts in, inside it; under an island there is air. In a tight
+        // channel (< REVIEW_UNDER_MM), `from` may fall inside the lower wall,
+        // so skip any backface exit and take the first front-facing hit.
         let from = [point[0], point[1], point[2] - REVIEW_UNDER_MM];
         let hit = world
             .tree
-            .first_hit(
+            .hits(
                 from,
                 [0.0, 0.0, 1.0],
                 0.0,
                 reach + REVIEW_UNDER_MM,
                 bread_geometry::Edges::Closed,
             )
-            .filter(|h| h.front)?;
+            .into_iter()
+            .find(|h| h.front)?;
         let at = [point[0], point[1], from[2] + hit.t];
         let mut normal = Self::surface_normal(&world, at, hit.face);
         if normal[2] > FACES_UP_Z {
@@ -303,12 +313,19 @@ impl SupportSession {
     ) -> Result<Support, Why> {
         let world = self.world();
         let rules = self.rules();
-        let mut set = self.set.clone();
-        set.supports.retain(|s| !without.contains(&s.id));
-        let mut router = Router::new(&world.tree, &rules, world.footprint(), &set)
-            .by_hand()
-            .with_obstacles(self.obstacles());
-        router.place(&set, contact, profile, mode)
+        if without.is_empty() {
+            let mut router = Router::new(&world.tree, &rules, world.footprint(), &self.set)
+                .by_hand()
+                .with_obstacles(self.obstacles());
+            router.place(&self.set, contact, profile, mode)
+        } else {
+            let mut set = self.set.clone();
+            set.supports.retain(|s| !without.contains(&s.id));
+            let mut router = Router::new(&world.tree, &rules, world.footprint(), &set)
+                .by_hand()
+                .with_obstacles(self.obstacles());
+            router.place(&set, contact, profile, mode)
+        }
     }
 
     /// Adds `support` (routed already) and gives it its model.
@@ -434,22 +451,29 @@ impl SupportSession {
             attach: true,
             ..how.clone()
         };
+        let profile = self.hand_profile(&how);
+        let world = self.world();
+        let rules = self.rules();
+        let mut router = Router::new(&world.tree, &rules, world.footprint(), &self.set)
+            .by_hand()
+            .with_obstacles(self.obstacles());
         let mut placed_one = false;
         let mut first = None;
-        let points: Vec<P3> = others
-            .iter()
-            .copied()
-            .chain(near_points(point, REVIEW_NUDGE_MM))
+        let points: Vec<P3> = std::iter::once(point)
+            .chain(others.iter().copied())
+            .chain(near_points(point, REVIEW_NUDGE_MM).into_iter().skip(1))
             .collect();
         let tries = points
             .iter()
             .map(|p| (*p, &how))
             .chain(points.iter().map(|p| (*p, &hanging)));
+        let mut tried_auto: Vec<P3> = Vec::new();
+        let mut tried_hang: Vec<P3> = Vec::new();
         for (p, how) in tries {
             let found = self
                 .contact_above(p, REVIEW_ABOVE_MM)
                 .ok_or(EditError::NothingThere)
-                .or_else(|_| self.contact_at(p));
+                .or_else(|_| self.contact_within(p, REVIEW_FALLBACK_REACH_MM));
             let contact = match found {
                 Ok(c) => c,
                 Err(e) => {
@@ -457,17 +481,36 @@ impl SupportSession {
                     continue;
                 }
             };
-            let before = self.clone();
-            match self.add_on(contact, how) {
-                Ok(id) => {
+            let seen = if how.attach {
+                &mut tried_hang
+            } else {
+                &mut tried_auto
+            };
+            if seen.iter().any(|q| distance(*q, contact.at) < 1e-4) {
+                continue;
+            }
+            seen.push(contact.at);
+            let mode = Self::mode_of(how);
+            match router.place(&self.set, &contact, &profile, mode) {
+                Ok(support) => {
                     placed_one = true;
-                    let contacts = self.contacts_of(id);
+                    let contacts = super::readout::contacts(&support);
                     if holds(&contacts) {
+                        self.add_routed(support);
+                        self.hand.push(HandEdit::Added {
+                            at: contact.at,
+                            normal: contact.normal,
+                            how: StoredHow::of(how, &profile),
+                        });
                         return Ok(contact.at);
                     }
-                    *self = before;
                 }
-                Err(e) => {
+                Err(why) => {
+                    let e = if how.attach {
+                        EditError::CannotAttach(AddNote::of(why, true))
+                    } else {
+                        EditError::NoRoute(format!("{why:?}"))
+                    };
                     first.get_or_insert(e);
                 }
             }

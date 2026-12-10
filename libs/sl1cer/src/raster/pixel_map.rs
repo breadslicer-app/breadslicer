@@ -35,6 +35,11 @@ pub struct PixelMap {
     plate_y: PositiveFiniteMm,
     pixel_resolution: PixelResolution,
     mirror: Mirror,
+    rotated_ccw90: bool,
+    scale_x: f64,
+    offset_x: f64,
+    scale_y: f64,
+    offset_y: f64,
 }
 
 impl PixelMap {
@@ -48,11 +53,42 @@ impl PixelMap {
         pixel_resolution: PixelResolution,
         mirror: Mirror,
     ) -> Self {
+        let res_x = f64::from(pixel_resolution.x());
+        let res_y = f64::from(pixel_resolution.y());
+        let raw_scale_x = res_x / plate_x.value();
+        let raw_scale_y = res_y / plate_y.value();
         Self {
             plate_x,
             plate_y,
             pixel_resolution,
             mirror,
+            rotated_ccw90: false,
+            scale_x: if mirror.x { -raw_scale_x } else { raw_scale_x },
+            offset_x: 0.5 * res_x,
+            scale_y: if mirror.y { -raw_scale_y } else { raw_scale_y },
+            offset_y: 0.5 * res_y,
+        }
+    }
+
+    /// Return a projection whose raster space is turned a quarter turn
+    /// counter-clockwise: `(px, py) -> (py, res_x - px)`, with swapped
+    /// pixel dimensions `(res_y, res_x)`.
+    #[inline]
+    #[must_use]
+    pub fn rotated_ccw90(&self) -> Self {
+        let pixel_resolution =
+            PixelResolution::new(self.pixel_resolution.y(), self.pixel_resolution.x())
+                .expect("swapping non-zero pixel dimensions keeps both non-zero");
+        Self {
+            plate_x: self.plate_x,
+            plate_y: self.plate_y,
+            pixel_resolution,
+            mirror: self.mirror,
+            rotated_ccw90: !self.rotated_ccw90,
+            scale_x: self.scale_y,
+            offset_x: self.offset_y,
+            scale_y: -self.scale_x,
+            offset_y: self.offset_x,
         }
     }
 
@@ -82,16 +118,19 @@ impl PixelMap {
     /// reflected across the centre of the raster; in printer-frame
     /// terms that reflection is the same as negating the coordinate
     /// before projecting.
+    #[inline]
     pub fn mm_to_pixel(&self, point: Point2D) -> (f64, f64) {
-        let res_x = f64::from(self.pixel_resolution.x());
-        let res_y = f64::from(self.pixel_resolution.y());
-        let bx = self.plate_x.value();
-        let by = self.plate_y.value();
-        let raw_x = (point.x + 0.5 * bx) * res_x / bx;
-        let raw_y = (point.y + 0.5 * by) * res_y / by;
-        let px_x = if self.mirror.x { res_x - raw_x } else { raw_x };
-        let px_y = if self.mirror.y { res_y - raw_y } else { raw_y };
-        (px_x, px_y)
+        if self.rotated_ccw90 {
+            (
+                self.scale_x.mul_add(point.y, self.offset_x),
+                self.scale_y.mul_add(point.x, self.offset_y),
+            )
+        } else {
+            (
+                self.scale_x.mul_add(point.x, self.offset_x),
+                self.scale_y.mul_add(point.y, self.offset_y),
+            )
+        }
     }
 }
 

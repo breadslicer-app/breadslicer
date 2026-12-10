@@ -39,19 +39,30 @@ impl SupportSet {
     /// The supports and their braces, without the raft (for the one raft
     /// for all, drawn from every set of a plate).
     pub fn supports_mesh(&self) -> Builder {
+        let by_id: std::collections::HashMap<u32, &Support> =
+            self.supports.iter().map(|s| (s.id, s)).collect();
         let pieces: Vec<Builder> = self
             .supports
             .par_iter()
             .map(|s| support(s, self.raft.top_mm()))
             .chain(self.braces.par_iter().map(|b| {
                 let mut out = Builder::default();
-                if let Some((p, q)) = self.brace_ends(b) {
-                    out.rod(p, q, b.diameter_mm / 2.0);
+                if let Some(a) = by_id.get(&b.a)
+                    && let Some(q) = b
+                        .b_point
+                        .or_else(|| by_id.get(&b.b).map(|s| s.point_at(b.b_at)))
+                {
+                    out.rod(a.point_at(b.a_at), q, b.diameter_mm / 2.0);
                 }
                 out
             }))
             .collect();
-        let mut all = Builder::default();
+        let total_v: usize = pieces.iter().map(|p| p.vertices.len()).sum();
+        let total_f: usize = pieces.iter().map(|p| p.faces.len()).sum();
+        let mut all = Builder {
+            vertices: Vec::with_capacity(total_v),
+            faces: Vec::with_capacity(total_f),
+        };
         for piece in pieces {
             all.append(piece);
         }

@@ -304,13 +304,23 @@ pub fn plan_tips(islands: &[Island], options: &TipPlanOptions) -> TipPlan {
     let mut plan = TipPlan::default();
     for (index, island) in islands.iter().enumerate() {
         let mut tips = Placing::new(island, options).run();
-        if let (true, Some(smallest)) = (tips.is_empty(), options.smallest_contact_mm) {
-            let small = TipPlanOptions {
-                contact_diameter_mm: smallest,
-                ..*options
-            };
-            tips = Placing::new(island, &small).run();
-            tips.iter_mut().for_each(|tip| tip.small = true);
+        if let Some(smallest) = options.smallest_contact_mm {
+            let missed_first = tips
+                .first()
+                .is_none_or(|tip| tip.layer > island.first_layer);
+            if missed_first {
+                let small = TipPlanOptions {
+                    contact_diameter_mm: smallest,
+                    ..*options
+                };
+                let mut small_tips = Placing::new(island, &small).run();
+                if !small_tips.is_empty()
+                    && (tips.is_empty() || small_tips[0].layer < tips[0].layer)
+                {
+                    small_tips.iter_mut().for_each(|tip| tip.small = true);
+                    tips = small_tips;
+                }
+            }
         }
         if tips.is_empty() {
             plan.too_narrow.push(index);
@@ -575,8 +585,12 @@ fn candidates(room: &[Run]) -> Vec<(u32, u32)> {
 /// more.
 fn sampled(room: &[Run], most: u64) -> Vec<(u32, u32)> {
     let area: u64 = room.iter().map(|run| u64::from(run.len())).sum();
+    if area == 0 {
+        return Vec::new();
+    }
     let step = ((area as f64 / most as f64).sqrt().ceil() as u32).max(1);
-    room.iter()
+    let mut out: Vec<(u32, u32)> = room
+        .iter()
         .filter(|run| run.row % step == 0)
         .flat_map(|run| {
             let first = run.x0.next_multiple_of(step);
@@ -584,7 +598,23 @@ fn sampled(room: &[Run], most: u64) -> Vec<(u32, u32)> {
                 .step_by(step as usize)
                 .map(move |x| (x, run.row))
         })
-        .collect()
+        .collect();
+    if out.is_empty() {
+        // Thin 1-2 px strips can fall between grid lines: step along pixels instead.
+        let stride = (area / most.max(1)).max(1);
+        let mut seen = 0u64;
+        for run in room {
+            let len = u64::from(run.len());
+            let rem = seen % stride;
+            let mut off = if rem == 0 { 0 } else { stride - rem };
+            while off < len {
+                out.push((run.x0 + off as u32, run.row));
+                off += stride;
+            }
+            seen += len;
+        }
+    }
+    out
 }
 
 #[cfg(test)]

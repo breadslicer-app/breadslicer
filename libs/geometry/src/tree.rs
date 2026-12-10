@@ -10,8 +10,50 @@
 use rayon::prelude::*;
 
 use crate::triangle::{
-    Edges, V, dot, nearest_on_triangle, ray_crossing, ray_crossing_near_edge, sub,
+    Edges, V, dot, nearest_on_triangle, ray_crossing_near_edge, ray_crossing_with_len,
+    segment_triangle_within, sub,
 };
+
+/// Fixed-capacity traversal stack avoiding heap allocations on BVH queries.
+struct SmallStack<T: Copy, const N: usize> {
+    buf: [T; N],
+    len: usize,
+    overflow: Vec<T>,
+}
+
+impl<T: Copy, const N: usize> SmallStack<T, N> {
+    #[inline]
+    fn new(zero: T) -> Self {
+        Self {
+            buf: [zero; N],
+            len: 0,
+            overflow: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, value: T) {
+        if self.len < N {
+            self.buf[self.len] = value;
+            self.len += 1;
+        } else {
+            self.overflow.push(value);
+        }
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<T> {
+        if let Some(v) = self.overflow.pop() {
+            return Some(v);
+        }
+        if self.len > 0 {
+            self.len -= 1;
+            Some(self.buf[self.len])
+        } else {
+            None
+        }
+    }
+}
 
 /// At most this many triangles in a leaf.
 const LEAF: usize = 4;
@@ -177,6 +219,39 @@ impl Tree {
         best
     }
 
+    /// Whether any front-facing crossing of the ray lies in `near..=far`.
+    pub fn any_front_hit(&self, origin: V, dir: V, near: f64, far: f64, edges: Edges) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let inv = dir.map(|d| 1.0 / d);
+        let dir_len = dot(dir, dir).sqrt();
+        let mut stack = SmallStack::<u32, 64>::new(0);
+        stack.push(0);
+        while let Some(i) = stack.pop() {
+            let node = self.nodes[i as usize];
+            if !box_meets_ray(&node.bounds, origin, inv, near, far) {
+                continue;
+            }
+            if node.count > 0 {
+                for k in node.at as usize..(node.at + node.count) as usize {
+                    if let Some((t, front)) =
+                        ray_crossing_with_len(origin, dir, dir_len, self.triangle(k), edges)
+                        && front
+                        && t >= near
+                        && t <= far
+                    {
+                        return true;
+                    }
+                }
+            } else {
+                stack.push(i + node.at);
+                stack.push(i + 1);
+            }
+        }
+        false
+    }
+
     /// How many times the ray from `origin` (t > 0) crosses the mesh.
     pub fn crossings(&self, origin: V, dir: V, edges: Edges) -> usize {
         let mut n = 0;
@@ -217,9 +292,13 @@ impl Tree {
     /// Whether the ray from `p` along `dir` crosses the mesh an odd number of
     /// times, or `None` when a crossing lies on an edge or a corner.
     fn clean_parity(&self, p: V, dir: V) -> Option<bool> {
+        if self.nodes.is_empty() {
+            return Some(false);
+        }
         let inv = dir.map(|d| 1.0 / d);
+        let dir_len = dot(dir, dir).sqrt();
         let mut odd = false;
-        let mut stack: Vec<u32> = Vec::with_capacity(64);
+        let mut stack = SmallStack::<u32, 64>::new(0);
         stack.push(0);
         while let Some(i) = stack.pop() {
             let node = self.nodes[i as usize];
@@ -228,7 +307,8 @@ impl Tree {
             }
             if node.count > 0 {
                 for k in node.at as usize..(node.at + node.count) as usize {
-                    if let Some((t, edge)) = ray_crossing_near_edge(p, dir, self.triangle(k))
+                    if let Some((t, edge)) =
+                        ray_crossing_near_edge(p, dir, dir_len, self.triangle(k))
                         && t > 0.0
                     {
                         if edge {
@@ -261,8 +341,9 @@ impl Tree {
         }
         let [near, far] = span;
         let inv = dir.map(|d| 1.0 / d);
+        let dir_len = dot(dir, dir).sqrt();
         let mut reach = far;
-        let mut stack: Vec<u32> = Vec::with_capacity(64);
+        let mut stack = SmallStack::<u32, 64>::new(0);
         stack.push(0);
         while let Some(i) = stack.pop() {
             let node = self.nodes[i as usize];
@@ -271,7 +352,8 @@ impl Tree {
             }
             if node.count > 0 {
                 for k in node.at as usize..(node.at + node.count) as usize {
-                    if let Some((t, front)) = ray_crossing(origin, dir, self.triangle(k), edges)
+                    if let Some((t, front)) =
+                        ray_crossing_with_len(origin, dir, dir_len, self.triangle(k), edges)
                         && t >= near
                         && t <= reach
                     {
@@ -282,21 +364,162 @@ impl Tree {
                 stack.push(i + node.at);
                 stack.push(i + 1);
             } else {
-                // The half nearer along the ray first.
+                // The half nearer along the ray first; skip missed halves.
                 let (a, b) = (i + 1, i + node.at);
                 let (da, db) = (
                     box_entry(&self.nodes[a as usize].bounds, origin, inv),
                     box_entry(&self.nodes[b as usize].bounds, origin, inv),
                 );
                 if da <= db {
-                    stack.push(b);
-                    stack.push(a);
+                    if db <= reach {
+                        stack.push(b);
+                    }
+                    if da <= reach {
+                        stack.push(a);
+                    }
                 } else {
-                    stack.push(a);
-                    stack.push(b);
+                    if da <= reach {
+                        stack.push(a);
+                    }
+                    if db <= reach {
+                        stack.push(b);
+                    }
                 }
             }
         }
+    }
+
+    /// Whether any triangle of the mesh lies within `max` of `p`.
+    pub fn any_within(&self, p: V, max: f64) -> bool {
+        if self.nodes.is_empty() || max < 0.0 {
+            return false;
+        }
+        let r2 = max * max;
+        let root_d2 = box_distance2(&self.nodes[0].bounds, p);
+        if root_d2 > r2 {
+            return false;
+        }
+        let mut stack = SmallStack::<u32, 64>::new(0);
+        stack.push(0);
+        while let Some(i) = stack.pop() {
+            let node = self.nodes[i as usize];
+            if node.count > 0 {
+                for k in node.at as usize..(node.at + node.count) as usize {
+                    let e = sub(nearest_on_triangle(p, self.triangle(k)), p);
+                    if dot(e, e) <= r2 {
+                        return true;
+                    }
+                }
+            } else {
+                let (a, b) = (i + 1, i + node.at);
+                let da = box_distance2(&self.nodes[a as usize].bounds, p);
+                let db = box_distance2(&self.nodes[b as usize].bounds, p);
+                if da <= db {
+                    if db <= r2 {
+                        stack.push(b);
+                    }
+                    if da <= r2 {
+                        stack.push(a);
+                    }
+                } else {
+                    if da <= r2 {
+                        stack.push(a);
+                    }
+                    if db <= r2 {
+                        stack.push(b);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether any triangle of the mesh lies within `radius` of segment `a..b`.
+    pub fn segment_within(&self, a: V, b: V, radius: f64) -> bool {
+        if self.nodes.is_empty() || radius < 0.0 {
+            return false;
+        }
+        let ab = sub(b, a);
+        let ab_len = dot(ab, ab).sqrt();
+        if ab_len <= 1e-12 {
+            return self.any_within(a, radius);
+        }
+        let r2 = radius * radius;
+        let inv = ab.map(|d| 1.0 / d);
+        let seg_lo = [
+            a[0].min(b[0]) - radius,
+            a[1].min(b[1]) - radius,
+            a[2].min(b[2]) - radius,
+        ];
+        let seg_hi = [
+            a[0].max(b[0]) + radius,
+            a[1].max(b[1]) + radius,
+            a[2].max(b[2]) + radius,
+        ];
+        // Where along the segment (0 at `a`) it enters the box grown by
+        // `radius`, or `None` when it misses it.
+        let meets = |box6: &Box6| -> Option<f64> {
+            if f64::from(box6[3]) < seg_lo[0]
+                || f64::from(box6[0]) > seg_hi[0]
+                || f64::from(box6[4]) < seg_lo[1]
+                || f64::from(box6[1]) > seg_hi[1]
+                || f64::from(box6[5]) < seg_lo[2]
+                || f64::from(box6[2]) > seg_hi[2]
+            {
+                return None;
+            }
+            box_meets_expanded_segment(box6, a, inv, radius)
+        };
+        if meets(&self.nodes[0].bounds).is_none() {
+            return false;
+        }
+        // A triangle whose box misses the segment's grown box is farther
+        // than `radius` (the corners are exact in f64; the slack only keeps
+        // more).
+        let cull_lo = seg_lo.map(|v| v - 1e-6);
+        let cull_hi = seg_hi.map(|v| v + 1e-6);
+        let mut stack = SmallStack::<u32, 64>::new(0);
+        stack.push(0);
+        while let Some(i) = stack.pop() {
+            let node = self.nodes[i as usize];
+            if node.count > 0 {
+                for k in node.at as usize..(node.at + node.count) as usize {
+                    let c = &self.corners[k];
+                    let off = (0..3).any(|ax| {
+                        let lo = c[0][ax].min(c[1][ax]).min(c[2][ax]);
+                        let hi = c[0][ax].max(c[1][ax]).max(c[2][ax]);
+                        f64::from(hi) < cull_lo[ax] || f64::from(lo) > cull_hi[ax]
+                    });
+                    if off {
+                        continue;
+                    }
+                    if segment_triangle_within(a, b, ab, ab_len, self.triangle(k), r2) {
+                        return true;
+                    }
+                }
+            } else {
+                // The half the segment enters first (nearest `a`) is walked
+                // first: a hit near `a` ends the walk soonest.
+                let (c0, c1) = (i + 1, i + node.at);
+                let t0 = meets(&self.nodes[c0 as usize].bounds);
+                let t1 = meets(&self.nodes[c1 as usize].bounds);
+                match (t0, t1) {
+                    (Some(d0), Some(d1)) => {
+                        if d1 < d0 {
+                            stack.push(c0);
+                            stack.push(c1);
+                        } else {
+                            stack.push(c1);
+                            stack.push(c0);
+                        }
+                    }
+                    (Some(_), None) => stack.push(c0),
+                    (None, Some(_)) => stack.push(c1),
+                    (None, None) => {}
+                }
+            }
+        }
+        false
     }
 
     /// The mesh's point nearest `p`, if one lies within `max` of it.
@@ -304,9 +527,14 @@ impl Tree {
         if self.nodes.is_empty() {
             return None;
         }
-        let mut best: Option<Near> = None;
+        let mut best: Option<(V, u32)> = None;
         let mut reach2 = max * max;
-        let mut stack: Vec<(f64, u32)> = vec![(box_distance2(&self.nodes[0].bounds, p), 0)];
+        let root_d2 = box_distance2(&self.nodes[0].bounds, p);
+        if root_d2 > reach2 {
+            return None;
+        }
+        let mut stack = SmallStack::<(f64, u32), 64>::new((0.0, 0));
+        stack.push((root_d2, 0));
         while let Some((d2, i)) = stack.pop() {
             if d2 > reach2 {
                 continue;
@@ -319,32 +547,40 @@ impl Tree {
                     let dd = dot(e, e);
                     let face = self.faces[k];
                     if dd < reach2
-                        || (dd == reach2 && best.is_some_and(|b| face < b.face))
+                        || (dd == reach2 && best.is_some_and(|(_, bf)| face < bf))
                         || (dd <= reach2 && best.is_none())
                     {
                         reach2 = dd;
-                        best = Some(Near {
-                            distance: dd.sqrt(),
-                            point: q,
-                            face,
-                        });
+                        best = Some((q, face));
                     }
                 }
             } else {
                 let (a, b) = (i + 1, i + node.at);
                 let da = box_distance2(&self.nodes[a as usize].bounds, p);
                 let db = box_distance2(&self.nodes[b as usize].bounds, p);
-                // The nearer half is popped first.
+                // The nearer half is popped first; prune halves beyond `reach2`.
                 if da <= db {
-                    stack.push((db, b));
-                    stack.push((da, a));
+                    if db <= reach2 {
+                        stack.push((db, b));
+                    }
+                    if da <= reach2 {
+                        stack.push((da, a));
+                    }
                 } else {
-                    stack.push((da, a));
-                    stack.push((db, b));
+                    if da <= reach2 {
+                        stack.push((da, a));
+                    }
+                    if db <= reach2 {
+                        stack.push((db, b));
+                    }
                 }
             }
         }
-        best
+        best.map(|(point, face)| Near {
+            distance: reach2.sqrt(),
+            point,
+            face,
+        })
     }
 
     /// Every triangle within `radius` of `p`, with its distance, in no
@@ -354,12 +590,13 @@ impl Tree {
             return;
         }
         let r2 = radius * radius;
-        let mut stack = vec![0u32];
+        if box_distance2(&self.nodes[0].bounds, p) > r2 {
+            return;
+        }
+        let mut stack = SmallStack::<u32, 64>::new(0);
+        stack.push(0);
         while let Some(i) = stack.pop() {
             let node = self.nodes[i as usize];
-            if box_distance2(&node.bounds, p) > r2 {
-                continue;
-            }
             if node.count > 0 {
                 for k in node.at as usize..(node.at + node.count) as usize {
                     let e = sub(nearest_on_triangle(p, self.triangle(k)), p);
@@ -369,8 +606,13 @@ impl Tree {
                     }
                 }
             } else {
-                stack.push(i + node.at);
-                stack.push(i + 1);
+                let (a, b) = (i + 1, i + node.at);
+                if box_distance2(&self.nodes[b as usize].bounds, p) <= r2 {
+                    stack.push(b);
+                }
+                if box_distance2(&self.nodes[a as usize].bounds, p) <= r2 {
+                    stack.push(a);
+                }
             }
         }
     }
@@ -426,6 +668,28 @@ fn box_distance2(b: &Box6, p: V) -> f64 {
         d += e * e;
     }
     d
+}
+
+/// Conservative slab test for a segment `origin + t·dir` (`t in 0..=1`)
+/// against `b` expanded by `radius` on all sides: where the segment enters
+/// it (in `0..=1`), or `None` when it misses it.
+fn box_meets_expanded_segment(b: &Box6, origin: V, inv: V, radius: f64) -> Option<f64> {
+    let pad = radius + 1e-6;
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for k in 0..3 {
+        let t0 = (f64::from(b[k]) - pad - origin[k]) * inv[k];
+        let t1 = (f64::from(b[k + 3]) + pad - origin[k]) * inv[k];
+        let (a, z) = if t0 <= t1 { (t0, t1) } else { (t1, t0) };
+        if a.is_nan() || z.is_nan() {
+            continue;
+        }
+        lo = lo.max(a);
+        hi = hi.min(z);
+        if lo > hi {
+            return None;
+        }
+    }
+    Some(lo)
 }
 
 /// The slab test, with a hair of slack so a ray along a box's face still
@@ -612,4 +876,163 @@ fn partition(items: &mut [Item], keep: impl Fn(&Item) -> bool) -> usize {
         }
     }
     m
+}
+
+#[cfg(test)]
+mod segment_within_tests {
+    use super::*;
+    use crate::triangle::{add, scale};
+
+    /// A small fixed-seed generator: the same cases every run.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+
+        fn range(&mut self, lo: f64, hi: f64) -> f64 {
+            lo + (hi - lo) * self.next()
+        }
+
+        fn point(&mut self, lo: f64, hi: f64) -> V {
+            [self.range(lo, hi), self.range(lo, hi), self.range(lo, hi)]
+        }
+    }
+
+    /// Every triangle, one by one.
+    fn brute(tree: &Tree, a: V, b: V, radius: f64) -> bool {
+        let ab = sub(b, a);
+        let ab_len = dot(ab, ab).sqrt();
+        let r2 = radius * radius;
+        (0..tree.corners.len())
+            .any(|k| segment_triangle_within(a, b, ab, ab_len, tree.triangle(k), r2))
+    }
+
+    /// A soup of small triangles, a few long thin ones, and a folded sheet.
+    fn soup(rng: &mut Lcg) -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
+        let mut positions: Vec<[f32; 3]> = Vec::new();
+        let mut triangles = Vec::new();
+        let mut push = |p: [V; 3], positions: &mut Vec<[f32; 3]>| {
+            let base = positions.len() as u32;
+            for c in p {
+                positions.push(c.map(|v| v as f32));
+            }
+            triangles.push([base, base + 1, base + 2]);
+        };
+        for _ in 0..600 {
+            let c = rng.point(-20.0, 20.0);
+            let p = [
+                add(c, rng.point(-1.5, 1.5)),
+                add(c, rng.point(-1.5, 1.5)),
+                add(c, rng.point(-1.5, 1.5)),
+            ];
+            push(p, &mut positions);
+        }
+        for _ in 0..20 {
+            let a = rng.point(-20.0, 20.0);
+            let b = rng.point(-20.0, 20.0);
+            let p = [a, b, add(a, rng.point(-0.2, 0.2))];
+            push(p, &mut positions);
+        }
+        for i in 0..20 {
+            for j in 0..20 {
+                let (x, y) = (f64::from(i) - 10.0, f64::from(j) - 10.0);
+                let z = |x: f64, y: f64| 25.0 + 0.3 * (x * 0.7).sin() * (y * 0.5).cos();
+                let q = [
+                    [x, y, z(x, y)],
+                    [x + 1.0, y, z(x + 1.0, y)],
+                    [x, y + 1.0, z(x, y + 1.0)],
+                    [x + 1.0, y + 1.0, z(x + 1.0, y + 1.0)],
+                ];
+                push([q[0], q[1], q[2]], &mut positions);
+                push([q[1], q[3], q[2]], &mut positions);
+            }
+        }
+        (positions, triangles)
+    }
+
+    #[test]
+    fn a_segment_meets_the_tree_as_it_meets_every_triangle() {
+        let mut rng = Lcg(0x5eed_1234_abcd_0001);
+        let (positions, triangles) = soup(&mut rng);
+        let tree = Tree::new(&positions, &triangles);
+        let n = tree.corners.len();
+        let (mut hits, mut misses) = (0usize, 0usize);
+        let mut check = |a: V, b: V, radius: f64| {
+            let want = brute(&tree, a, b, radius);
+            assert_eq!(
+                tree.segment_within(a, b, radius),
+                want,
+                "a {a:?} b {b:?} radius {radius}"
+            );
+            if want {
+                hits += 1;
+            } else {
+                misses += 1;
+            }
+        };
+        for case in 0..6000 {
+            let radius = [0.0, 0.05, 0.3, 0.75, 2.0][case % 5];
+            let k = (rng.next() * n as f64) as usize % n;
+            let tri = tree.triangle(k);
+            let (u, v) = (rng.next(), rng.next());
+            let (u, v) = if u + v > 1.0 {
+                (1.0 - u, 1.0 - v)
+            } else {
+                (u, v)
+            };
+            let on = add(
+                tri[0],
+                add(scale(sub(tri[1], tri[0]), u), scale(sub(tri[2], tri[0]), v)),
+            );
+            let edge = add(tri[0], scale(sub(tri[1], tri[0]), u));
+            let dir = rng.point(-1.0, 1.0);
+            let len = rng.range(0.0, 30.0);
+            let off = radius * rng.range(0.9, 1.1);
+            let side = rng.point(-1.0, 1.0);
+            let side_len = dot(side, side).sqrt().max(1e-9);
+            let nudge = scale(side, off / side_len);
+            match case % 7 {
+                // Starts on (or a radius off) the surface.
+                0 => check(add(on, nudge), add(on, scale(dir, len)), radius),
+                // Ends there.
+                1 => check(add(on, scale(dir, len)), add(on, nudge), radius),
+                // Passes by mid-segment.
+                2 => check(
+                    add(add(on, nudge), scale(dir, len)),
+                    sub(add(on, nudge), scale(dir, len)),
+                    radius,
+                ),
+                // Grazes an edge.
+                3 => check(
+                    add(add(edge, nudge), scale(dir, 0.5 * len)),
+                    sub(add(edge, nudge), scale(dir, 0.5 * len)),
+                    radius,
+                ),
+                // Crosses a face.
+                4 => {
+                    let through = scale(dir, len.max(0.1));
+                    check(sub(on, through), add(on, through), radius);
+                }
+                // Anywhere, long.
+                5 => check(rng.point(-25.0, 30.0), rng.point(-25.0, 30.0), radius),
+                // Far away, or a point.
+                _ => {
+                    let far = rng.point(60.0, 90.0);
+                    if case % 2 == 0 {
+                        check(far, add(far, scale(dir, len)), radius);
+                    } else {
+                        let p = add(on, nudge);
+                        check(p, p, radius);
+                    }
+                }
+            }
+        }
+        assert!(hits > 1000 && misses > 500, "hits {hits} misses {misses}");
+    }
 }

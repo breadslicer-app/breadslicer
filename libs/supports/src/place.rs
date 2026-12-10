@@ -25,6 +25,7 @@ use std::collections::HashMap;
 
 use bread_geometry::{Edges, Tree};
 use bread_islands::IslandStart;
+use rayon::prelude::*;
 
 use crate::model::{Contact, Origin};
 use crate::rules::Rules;
@@ -171,18 +172,34 @@ fn island_candidates(input: &PlaceInput<'_>, rules: &Rules, out: &mut Vec<Candid
                 priority: 0,
             });
         }
-        // Round the flank of what grows on it.
+        // Round the flank of what grows on it: pick the highest matching band
+        // per distinct height so overlapping bands at the same height (e.g.
+        // Miniatures small/medium/large all at 1.5 mm) do not stack together.
         let hanging = &island.hanging;
+        let mut chosen_bands: Vec<&crate::rules::Reinforcement> = Vec::new();
         for band in &rules.reinforcement {
             if hanging.volume_mm3 < band.min_volume_mm3 {
                 continue;
             }
+            if let Some(slot) = chosen_bands
+                .iter_mut()
+                .find(|prev| (prev.height_mm - band.height_mm).abs() < 1e-6)
+            {
+                if band.min_volume_mm3 > slot.min_volume_mm3 {
+                    *slot = band;
+                }
+            } else {
+                chosen_bands.push(band);
+            }
+        }
+        for band in chosen_bands {
             let Some(section) = hanging.section_at(band.height_mm) else {
                 continue;
             };
             let z = island.layer_bottom_mm + band.height_mm;
+            let snap_reach = band.spacing_mm.min(0.4);
             for [x, y] in section.boundary_points(band.spacing_mm) {
-                let Some(near) = input.tree.nearest([x, y, z], band.spacing_mm) else {
+                let Some(near) = input.tree.nearest([x, y, z], snap_reach) else {
                     continue;
                 };
                 let normal = input.surface.normals[near.face as usize];
@@ -248,20 +265,38 @@ fn zone_candidates(input: &PlaceInput<'_>, rules: &Rules, out: &mut Vec<Candidat
 /// The selector: by priority, then from the bottom up; a candidate goes
 /// when one kept lies within its spacing. Island points always stay.
 fn select(mut all: Vec<Candidate>) -> Vec<Candidate> {
-    all.sort_by(|a, b| {
+    all.par_sort_unstable_by(|a, b| {
         a.priority
             .cmp(&b.priority)
             .then(a.contact.at[2].total_cmp(&b.contact.at[2]))
             .then(a.contact.at[0].total_cmp(&b.contact.at[0]))
             .then(a.contact.at[1].total_cmp(&b.contact.at[1]))
     });
-    let cell = all.iter().map(|c| c.spacing_mm).fold(0.5, f64::max);
-    let key = |p: [f64; 3]| p.map(|v| (v / cell).floor() as i64);
+    let mut cell = all
+        .iter()
+        .map(|c| c.spacing_mm)
+        .fold(f64::INFINITY, f64::min)
+        .max(0.5);
+    if !cell.is_finite() {
+        cell = 0.5;
+    }
+    let cell_key = |p: [f64; 3], cell: f64| p.map(|v| (v / cell).floor() as i64);
     let mut kept: Vec<Candidate> = Vec::new();
     let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
     for c in all {
+        if c.priority > 0 && c.spacing_mm > cell {
+            // Widen the spatial hash when moving to a sparser zone (e.g.
+            // stabilization) so every lookup stays a 3x3x3 neighborhood.
+            cell = c.spacing_mm;
+            grid.clear();
+            for (idx, k) in kept.iter().enumerate() {
+                grid.entry(cell_key(k.contact.at, cell))
+                    .or_default()
+                    .push(idx);
+            }
+        }
         let p = c.contact.at;
-        let home = key(p);
+        let home = cell_key(p, cell);
         let crowded = c.priority > 0 && {
             let r2 = c.spacing_mm * c.spacing_mm;
             let mut near = false;

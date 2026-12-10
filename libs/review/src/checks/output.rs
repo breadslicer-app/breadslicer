@@ -449,7 +449,7 @@ fn layer_hits(
     if starting.is_empty() && !on_plate.contains(&true) {
         return hits;
     }
-    let pixels = LayerPixels::compute(input, layer, sweep);
+    let pixels = LayerPixels::solid_of(input, layer, sweep);
     for ((overhang, lit), _) in overhangs
         .iter()
         .zip(&mut hits.lit)

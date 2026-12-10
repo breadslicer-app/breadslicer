@@ -11,7 +11,7 @@
 
 use crate::model::{End, Support};
 use crate::preset_data::SupportSize;
-use crate::route::{Mode, Router};
+use crate::route::Mode;
 use crate::session::edit::{AddNote, AddOptions, EditError, EditPreview};
 use crate::session::{SupportSession, named, parse, sid};
 use crate::shapes::Builder;
@@ -145,20 +145,9 @@ impl SupportSession {
     /// Whether the path `path` of support `id` (with its end) is one a
     /// support may take: no span below the tip leaning past
     /// [`MAX_LEAN_DEG`], each clear of the model and of other supports.
-    fn check_path(&self, id: u32, path: &[P3], end: End, shaft: f64) -> Result<(), EditError> {
+    fn check_path(&self, _id: u32, path: &[P3], _end: End, shaft: f64) -> Result<(), EditError> {
         let world = self.world();
-        let rules = self.rules();
-        let mut set = self.set.clone();
-        set.supports.retain(|s| s.id != id);
-        let router = Router::new(&world.tree, &rules, world.footprint(), &set)
-            .by_hand()
-            .with_obstacles(self.obstacles());
-        let mut except: Vec<u32> = self.set.carried_by(id);
-        except.push(id);
-        if let End::Hung { from } = end {
-            except.push(from);
-            except.extend(self.set.carried_by(from));
-        }
+        let obstacles = self.obstacles();
         let max = MAX_LEAN_DEG.to_radians().tan() + 1e-6;
         for w in path.windows(2) {
             let flat = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
@@ -169,7 +158,14 @@ impl SupportSession {
             if flat > drop * max {
                 return Err(EditError::CannotAttach(AddNote::Leans));
             }
-            if !router.is_clear(w[0], w[1], shaft / 2.0, &except) {
+            if !crate::route::clear_of_model_and_obstacles(
+                &world.tree,
+                &obstacles,
+                w[0],
+                w[1],
+                shaft / 2.0,
+                0.0,
+            ) {
                 return Err(EditError::CannotAttach(AddNote::HitsModel));
             }
         }

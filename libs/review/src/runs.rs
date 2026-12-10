@@ -140,22 +140,41 @@ pub fn union(a: &[Run], b: &[Run]) -> Vec<Run> {
 /// The pixels of the `width_px` x `height_px` raster that `solid` leaves
 /// unlit, as a run list. A row without any solid run is one full-width run.
 pub fn complement(solid: &[Run], width_px: u32, height_px: u32) -> Vec<Run> {
-    let mut out = Vec::with_capacity(solid.len() + height_px as usize);
-    let mut i = 0;
-    for row in 0..height_px {
-        let mut x = 0;
+    complement_in_box(solid, 0, 0, width_px, height_px)
+}
+
+/// The pixels of the half-open rectangle `x0..x1` x `y0..y1` that `solid`
+/// leaves unlit, as a run list.
+pub(crate) fn complement_in_box(solid: &[Run], x0: u32, y0: u32, x1: u32, y1: u32) -> Vec<Run> {
+    if x0 >= x1 || y0 >= y1 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(solid.len() + (y1 - y0) as usize);
+    let mut i = solid.partition_point(|run| run.row < y0);
+    for row in y0..y1 {
+        let mut x = x0;
         while let Some(run) = solid.get(i) {
             if run.row != row {
                 break;
             }
-            if run.x0 > x {
-                out.push(Run::new(row, x, run.x0));
+            if run.x1 <= x0 {
+                i += 1;
+                continue;
             }
-            x = run.x1;
+            if run.x0 >= x1 {
+                i += 1;
+                continue;
+            }
+            let lo = run.x0.max(x0);
+            let hi = run.x1.min(x1);
+            if lo > x {
+                out.push(Run::new(row, x, lo));
+            }
+            x = x.max(hi);
             i += 1;
         }
-        if x < width_px {
-            out.push(Run::new(row, x, width_px));
+        if x < x1 {
+            out.push(Run::new(row, x, x1));
         }
     }
     out
@@ -202,12 +221,12 @@ pub fn dilate_square(runs: &[Run], r: u32, width: u32, height: u32) -> Vec<Run> 
     let (Some(first), Some(last)) = (runs.first(), runs.last()) else {
         return Vec::new();
     };
-    let rows = RowIndex::new(runs, height);
+    let rows = RowIndex::bounded(runs, first.row, last.row);
     let mut out = Vec::new();
     let mut spans: Vec<(u32, u32)> = Vec::new();
     for y in first.row.saturating_sub(r)..=last.row.saturating_add(r).min(height - 1) {
         spans.clear();
-        for source in y.saturating_sub(r)..=y.saturating_add(r).min(height - 1) {
+        for source in y.saturating_sub(r).max(first.row)..=y.saturating_add(r).min(last.row) {
             spans.extend(
                 rows.row(runs, source)
                     .iter()
@@ -337,8 +356,12 @@ pub fn difference(a: &[Run], b: &[Run]) -> Vec<Run> {
 /// than the square in either direction disappear; wider ones keep their
 /// shape. A `width` of 0 or 1 changes nothing.
 pub fn open(runs: &[Run], width: u32, height_px: u32) -> Vec<Run> {
-    if width <= 1 || runs.is_empty() {
-        return runs.to_vec();
+    if width <= 1 || runs.is_empty() || height_px == 0 {
+        return if height_px == 0 {
+            Vec::new()
+        } else {
+            runs.to_vec()
+        };
     }
     let reach = width - 1;
     // Erode: the top-left corners of the squares that fit. A run keeps the
@@ -349,10 +372,19 @@ pub fn open(runs: &[Run], width: u32, height_px: u32) -> Vec<Run> {
         .filter(|run| run.len() >= width)
         .map(|run| Run::new(run.row, run.x0, run.x1 - reach))
         .collect();
-    let rows = RowIndex::new(&corners, height_px);
+    let (Some(c_first), Some(c_last)) = (corners.first(), corners.last()) else {
+        return Vec::new();
+    };
+    let (c_lo, c_hi) = (c_first.row, c_last.row);
+    let max_row = height_px.saturating_sub(1);
+    let erode_hi = c_hi.min(max_row);
+    if erode_hi < c_lo.saturating_add(reach) {
+        return Vec::new();
+    }
+    let rows = RowIndex::bounded(&corners, c_lo, c_hi);
     let mut eroded: Vec<Run> = Vec::with_capacity(corners.len());
     let (mut kept, mut scratch): (Vec<Run>, Vec<Run>) = (Vec::new(), Vec::new());
-    for row in 0..height_px.saturating_sub(reach) {
+    for row in c_lo..=erode_hi - reach {
         let first = rows.row(&corners, row);
         if first.is_empty() {
             continue;
@@ -368,17 +400,22 @@ pub fn open(runs: &[Run], width: u32, height_px: u32) -> Vec<Run> {
         }
         eroded.extend_from_slice(&kept);
     }
+    let (Some(s_first), Some(s_last)) = (eroded.first(), eroded.last()) else {
+        return Vec::new();
+    };
+    let (s_lo, s_hi) = (s_first.row, s_last.row);
     // Dilate: every square back from its corner.
     for run in &mut eroded {
         run.x1 += reach;
     }
     let spans = eroded;
-    let rows = RowIndex::new(&spans, height_px);
+    let rows = RowIndex::bounded(&spans, s_lo, s_hi);
     let mut opened: Vec<Run> = Vec::with_capacity(runs.len());
     let (mut covered, mut scratch): (Vec<Run>, Vec<Run>) = (Vec::new(), Vec::new());
-    for row in 0..height_px {
+    let out_hi = s_hi.saturating_add(reach).min(max_row);
+    for row in s_lo..=out_hi {
         covered.clear();
-        for from in row.saturating_sub(reach)..=row {
+        for from in row.saturating_sub(reach).max(s_lo)..=row.min(s_hi) {
             union_row(&covered, rows.row(&spans, from), &mut scratch);
             std::mem::swap(&mut covered, &mut scratch);
         }
@@ -426,28 +463,31 @@ fn union_row(a: &[Run], b: &[Run], out: &mut Vec<Run>) {
     }
 }
 
-/// Where each row's runs start in a run list.
+/// Where each row's runs start in a run list, over a bounded row span.
 struct RowIndex {
-    /// `starts[row]..starts[row + 1]` are the runs of `row`.
+    first_row: u32,
+    /// `starts[row - first_row]..starts[row - first_row + 1]` are the runs of `row`.
     starts: Vec<usize>,
 }
 
 impl RowIndex {
-    fn new(runs: &[Run], height_px: u32) -> Self {
-        let mut starts = Vec::with_capacity(height_px as usize + 1);
-        let mut at = 0;
-        for row in 0..=height_px {
-            while at < runs.len() && runs[at].row < row {
+    fn bounded(runs: &[Run], first_row: u32, last_row: u32) -> Self {
+        let len = (last_row - first_row + 1) as usize;
+        let mut starts = Vec::with_capacity(len + 1);
+        let mut at = runs.partition_point(|r| r.row < first_row);
+        starts.push(at);
+        for row in first_row..=last_row {
+            while at < runs.len() && runs[at].row <= row {
                 at += 1;
             }
             starts.push(at);
         }
-        Self { starts }
+        Self { first_row, starts }
     }
 
     fn row<'r>(&self, runs: &'r [Run], row: u32) -> &'r [Run] {
-        let row = row as usize;
-        &runs[self.starts[row]..self.starts[row + 1]]
+        let idx = (row - self.first_row) as usize;
+        &runs[self.starts[idx]..self.starts[idx + 1]]
     }
 }
 
