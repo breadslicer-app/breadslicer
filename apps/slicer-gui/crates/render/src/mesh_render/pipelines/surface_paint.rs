@@ -16,11 +16,10 @@ use std::num::NonZeroU64;
 use bytemuck::{Pod, Zeroable};
 use slint::wgpu_30::wgpu;
 
-use super::super::device_ops::scoped;
+use super::super::device_ops::{scoped, scoped_in_parallel};
 use super::super::frame::Uniforms;
 use super::super::scene_upload::GpuVertex;
 use super::super::{DEPTH_FORMAT, SAMPLE_COUNT, TEXTURE_FORMAT};
-use super::mesh::MeshPipeline;
 
 const SHADER_SOURCE: &str = include_str!("../shaders/surface_paint.wgsl");
 
@@ -44,12 +43,20 @@ pub(in crate::mesh_render) struct SurfacePaintPipeline {
 impl SurfacePaintPipeline {
     pub(in crate::mesh_render) fn create(
         device: &wgpu::Device,
-        mesh: &MeshPipeline,
+        uniform_buffer: &wgpu::Buffer,
+        models_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Result<Self, wgpu::Error> {
-        scoped(device, || Self::create_unscoped(device, mesh))
+        scoped(device, || {
+            Self::create_unscoped(device, uniform_buffer, models_bind_group_layout)
+        })
+        .and_then(|built| built)
     }
 
-    fn create_unscoped(device: &wgpu::Device, mesh: &MeshPipeline) -> Self {
+    fn create_unscoped(
+        device: &wgpu::Device,
+        uniform_buffer: &wgpu::Buffer,
+        models_bind_group_layout: &wgpu::BindGroupLayout,
+    ) -> Result<Self, wgpu::Error> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-viewer paint shader"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(SHADER_SOURCE)),
@@ -87,7 +94,7 @@ impl SurfacePaintPipeline {
             label: Some("mesh-viewer paint pll"),
             bind_group_layouts: &[
                 Some(&uniforms_bgl),
-                Some(&mesh.models_bind_group_layout),
+                Some(models_bind_group_layout),
                 Some(&params_bgl),
             ],
             immediate_size: 0,
@@ -150,15 +157,16 @@ impl SurfacePaintPipeline {
                 cache: None,
             })
         };
-        let tint = pipeline("mesh-viewer paint pipeline", "fs_tint");
-        let ring = pipeline("mesh-viewer brush ring pipeline", "fs_ring");
+        let tint = || pipeline("mesh-viewer paint pipeline", "fs_tint");
+        let ring = || pipeline("mesh-viewer brush ring pipeline", "fs_ring");
+        let [tint, ring] = scoped_in_parallel(device, [&tint, &ring])?;
 
         let uniforms_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-viewer paint uniforms bg"),
             layout: &uniforms_bgl,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: mesh.uniform_buffer.as_entire_binding(),
+                resource: uniform_buffer.as_entire_binding(),
             }],
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -175,12 +183,12 @@ impl SurfacePaintPipeline {
                 resource: params.as_entire_binding(),
             }],
         });
-        Self {
+        Ok(Self {
             tint,
             ring,
             uniforms_bind_group,
             params,
             params_bind_group,
-        }
+        })
     }
 }

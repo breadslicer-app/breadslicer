@@ -104,7 +104,12 @@ impl MeshPipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<Self, wgpu::Error> {
-        Self::create_with(device, queue, Self::uniform_buffer(device))
+        Self::create_with(
+            device,
+            queue,
+            Self::uniform_buffer(device),
+            Self::models_bind_group_layout(device),
+        )
     }
 
     /// The buffer of the uniforms every viewport pass reads, for
@@ -118,14 +123,44 @@ impl MeshPipeline {
         })
     }
 
-    /// Like [`MeshPipeline::create`], with the uniforms in `uniform_buffer`.
+    /// The models bind-group layout shared with [`SurfacePaintPipeline`], built
+    /// up front so both pipelines compile in parallel.
+    pub(in crate::mesh_render) fn models_bind_group_layout(
+        device: &wgpu::Device,
+    ) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mesh-viewer models bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    // One ModelEntry per draw call, addressed by a
+                    // dynamic offset. Uniform-buffers-with-dynamic-
+                    // offset are available under default-limits on
+                    // every wgpu backend; storage buffers in the
+                    // vertex stage are not (they are gated by
+                    // `max_storage_buffers_per_shader_stage`, which
+                    // is 0 in the downlevel default profile Slint
+                    // currently uses).
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: NonZeroU64::new(MODEL_ENTRY_SIZE),
+                },
+                count: None,
+            }],
+        })
+    }
+
+    /// Like [`MeshPipeline::create`], with the uniforms in `uniform_buffer`
+    /// and models layout `models_bind_group_layout`.
     pub(in crate::mesh_render) fn create_with(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         uniform_buffer: wgpu::Buffer,
+        models_bind_group_layout: wgpu::BindGroupLayout,
     ) -> Result<Self, wgpu::Error> {
         scoped(device, || {
-            Self::create_unscoped(device, queue, uniform_buffer)
+            Self::create_unscoped(device, queue, uniform_buffer, models_bind_group_layout)
         })
         .and_then(|built| built)
     }
@@ -134,6 +169,7 @@ impl MeshPipeline {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         uniform_buffer: wgpu::Buffer,
+        models_bind_group_layout: wgpu::BindGroupLayout,
     ) -> Result<Self, wgpu::Error> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-viewer shader"),
@@ -157,29 +193,6 @@ impl MeshPipeline {
                     data_texture_entry(1, wgpu::TextureSampleType::Uint),
                     data_texture_entry(2, wgpu::TextureSampleType::Float { filterable: false }),
                 ],
-            });
-
-        let models_bind_group_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("mesh-viewer models bgl"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        // One ModelEntry per draw call, addressed by a
-                        // dynamic offset. Uniform-buffers-with-dynamic-
-                        // offset are available under default-limits on
-                        // every wgpu backend; storage buffers in the
-                        // vertex stage are not (they are gated by
-                        // `max_storage_buffers_per_shader_stage`, which
-                        // is 0 in the downlevel default profile Slint
-                        // currently uses).
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: NonZeroU64::new(MODEL_ENTRY_SIZE),
-                    },
-                    count: None,
-                }],
             });
 
         debug_assert_eq!(MeshBindGroup::Uniforms.idx(), 0);

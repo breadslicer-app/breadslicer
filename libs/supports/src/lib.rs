@@ -47,15 +47,15 @@ pub use model::{
 
 // The settings a run is made with, and the presets.
 pub use preset_data::{
-    AreaBand, BracePattern, BaseTip, BracingPreset, GridDiagonal, IgnoreSmallIslands,
-    OverhangRule, StabilizationRule, StackedBracing, SupportSize, VolumeBand, ZonePreset,
-    ZoneRules,
+    AreaBand, BaseTip, BracePattern, BracingPreset, GridDiagonal, IgnoreSmallIslands, OverhangRule,
+    StabilizationRule, StackedBracing, SupportSize, VolumeBand, ZonePreset, ZoneRules,
 };
 pub use settings::{
     DEFAULT_SUPPORT_LIFT_MM, RaftMode, SupportSettings, profile_of, recommended_lift_mm, size_of,
 };
 
 // The run on a scene, and the session the app edits a set through.
+pub use print_scan::{PrintScan, SCAN_PASSES, ScanReport};
 pub use scene_run::{
     IMPORTED_SUPPORTS_NAME, KeepOut, MeshRole, ModelSet, PLATE_RAFT_NAME, SetDrawing,
     SupportOutcome, SupportRequest, TimingEntry, Timings, WarmCache, WarmUp, empty_session,
@@ -65,14 +65,13 @@ pub use scene_run::{
     start_warm_up,
 };
 pub use session::{
-    AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, Drawings, EditError,
-    EditPreview, Geometry, HandBraceRefusal, HandEditKind, HandShape, ImportedPlan, KeptEdits,
-    LostEdit, LostWhy, MIN_TIP_PIXELS, ModelInput, PartSizes, PieceKind, REVIEW_NUDGE_MM, RaftRoot,
-    RemadeSets, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR,
-    SUPPORT_MESH_NAME, SupportContact, SupportJoint, SupportParts, SupportPiece, SupportSession,
-    is_support_generator, narrowest_tip_mm,
+    AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, Drawings,
+    DroppedEditCaches, EditError, EditPreview, Geometry, HandBraceRefusal, HandEditKind, HandShape,
+    ImportedPlan, KeptEdits, LostEdit, LostWhy, MIN_TIP_PIXELS, ModelInput, PartSizes, PieceKind,
+    REVIEW_NUDGE_MM, RaftRoot, RemadeSets, RestoreError, RestoredSet, SUPPORT_DOCUMENT_VERSION,
+    SUPPORT_GENERATOR, SUPPORT_MESH_NAME, SupportContact, SupportJoint, SupportParts, SupportPiece,
+    SupportSession, is_support_generator, narrowest_tip_mm,
 };
-pub use print_scan::{PrintScan, SCAN_PASSES, ScanReport};
 pub use surface::{down_facing_normal_z, down_facing_regions};
 
 /// The zone presets that ship, and their sizes and braces.

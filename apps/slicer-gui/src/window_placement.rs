@@ -24,6 +24,9 @@ use crate::slint_ui::MainWindow;
 /// Share of the monitor's width and height a new window takes.
 const SCREEN_SHARE: f64 = 0.8;
 
+/// Slint's `preferred-width` / `preferred-height` floor for a main window.
+const MIN_FLOOR: (u32, u32) = (600, 400);
+
 /// A rectangle in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ScreenRect {
@@ -120,9 +123,48 @@ where
 
 fn fit(window: &slint::Window, monitor: ScreenRect) {
     let current = window.size();
-    let target = placement(monitor, (current.width, current.height));
+    let target = placement(
+        monitor,
+        (
+            current.width.max(MIN_FLOOR.0),
+            current.height.max(MIN_FLOOR.1),
+        ),
+    );
     window.set_size(PhysicalSize::new(target.width, target.height));
     window.set_position(PhysicalPosition::new(target.x, target.y));
+}
+
+/// The primary monitor in physical pixels, when the platform can report it
+/// before a window is created.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn primary_monitor() -> Option<ScreenRect> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    // SAFETY: `GetSystemMetrics` is a pure query of system display metrics.
+    let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    (width > 0 && height > 0).then_some(ScreenRect {
+        x: 0,
+        y: 0,
+        width: width as u32,
+        height: height as u32,
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn primary_monitor() -> Option<ScreenRect> {
+    None
+}
+
+/// Fits `ui` to the primary monitor before `show()`, so the first frame renders
+/// at its final size instead of resizing after the event loop starts. Returns
+/// `true` when the platform reported a monitor and the window was sized.
+pub(crate) fn fit_before_show(ui: &MainWindow) -> bool {
+    let Some(monitor) = primary_monitor() else {
+        return false;
+    };
+    fit(ui.window(), monitor);
+    crate::startup_timing::mark("window fitted to the screen");
+    true
 }
 
 /// How often, and for how long, to wait for the native window.

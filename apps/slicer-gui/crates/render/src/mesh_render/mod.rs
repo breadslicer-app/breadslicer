@@ -259,40 +259,47 @@ impl Pipelines {
     fn create(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Self, RendererInitError> {
         let at = |stage: RendererStage| move |source| RendererInitError { stage, source };
         // Their shaders compile on several threads at once: with FXC on DX12
-        // each stage takes tens of milliseconds (#359). All but the paint
-        // pipeline need nothing from the mesh pipeline but the uniforms
-        // buffer, made first, so they build beside it.
+        // each stage takes tens of milliseconds (#359). The shared uniforms
+        // buffer and models bind-group layout are made first so every pass
+        // builds beside the mesh pipeline.
         let uniform_buffer = MeshPipeline::uniform_buffer(device);
-        let (mesh, outline, gizmo, plate, cap, label) = std::thread::scope(|scope| {
-            let uniforms = &uniform_buffer;
-            let outline = beside(scope, || OutlinePipeline::create(device));
-            let gizmo = beside(scope, || {
-                let buffers =
-                    GizmoBuffers::create(device, queue).map_err(at(RendererStage::GizmoBuffers))?;
-                let pipeline =
-                    GizmoPipeline::create(device, &buffers).map_err(at(RendererStage::Gizmo))?;
-                Ok::<_, RendererInitError>((buffers, pipeline))
+        let models_bgl = MeshPipeline::models_bind_group_layout(device);
+        let (mesh, outline, gizmo, plate, cap, label, surface_paint) =
+            std::thread::scope(|scope| {
+                let uniforms = &uniform_buffer;
+                let models_bgl_ref = &models_bgl;
+                let outline = beside(scope, || OutlinePipeline::create(device));
+                let gizmo = beside(scope, || {
+                    let buffers = GizmoBuffers::create(device, queue)
+                        .map_err(at(RendererStage::GizmoBuffers))?;
+                    let pipeline = GizmoPipeline::create(device, &buffers)
+                        .map_err(at(RendererStage::Gizmo))?;
+                    Ok::<_, RendererInitError>((buffers, pipeline))
+                });
+                let plate = beside(scope, move || PlatePipeline::create(device, uniforms));
+                let cap = beside(scope, move || CapPipeline::create(device, uniforms));
+                let label = beside(scope, move || LabelPipeline::create(device, uniforms));
+                let surface_paint = beside(scope, move || {
+                    SurfacePaintPipeline::create(device, uniforms, models_bgl_ref)
+                });
+                let mesh =
+                    MeshPipeline::create_with(device, queue, uniforms.clone(), models_bgl.clone());
+                (
+                    mesh,
+                    outline.finish(),
+                    gizmo.finish(),
+                    plate.finish(),
+                    cap.finish(),
+                    label.finish(),
+                    surface_paint.finish(),
+                )
             });
-            let plate = beside(scope, move || PlatePipeline::create(device, uniforms));
-            let cap = beside(scope, move || CapPipeline::create(device, uniforms));
-            let label = beside(scope, move || LabelPipeline::create(device, uniforms));
-            let mesh = MeshPipeline::create_with(device, queue, uniforms.clone());
-            (
-                mesh,
-                outline.finish(),
-                gizmo.finish(),
-                plate.finish(),
-                cap.finish(),
-                label.finish(),
-            )
-        });
         let mesh = mesh.map_err(at(RendererStage::Mesh))?;
         let outline = outline.map_err(at(RendererStage::Outline))?;
         let (gizmo_buffers, gizmo) = gizmo?;
         let plate = plate.map_err(at(RendererStage::Plate))?;
         let cap = cap.map_err(at(RendererStage::Cap))?;
         let label = label.map_err(at(RendererStage::Label))?;
-        let surface_paint = SurfacePaintPipeline::create(device, &mesh);
         let surface_paint = surface_paint.map_err(at(RendererStage::SurfacePaint))?;
         Ok(Self {
             mesh,

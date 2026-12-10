@@ -600,8 +600,14 @@ fn distinct_sessions(sessions: &RefCell<SupportSessions>) -> Vec<Arc<SupportSess
 /// the Supports tab (#269): editing is all that needs them.
 pub(crate) fn put_down_all(sessions: &RefCell<SupportSessions>) {
     PUT_DOWN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    for session in distinct_sessions(sessions) {
-        session.put_down();
+    let dropped: Vec<_> = distinct_sessions(sessions)
+        .into_iter()
+        .filter_map(|session| session.take_edit_caches())
+        .collect();
+    if !dropped.is_empty() {
+        let _ = std::thread::Builder::new()
+            .name("support-drop".into())
+            .spawn(move || drop(dropped));
     }
 }
 
