@@ -601,9 +601,15 @@ impl StressView {
             })
         };
         ui.set_slice_timeline_weak_supports(0);
+        let waiting_for_forces_slice = ui.get_workspace_section()
+            == crate::WorkspaceSection::Supports
+            && !ui.get_slice_layers_current();
         let Some((loads, frame, sets)) = job else {
             let had = self.checked.borrow_mut().take().is_some();
             ui.set_slice_timeline_frame_note(Default::default());
+            if !ui.get_slicing_in_progress() && !waiting_for_forces_slice {
+                ui.set_stress_recalculating(false);
+            }
             if had {
                 self.draw_supports(self.paint_layer(&ui));
             }
@@ -617,6 +623,9 @@ impl StressView {
         {
             ui.set_slice_timeline_frame_note(self.frame_note().into());
             ui.set_slice_timeline_weak_supports(self.weak_count() as i32);
+            if !ui.get_slicing_in_progress() && !waiting_for_forces_slice {
+                ui.set_stress_recalculating(false);
+            }
             return;
         }
         ui.set_slice_timeline_frame_note(ctr!("StressCard", "Analysing trunks and braces…"));
@@ -637,6 +646,9 @@ impl StressView {
             });
         if spawned.is_err() {
             *self.checking.borrow_mut() = None;
+            if !ui.get_slicing_in_progress() && !waiting_for_forces_slice {
+                ui.set_stress_recalculating(false);
+            }
             return;
         }
         let weak = Rc::downgrade(self);
@@ -694,6 +706,12 @@ impl StressView {
         }
         ui.set_slice_timeline_frame_note(self.frame_note().into());
         ui.set_slice_timeline_weak_supports(self.weak_count() as i32);
+        let waiting_for_forces_slice = ui.get_workspace_section()
+            == crate::WorkspaceSection::Supports
+            && !ui.get_slice_layers_current();
+        if !ui.get_slicing_in_progress() && !waiting_for_forces_slice {
+            ui.set_stress_recalculating(false);
+        }
         self.layer_asked.set(None);
         self.draw_supports(self.paint_layer(&ui));
     }

@@ -703,15 +703,17 @@ export component MainWindow inherits Window {
     // How many supports the frame found weak (#247), and the button.
     in property <int> slice-timeline-weak-supports;
     in property <bool> stress-reinforcing;
+    in property <bool> stress-recalculating;
     callback stress-reinforce();
     in-out property <bool> stress-open: true;
     callback stress-paint-toggled(bool);
     // The card shows in the Slice tab with a slice held, and in the Supports
-    // tab while that slice still shows the scene.
+    // tab while that slice still shows the scene or forces are recalculating.
     property <bool> stress-card-shown: root.has-scene && root.slice-timeline-valid
         && root.slice-layer-count > 0
         && (root.workspace-section == WorkspaceSection.Slice
-            || (root.workspace-section == WorkspaceSection.Supports && root.slice-layers-current));
+            || (root.workspace-section == WorkspaceSection.Supports
+                && (root.slice-layers-current || root.stress-reinforcing || root.stress-recalculating)));
     // What the print costs in resin (#101), and the price of its resin.
     in property <string> slice-cost;
     in property <string> slice-cost-note;
@@ -2808,6 +2810,7 @@ export component MainWindow inherits Window {
                         }
                         weak-supports: root.slice-timeline-weak-supports;
                         reinforcing: root.stress-reinforcing;
+                        recalculating: root.stress-recalculating;
                         reinforce => {
                             root.stress-reinforce();
                         }

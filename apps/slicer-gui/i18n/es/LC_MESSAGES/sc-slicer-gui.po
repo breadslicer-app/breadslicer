@@ -10980,6 +10980,10 @@ msgctxt "StressCard"
 msgid "Reinforcing…"
 msgstr "Reforzando…"
 
+msgctxt "StressCard"
+msgid "Recalculating forces…"
+msgstr "Recalculando fuerzas…"
+
 msgctxt "Inspector"
 msgid "LEAN BACK"
 msgstr "INCLINAR HACIA ATRÁS"

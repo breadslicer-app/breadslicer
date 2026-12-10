@@ -60,6 +60,8 @@ export component StressCard inherits Rectangle {
     in property <int> weak-supports;
     // A press of Reinforce being worked out (#247).
     in property <bool> reinforcing;
+    // Forces are being re-sliced or re-analysed after an edit/reinforce.
+    in property <bool> recalculating;
     // The 3D view painted by load.
     in-out property <bool> paint: true;
     // Unfolded or folded to its heading.
@@ -185,7 +187,9 @@ export component StressCard inherits Rectangle {
                     }
                 }
                 Text {
-                    text: root.frame-note;
+                    text: root.recalculating
+                        ? @tr("StressCard" => "Recalculating forces…")
+                        : root.frame-note;
                     font-size: Theme.font-xs;
                     color: Theme.text-faint;
                     vertical-alignment: center;
@@ -195,11 +199,15 @@ export component StressCard inherits Rectangle {
             }
             // Reinforce weak spots (#247): the supports past what they hold,
             // their tips or shafts made wider, one step to undo.
-            if root.has-force-image && root.frame && (root.weak-supports > 0 || root.reinforcing): HorizontalLayout {
+            if root.has-force-image && root.frame && (root.weak-supports > 0 || root.reinforcing || root.recalculating): HorizontalLayout {
                 alignment: start;
                 ScButton {
-                    text: root.reinforcing ? @tr("StressCard" => "Reinforcing…") : @tr("StressCard" => "Reinforce {n} weak support" | "Reinforce {n} weak supports" % root.weak-supports);
-                    enabled: !root.reinforcing;
+                    text: root.reinforcing
+                        ? @tr("StressCard" => "Reinforcing…")
+                        : root.recalculating
+                            ? @tr("StressCard" => "Recalculating forces…")
+                            : @tr("StressCard" => "Reinforce {n} weak support" | "Reinforce {n} weak supports" % root.weak-supports);
+                    enabled: !root.reinforcing && !root.recalculating;
                     clicked => {
                         root.reinforce();
                     }

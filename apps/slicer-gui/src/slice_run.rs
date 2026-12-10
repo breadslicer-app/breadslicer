@@ -1190,6 +1190,9 @@ impl SliceRun {
                 // The forces cut short are measured again once still (#245).
                 if forces {
                     self.forces_tried.set(None);
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.set_stress_recalculating(false);
+                    }
                 }
                 // A cancelled run carries no data; any prior result stays.
                 // A Fix All run whose slice this was is cancelled with it
@@ -1202,6 +1205,9 @@ impl SliceRun {
                 // A slice nobody asked for says nothing (#245): the forces
                 // wait for the next change.
                 if forces {
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.set_stress_recalculating(false);
+                    }
                     crate::breadcrumbs::note(&format!("slice: forces not measured: {err}"));
                     return;
                 }
@@ -1325,25 +1331,42 @@ impl SliceRun {
             && !self.document.held_slice_changed();
         if !wanted || held_now || self.forces_tried.get() == Some((revision, plate)) {
             self.forces_still.set(None);
+            // Clear a stale recalculating flag when we are in Supports and no
+            // edit or reinforce is still in flight (for example, supports were
+            // removed or the slice already matches the scene).
+            if in_supports
+                && !wanted
+                && !ui.get_support_gen_in_progress()
+                && !ui.get_stress_reinforcing()
+            {
+                ui.set_stress_recalculating(false);
+            }
             return;
         }
-        match self.forces_still.get() {
-            Some((r, p, since)) if r == revision && p == plate => {
-                if since.elapsed() < FORCES_SETTLE {
+        // Right after Reinforce (`stress_recalculating` already set), skip the
+        // idle settle delay so the re-slice starts immediately.
+        if !ui.get_stress_recalculating() {
+            match self.forces_still.get() {
+                Some((r, p, since)) if r == revision && p == plate => {
+                    if since.elapsed() < FORCES_SETTLE {
+                        return;
+                    }
+                }
+                _ => {
+                    self.forces_still
+                        .set(Some((revision, plate, std::time::Instant::now())));
                     return;
                 }
-            }
-            _ => {
-                self.forces_still
-                    .set(Some((revision, plate, std::time::Instant::now())));
-                return;
             }
         }
         self.forces_still.set(None);
         self.forces_tried.set(Some((revision, plate)));
         self.quiet.set(true);
         if self.start_with(SliceTrigger::Forces) {
+            ui.set_stress_recalculating(true);
             crate::breadcrumbs::note("slice: the forces of the Supports tab");
+        } else {
+            ui.set_stress_recalculating(false);
         }
         self.quiet.set(false);
     }
