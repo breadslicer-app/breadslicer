@@ -81,16 +81,19 @@ impl LayerBuckets {
             })
             .collect();
 
-        let mut counts = vec![0usize; planes.len() + 1];
+        // Difference array: O(F + L) instead of O(sum(hi - lo)).
+        let mut diff = vec![0isize; planes.len() + 1];
         for &(lo, hi) in &ranges {
-            for count in &mut counts[lo as usize + 1..hi as usize + 1] {
-                *count += 1;
+            if lo < hi {
+                diff[lo as usize] += 1;
+                diff[hi as usize] -= 1;
             }
         }
-
-        let mut offsets = counts;
-        for k in 1..offsets.len() {
-            offsets[k] += offsets[k - 1];
+        let mut offsets = vec![0usize; planes.len() + 1];
+        let mut active = 0isize;
+        for k in 0..planes.len() {
+            active += diff[k];
+            offsets[k + 1] = offsets[k] + active as usize;
         }
 
         let mut entries = vec![0u32; offsets[planes.len()]];

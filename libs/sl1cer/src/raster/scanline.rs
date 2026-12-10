@@ -41,97 +41,149 @@ use crate::raster::rle::{LayerRaster, RleRunAccumulator};
 
 #[derive(Clone, Copy)]
 struct Edge {
-    ax: f64,
-    ay: f64,
-    bx: f64,
-    by: f64,
+    y_lo: f64,
+    y_hi: f64,
+    x_at_lo: f64,
+    dx_dy: f64,
+    dir: i32,
 }
 
-fn push_ring_edges(ring: &ClosedRing, pixel_map: &PixelMap, edges: &mut Vec<Edge>) {
+fn push_ring_edges(ring: &ClosedRing, pixel_map: &PixelMap, height_f: f64, edges: &mut Vec<Edge>) {
     let vertices = ring.vertices();
     let n = vertices.len();
     if n < 2 {
         return;
     }
-    let pts: Vec<(f64, f64)> = vertices.iter().map(|v| pixel_map.mm_to_pixel(*v)).collect();
-    for i in 0..n {
-        let (ax, ay) = pts[i];
-        let (bx, by) = pts[(i + 1) % n];
-        edges.push(Edge { ax, ay, bx, by });
+    edges.reserve(n);
+    let first = pixel_map.mm_to_pixel(vertices[0]);
+    let mut prev = first;
+    for i in 1..=n {
+        let next = if i == n {
+            first
+        } else {
+            pixel_map.mm_to_pixel(vertices[i])
+        };
+        let (ax, ay) = prev;
+        let (bx, by) = next;
+        prev = next;
+        if ay == by {
+            continue;
+        }
+        let (y_lo, y_hi, x_at_lo, dx_dy, dir) = if ay < by {
+            (ay, by, ax, (bx - ax) / (by - ay), 1)
+        } else if by < ay {
+            (by, ay, bx, (ax - bx) / (ay - by), -1)
+        } else {
+            continue;
+        };
+        if y_hi <= 0.0 || y_lo >= height_f {
+            continue;
+        }
+        edges.push(Edge {
+            y_lo,
+            y_hi,
+            x_at_lo,
+            dx_dy,
+            dir,
+        });
     }
 }
 
 /// The edges a pixel row can cross, kept up to date row by row.
 ///
-/// An edge can only cross a sample line `y` with
-/// `min(ay, by) <= y < max(ay, by)`, so for the rows `[row, row + 1)`
-/// it matters from row `floor(min)` to row `floor(max)`. The window
-/// kept here is one row wider on each side, a superset, because the
-/// exact crossing test still runs on every edge it returns. Edges
-/// enter in row order and stay sorted by their index in the layer,
-/// which is the order the full scan visited them in.
+/// An edge can only cross a sample line `y` with `y_lo <= y < y_hi`, so for
+/// rows with samples in `(row, row + 1)` it matters from `floor(y_lo)` through
+/// `ceil(y_hi) - 1`. Empty spans between edges can be skipped in O(1) via
+/// [`EdgeRows::next_entry_row`].
 struct EdgeRows {
-    /// First and last row each edge can matter for.
-    spans: Vec<(i64, i64)>,
-    /// Edge indices sorted by their first row (stable, so by index
-    /// within a row).
-    by_first_row: Vec<u32>,
+    /// `(first_row, last_row, edge_index)` sorted by `first_row`.
+    entries: Vec<(u32, u32, u32)>,
     next: usize,
-    active: Vec<u32>,
+    /// Active `(last_row, edge_index)` entries.
+    active: Vec<(u32, u32)>,
 }
 
 impl EdgeRows {
-    fn new(edges: &[Edge]) -> Self {
-        let spans: Vec<(i64, i64)> = edges
-            .iter()
-            .map(|e| {
-                let lo = e.ay.min(e.by).floor() as i64;
-                let hi = e.ay.max(e.by).floor() as i64;
-                (lo.saturating_sub(1), hi.saturating_add(1))
-            })
-            .collect();
-        let mut by_first_row: Vec<u32> = (0..edges.len() as u32).collect();
-        by_first_row.sort_by_key(|&i| spans[i as usize].0);
+    fn new(edges: &[Edge], height_px: u32) -> Self {
+        if height_px == 0 || edges.is_empty() {
+            return Self {
+                entries: Vec::new(),
+                next: 0,
+                active: Vec::new(),
+            };
+        }
+        let max_row = i64::from(height_px - 1);
+        let mut entries = Vec::with_capacity(edges.len());
+        for (i, e) in edges.iter().enumerate() {
+            let first = (e.y_lo.floor() as i64).max(0) as u32;
+            let last = (e.y_hi.ceil() as i64).saturating_sub(1).clamp(0, max_row) as u32;
+            if first <= last {
+                entries.push((first, last, i as u32));
+            }
+        }
+        entries.sort_unstable_by_key(|&(first, _, _)| first);
         Self {
-            spans,
-            by_first_row,
+            entries,
             next: 0,
             active: Vec::new(),
         }
     }
 
-    /// The edges that can cross row `row`, in layer order. Rows must
-    /// be visited in increasing order.
-    fn at(&mut self, row: u32) -> &[u32] {
-        let row = i64::from(row);
-        let spans = &self.spans;
-        self.active.retain(|&i| spans[i as usize].1 >= row);
-        while let Some(&i) = self.by_first_row.get(self.next) {
-            if spans[i as usize].0 > row {
+    /// The edges that can cross `row`. Rows must be visited in increasing order.
+    fn at(&mut self, row: u32) -> &[(u32, u32)] {
+        let mut i = 0;
+        while i < self.active.len() {
+            if self.active[i].0 < row {
+                self.active.swap_remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        while let Some(&(first, last, edge_idx)) = self.entries.get(self.next) {
+            if first > row {
                 break;
             }
             self.next += 1;
-            if spans[i as usize].1 >= row {
-                let at = self.active.partition_point(|&a| a < i);
-                self.active.insert(at, i);
+            if last >= row {
+                self.active.push((last, edge_idx));
             }
         }
         &self.active
     }
+
+    #[inline]
+    fn next_entry_row(&self) -> Option<u32> {
+        self.entries.get(self.next).map(|&(first, _, _)| first)
+    }
 }
 
-fn push_layer_edges(layer: &ContourLayer, pixel_map: &PixelMap, edges: &mut Vec<Edge>) {
+fn push_zero_rows(acc: &mut RleRunAccumulator, rows: u32, width_px: u32) {
+    let mut remaining = u64::from(rows) * u64::from(width_px);
+    while remaining > 0 {
+        let chunk = remaining.min(u64::from(u32::MAX)) as u32;
+        acc.push(0, chunk);
+        remaining -= u64::from(chunk);
+    }
+}
+
+fn push_layer_edges(
+    layer: &ContourLayer,
+    pixel_map: &PixelMap,
+    height_f: f64,
+    edges: &mut Vec<Edge>,
+) {
     for polygon in layer.polygons() {
-        push_ring_edges(polygon.outer(), pixel_map, edges);
+        push_ring_edges(polygon.outer(), pixel_map, height_f, edges);
         for hole in polygon.holes() {
-            push_ring_edges(hole, pixel_map, edges);
+            push_ring_edges(hole, pixel_map, height_f, edges);
         }
     }
 }
 
 fn collect_edges(layer: &ContourLayer, pixel_map: &PixelMap) -> Vec<Edge> {
+    let height_f = f64::from(pixel_map.pixel_resolution().y());
     let mut edges = Vec::new();
-    push_layer_edges(layer, pixel_map, &mut edges);
+    push_layer_edges(layer, pixel_map, height_f, &mut edges);
     edges
 }
 
@@ -152,30 +204,37 @@ pub fn rasterize_layer_binary(layer: &ContourLayer, pixel_map: &PixelMap) -> Lay
 pub fn rasterize_layers_binary(layers: &[&ContourLayer], pixel_map: &PixelMap) -> LayerRaster {
     let width_px = pixel_map.pixel_resolution().x();
     let height_px = pixel_map.pixel_resolution().y();
+    let height_f = f64::from(height_px);
     let mut edges = Vec::new();
     for layer in layers {
-        push_layer_edges(layer, pixel_map, &mut edges);
+        push_layer_edges(layer, pixel_map, height_f, &mut edges);
     }
 
-    let mut rows = EdgeRows::new(&edges);
+    let mut rows = EdgeRows::new(&edges, height_px);
     let mut acc = RleRunAccumulator::new();
     let mut crossings: Vec<(f64, i32)> = Vec::new();
+    let width_minus_1 = i64::from(width_px) - 1;
 
-    for row in 0..height_px {
+    let mut row = 0u32;
+    while row < height_px {
+        let active = rows.at(row);
+        if active.is_empty() {
+            let skip_to = rows.next_entry_row().unwrap_or(height_px).min(height_px);
+            push_zero_rows(&mut acc, skip_to - row, width_px);
+            row = skip_to;
+            continue;
+        }
         let y = f64::from(row) + 0.5;
         crossings.clear();
-        for &i in rows.at(row) {
+        for &(_, i) in active {
             let edge = &edges[i as usize];
-            if (edge.ay > y) != (edge.by > y) {
-                let t = (y - edge.ay) / (edge.by - edge.ay);
-                let x_int = (edge.bx - edge.ax).mul_add(t, edge.ax);
-                let dir = if edge.ay < edge.by { 1 } else { -1 };
-                crossings.push((x_int, dir));
+            if edge.y_lo <= y && y < edge.y_hi {
+                let x_int = edge.dx_dy.mul_add(y - edge.y_lo, edge.x_at_lo);
+                crossings.push((x_int, edge.dir));
             }
         }
-        crossings.sort_by(|p, q| p.0.total_cmp(&q.0));
+        crossings.sort_unstable_by(|p, q| p.0.total_cmp(&q.0));
 
-        let width_minus_1 = i64::from(width_px) - 1;
         let mut prev_pixel: u32 = 0;
         let mut winding: i32 = 0;
         for (x_c, dir) in &crossings {
@@ -193,6 +252,7 @@ pub fn rasterize_layers_binary(layers: &[&ContourLayer], pixel_map: &PixelMap) -
             let value = if winding != 0 { 255 } else { 0 };
             acc.push(value, count);
         }
+        row += 1;
     }
 
     let z_mm = layers.first().map_or(0.0, |layer| layer.z_mm());
@@ -241,7 +301,7 @@ fn rasterize_layer_aa(
     let height_px = pixel_map.pixel_resolution().y();
     let edges = collect_edges(layer, pixel_map);
 
-    let mut rows = EdgeRows::new(&edges);
+    let mut rows = EdgeRows::new(&edges, height_px);
     let mut acc = RleRunAccumulator::new();
     let mut crossings: Vec<(f64, i32)> = Vec::new();
     let mut row = RowSpans::default();
@@ -258,23 +318,28 @@ fn rasterize_layer_aa(
         }
     };
 
-    for row_index in 0..height_px {
-        row.clear();
+    let mut row_index = 0u32;
+    while row_index < height_px {
         let active = rows.at(row_index);
+        if active.is_empty() {
+            let skip_to = rows.next_entry_row().unwrap_or(height_px).min(height_px);
+            push_zero_rows(&mut acc, skip_to - row_index, width_px);
+            row_index = skip_to;
+            continue;
+        }
+        row.clear();
 
         for k in 0..n {
-            let y = f64::from(row_index) + (f64::from(k) + 0.5) / f64::from(n);
+            let y = f64::from(row_index) + (f64::from(k) + 0.5) * per_sub_strip;
             crossings.clear();
-            for &i in active {
+            for &(_, i) in active {
                 let edge = &edges[i as usize];
-                if (edge.ay > y) != (edge.by > y) {
-                    let t = (y - edge.ay) / (edge.by - edge.ay);
-                    let x_int = (edge.bx - edge.ax).mul_add(t, edge.ax);
-                    let dir = if edge.ay < edge.by { 1 } else { -1 };
-                    crossings.push((x_int, dir));
+                if edge.y_lo <= y && y < edge.y_hi {
+                    let x_int = edge.dx_dy.mul_add(y - edge.y_lo, edge.x_at_lo);
+                    crossings.push((x_int, edge.dir));
                 }
             }
-            crossings.sort_by(|p, q| p.0.total_cmp(&q.0));
+            crossings.sort_unstable_by(|p, q| p.0.total_cmp(&q.0));
 
             let mut winding = 0i32;
             let mut span_start: Option<f64> = None;
@@ -287,77 +352,44 @@ fn rasterize_layer_aa(
                     && winding == 0
                     && let Some(start) = span_start.take()
                 {
-                    row.push(start, *x_c, width_px);
+                    row.push(start, *x_c, width_px, per_sub_strip);
                 }
             }
-            row.end_sub_scanline();
         }
 
-        if row.spans.is_empty() {
+        if row.partials.is_empty() {
             acc.push(0, width_px);
+            row_index += 1;
             continue;
         }
         row.sweep(width_px, per_sub_strip, &quantize, &mut acc);
+        row_index += 1;
     }
 
     LayerRaster::new(layer.z_mm(), width_px, height_px, acc.into_runs())
 }
 
-/// One sub-scanline span after clamping to the raster: it covers pixel
-/// columns `left..=right`, the end columns only in part.
-#[derive(Clone, Copy)]
-struct Span {
-    left: usize,
-    right: usize,
-    x_start: f64,
-    x_end: f64,
-}
-
-impl Span {
-    /// What this span adds to column `col`, computed exactly as the dense
-    /// row did ([`accumulate_span`]).
-    fn share(&self, col: usize, per_sub_strip: f64) -> f64 {
-        if self.left == self.right {
-            per_sub_strip * (self.x_end - self.x_start)
-        } else if col == self.left {
-            per_sub_strip * ((self.left + 1) as f64 - self.x_start)
-        } else if col == self.right {
-            per_sub_strip * (self.x_end - self.right as f64)
-        } else {
-            per_sub_strip
-        }
-    }
-}
-
 /// The spans of one pixel row, kept as events instead of a dense row of
 /// coverage, so a row costs its edge crossings and not its width.
 ///
-/// A column a span covers whole gets exactly `1 / n` from it, and with
-/// `n` a power of two any count of those adds up exactly, in any order:
-/// such columns are `count / n`. A column at the end of some span (a
-/// partial one) replays every share it got in the order the dense row
-/// added them (sub-scanline, then left to right), so its sum carries
-/// the same rounding. The output is byte for byte the dense one.
+/// Whole-column interiors accumulate as integer counts (`count * per_sub_strip`,
+/// exact for power-of-two `n`); partial endpoint columns accumulate their
+/// fractional shares directly in `partials`, avoiding binary-search replay.
 #[derive(Default)]
 struct RowSpans {
-    spans: Vec<Span>,
-    /// Where each sub-scanline's spans end in `spans`.
-    sub_ends: Vec<usize>,
     /// `(column, +1 or -1)`: whole-column coverage starts or stops.
     counts: Vec<(usize, i32)>,
-    /// Columns some span covers only in part.
-    partial: Vec<usize>,
+    /// `(column, fractional_coverage)` for span endpoints.
+    partials: Vec<(usize, f64)>,
 }
 
 impl RowSpans {
     fn clear(&mut self) {
-        self.spans.clear();
-        self.sub_ends.clear();
         self.counts.clear();
-        self.partial.clear();
+        self.partials.clear();
     }
 
-    fn push(&mut self, x_start: f64, x_end: f64, width_px: u32) {
+    fn push(&mut self, x_start: f64, x_end: f64, width_px: u32, per_sub_strip: f64) {
         let x_start = x_start.max(0.0);
         let x_end = x_end.min(f64::from(width_px));
         if x_end <= x_start {
@@ -365,39 +397,19 @@ impl RowSpans {
         }
         let left = x_start.floor() as usize;
         let right = (x_end.ceil() as i64 - 1) as usize;
-        self.partial.push(left);
-        if right != left {
-            self.partial.push(right);
+        if left == right {
+            self.partials
+                .push((left, per_sub_strip * (x_end - x_start)));
+        } else {
+            self.partials
+                .push((left, per_sub_strip * ((left + 1) as f64 - x_start)));
             if right > left + 1 {
                 self.counts.push((left + 1, 1));
                 self.counts.push((right, -1));
             }
+            self.partials
+                .push((right, per_sub_strip * (x_end - right as f64)));
         }
-        self.spans.push(Span {
-            left,
-            right,
-            x_start,
-            x_end,
-        });
-    }
-
-    fn end_sub_scanline(&mut self) {
-        self.sub_ends.push(self.spans.len());
-    }
-
-    /// The coverage of a partial column, added up in the dense order.
-    fn replay(&self, col: usize, per_sub_strip: f64) -> f64 {
-        let mut sum = 0.0;
-        let mut from = 0;
-        for &to in &self.sub_ends {
-            let sub = &self.spans[from..to];
-            let first = sub.partition_point(|s| s.right < col);
-            for span in sub[first..].iter().take_while(|s| s.left <= col) {
-                sum += span.share(col, per_sub_strip);
-            }
-            from = to;
-        }
-        sum
     }
 
     fn sweep(
@@ -408,8 +420,7 @@ impl RowSpans {
         acc: &mut RleRunAccumulator,
     ) {
         self.counts.sort_unstable_by_key(|&(col, _)| col);
-        self.partial.sort_unstable();
-        self.partial.dedup();
+        self.partials.sort_by_key(|&(col, _)| col);
         let width = width_px as usize;
         let (mut next_count, mut next_partial) = (0, 0);
         let mut count = 0i32;
@@ -421,15 +432,23 @@ impl RowSpans {
                 count += delta;
                 next_count += 1;
             }
-            if self.partial.get(next_partial) == Some(&col) {
-                acc.push(quantize(self.replay(col, per_sub_strip)), 1);
-                next_partial += 1;
+            if let Some(&(pcol, _)) = self.partials.get(next_partial)
+                && pcol == col
+            {
+                let mut cov = f64::from(count) * per_sub_strip;
+                while let Some(&(c, delta)) = self.partials.get(next_partial)
+                    && c == col
+                {
+                    cov += delta;
+                    next_partial += 1;
+                }
+                acc.push(quantize(cov), 1);
                 col += 1;
                 continue;
             }
             let stop = [
                 self.counts.get(next_count).map(|&(at, _)| at),
-                self.partial.get(next_partial).copied(),
+                self.partials.get(next_partial).map(|&(at, _)| at),
             ]
             .into_iter()
             .flatten()
@@ -745,7 +764,10 @@ mod scanline_tests {
 
     #[test]
     fn aa_min_alpha_threshold_clamps_sub_threshold_pixels_to_zero() {
-        let layer = unit_diamond_layer();
+        // Non-45-degree diamond so edge pixels genuinely span coverages across
+        // (0, 0.5) rather than landing on exact 0.5 diagonal cuts.
+        let outer = ClosedRing::new(vec![p(0.0, -0.5), p(0.35, 0.0), p(0.0, 0.5), p(-0.35, 0.0)]);
+        let layer = ContourLayer::new(0.05, vec![Polygon::new(outer, vec![]).unwrap()]);
         let pm = one_mm_per_hundred_pixels();
         // No threshold: gradient pixels appear in the (0, 128) range.
         let no_floor = rasterize_layer(&layer, &pm, AaLevel::X8, 0.0);

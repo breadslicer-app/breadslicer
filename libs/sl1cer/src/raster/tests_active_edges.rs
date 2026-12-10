@@ -14,11 +14,43 @@ use crate::contour::{ClosedRing, Polygon};
 use crate::geom2d::Point2D;
 use crate::profile::{Mirror, PixelResolution, PositiveFiniteMm};
 
+#[derive(Clone, Copy)]
+struct RawEdge {
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+}
+
+fn collect_raw_edges(layer: &ContourLayer, pixel_map: &PixelMap) -> Vec<RawEdge> {
+    let mut edges = Vec::new();
+    let mut push_ring = |ring: &ClosedRing| {
+        let vertices = ring.vertices();
+        let n = vertices.len();
+        if n < 2 {
+            return;
+        }
+        let pts: Vec<(f64, f64)> = vertices.iter().map(|v| pixel_map.mm_to_pixel(*v)).collect();
+        for i in 0..n {
+            let (ax, ay) = pts[i];
+            let (bx, by) = pts[(i + 1) % n];
+            edges.push(RawEdge { ax, ay, bx, by });
+        }
+    };
+    for polygon in layer.polygons() {
+        push_ring(polygon.outer());
+        for hole in polygon.holes() {
+            push_ring(hole);
+        }
+    }
+    edges
+}
+
 /// The binary fill as it was, scanning every edge on every row.
 fn full_scan_binary(layer: &ContourLayer, pixel_map: &PixelMap) -> LayerRaster {
     let width_px = pixel_map.pixel_resolution().x();
     let height_px = pixel_map.pixel_resolution().y();
-    let edges = collect_edges(layer, pixel_map);
+    let edges = collect_raw_edges(layer, pixel_map);
     let mut acc = RleRunAccumulator::new();
     let mut crossings: Vec<(f64, i32)> = Vec::new();
     for row in 0..height_px {
@@ -62,7 +94,7 @@ fn full_scan_aa(
 ) -> LayerRaster {
     let width_px = pixel_map.pixel_resolution().x();
     let height_px = pixel_map.pixel_resolution().y();
-    let edges = collect_edges(layer, pixel_map);
+    let edges = collect_raw_edges(layer, pixel_map);
     let mut acc = RleRunAccumulator::new();
     let mut row_acc: Vec<f64> = vec![0.0; width_px as usize];
     let mut crossings: Vec<(f64, i32)> = Vec::new();

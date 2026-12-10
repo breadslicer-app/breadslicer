@@ -25,7 +25,6 @@ use sc_sl1cer::raster::rasterize_layer;
 use sc_sl1cer::raster::rle::{LayerRaster, RleRun};
 
 use crate::raster_setup::RasterSetup;
-use crate::row_order::turn_ccw;
 
 /// Layers made per core before the batch is written.
 const LAYERS_PER_CORE: usize = 4;
@@ -82,8 +81,8 @@ pub fn write_layer_images<T: Send, E>(
         let end = (start + batch).min(layers.len());
         let images: Vec<T> = (start..end)
             .into_par_iter()
-            .map_init(Scratch::default, |scratch, index| {
-                frames.with_rows(index, scratch, |rows| {
+            .map(|index| {
+                frames.with_rows(index, |rows| {
                     if frames.lit_pixel(rows).is_some() {
                         encode(index, rows)
                     } else {
@@ -110,12 +109,11 @@ pub fn write_layer_images<T: Send, E>(
 pub fn lit_layer_count(stack: &ContourStack, raster: &RasterSetup) -> usize {
     let layers = stack.layers();
     let frames = Frames::new(layers, raster, 1);
-    let mut scratch = Scratch::default();
     (0..layers.len())
         .rev()
         .find(|&index| {
             !layers[index].polygons().is_empty()
-                && frames.with_rows(index, &mut scratch, |rows| frames.lit_pixel(rows).is_some())
+                && frames.with_rows(index, |rows| frames.lit_pixel(rows).is_some())
         })
         .map_or(0, |index| index + 1)
 }
@@ -127,22 +125,18 @@ pub fn lit_layer_count(stack: &ContourStack, raster: &RasterSetup) -> usize {
 /// layer (#309) is left out. Every core takes a share of the layers.
 pub fn lit_areas_mm2(stack: &ContourStack, raster: &RasterSetup) -> Vec<f64> {
     let layers = stack.layers();
-    let frames = Frames::new(layers, raster, 1);
+    let pixel_map = plate_pixel_map(raster);
     let plate = raster.build_volume();
-    let pixel_mm2 = plate.x().value() / f64::from(frames.width.max(1))
-        * (plate.y().value() / f64::from(frames.height.max(1)));
+    let res = raster.pixel_resolution();
+    let pixel_mm2 = plate.x().value() / f64::from(res.x().max(1))
+        * (plate.y().value() / f64::from(res.y().max(1)));
     layers
         .par_iter()
         .map(|layer| {
             if layer.polygons().is_empty() {
                 return 0.0;
             }
-            let pixels = rasterize_layer(
-                layer,
-                &frames.pixel_map,
-                raster.aa(),
-                raster.min_alpha_pct(),
-            );
+            let pixels = rasterize_layer(layer, &pixel_map, raster.aa(), raster.min_alpha_pct());
             let grey: u64 = pixels
                 .runs()
                 .iter()
@@ -170,11 +164,13 @@ pub struct LitMeasure {
 /// contours lights nothing.
 pub fn lit_measures(stack: &ContourStack, raster: &RasterSetup) -> Vec<LitMeasure> {
     let layers = stack.layers();
-    let frames = Frames::new(layers, raster, 1);
+    let pixel_map = plate_pixel_map(raster);
     let plate = raster.build_volume();
+    let width = raster.pixel_resolution().x();
+    let height = raster.pixel_resolution().y();
     let pixel_mm = [
-        plate.x().value() / f64::from(frames.width.max(1)),
-        plate.y().value() / f64::from(frames.height.max(1)),
+        plate.x().value() / f64::from(width.max(1)),
+        plate.y().value() / f64::from(height.max(1)),
     ];
     layers
         .par_iter()
@@ -182,13 +178,8 @@ pub fn lit_measures(stack: &ContourStack, raster: &RasterSetup) -> Vec<LitMeasur
             if layer.polygons().is_empty() {
                 return LitMeasure::default();
             }
-            let pixels = rasterize_layer(
-                layer,
-                &frames.pixel_map,
-                raster.aa(),
-                raster.min_alpha_pct(),
-            );
-            measure_pixels(&pixels, frames.width, pixel_mm)
+            let pixels = rasterize_layer(layer, &pixel_map, raster.aa(), raster.min_alpha_pct());
+            measure_pixels(&pixels, width, pixel_mm)
         })
         .collect()
 }
@@ -260,54 +251,47 @@ pub fn layer_pixels(layer: &ContourLayer, raster: &RasterSetup) -> LayerRaster {
 struct Frames<'a> {
     layers: &'a [ContourLayer],
     raster: &'a RasterSetup,
+    /// Projection straight into the stored panel frame (already rotated
+    /// when `raster.panel_rotation()` is [`PanelRotation::Ccw90`]).
     pixel_map: PixelMap,
     width: u32,
     height: u32,
-    rotation: PanelRotation,
     dimmest_stored: u8,
 }
 
 impl<'a> Frames<'a> {
     fn new(layers: &'a [ContourLayer], raster: &'a RasterSetup, dimmest_stored: u8) -> Self {
-        let pixel_map = plate_pixel_map(raster);
+        let base_map = plate_pixel_map(raster);
+        let pixel_map = match raster.panel_rotation() {
+            PanelRotation::None => base_map,
+            PanelRotation::Ccw90 => base_map.rotated_ccw90(),
+        };
+        let panel_res = pixel_map.pixel_resolution();
         Self {
             layers,
             raster,
             pixel_map,
-            width: raster.pixel_resolution().x(),
-            height: raster.pixel_resolution().y(),
-            rotation: raster.panel_rotation(),
+            width: panel_res.x(),
+            height: panel_res.y(),
             dimmest_stored: dimmest_stored.max(1),
         }
     }
 
     /// Hands layer `index`'s rows, in file order, to `use_rows`.
-    fn with_rows<R>(
-        &self,
-        index: usize,
-        scratch: &mut Scratch,
-        use_rows: impl FnOnce(&[RleRun]) -> R,
-    ) -> R {
-        let pixels = layer_pixels(&self.layers[index], self.raster);
+    fn with_rows<R>(&self, index: usize, use_rows: impl FnOnce(&[RleRun]) -> R) -> R {
+        let pixels = rasterize_layer(
+            &self.layers[index],
+            &self.pixel_map,
+            self.raster.aa(),
+            self.raster.min_alpha_pct(),
+        );
         // The surfaces that face up, smoothed (#814).
         let composed = self
             .raster
             .z_layers()
             .and_then(|z| z.compose(index, pixels.runs(), &self.pixel_map, self.raster));
         let rows = composed.as_deref().unwrap_or(pixels.runs());
-        match self.rotation {
-            PanelRotation::None => use_rows(rows),
-            PanelRotation::Ccw90 => {
-                turn_ccw(
-                    rows,
-                    self.width,
-                    self.height,
-                    &mut scratch.lit,
-                    &mut scratch.turned,
-                );
-                use_rows(&scratch.turned)
-            }
-        }
+        use_rows(rows)
     }
 
     /// Where in `rows` the first fully lit pixel sits, or failing one
@@ -331,12 +315,11 @@ impl<'a> Frames<'a> {
     /// The frame dark layer `index` is written as.
     fn placeholder(&self, index: usize) -> Vec<RleRun> {
         let pixels = u64::from(self.width) * u64::from(self.height);
-        let mut scratch = Scratch::default();
-        let mut nearest = |candidates: &mut dyn Iterator<Item = usize>| {
+        let nearest = |candidates: &mut dyn Iterator<Item = usize>| {
             candidates
                 .filter(|&layer| !self.layers[layer].polygons().is_empty())
                 .take(PLACEHOLDER_CANDIDATES)
-                .find_map(|layer| self.with_rows(layer, &mut scratch, |rows| self.lit_pixel(rows)))
+                .find_map(|layer| self.with_rows(layer, |rows| self.lit_pixel(rows)))
         };
         let centre = u64::from(self.height / 2) * u64::from(self.width) + u64::from(self.width / 2);
         let at = nearest(&mut (0..index).rev())
@@ -365,13 +348,6 @@ fn placeholder_frame(pixels: u64, at: u64) -> Vec<RleRun> {
         rows.push(dark(pixels - at - 1));
     }
     rows
-}
-
-/// The buffers one core reuses from layer to layer.
-#[derive(Debug, Default)]
-struct Scratch {
-    lit: Vec<u8>,
-    turned: Vec<RleRun>,
 }
 
 #[cfg(test)]

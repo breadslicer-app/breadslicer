@@ -33,7 +33,7 @@ use crate::contour::ClosedRing;
 use crate::error::SliceError;
 use crate::geom2d::{EndpointTag, Point2D, Segment};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Side {
     A,
     B,
@@ -153,7 +153,7 @@ pub(crate) fn stitch_layer_with_faces(
         endpoints.push((seg.a_tag, (i, Side::A)));
         endpoints.push((seg.b_tag, (i, Side::B)));
     }
-    endpoints.sort_by_key(|&(tag, _)| tag);
+    endpoints.sort_unstable_by_key(|&(tag, ep)| (tag, ep));
 
     let pairings = match build_pairings(segments, &endpoints, topology) {
         Ok(p) => p,

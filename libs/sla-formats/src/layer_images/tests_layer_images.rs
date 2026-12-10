@@ -169,6 +169,38 @@ fn a_turned_panel_places_the_pixel_in_the_turned_frame() {
 }
 
 #[test]
+fn rotated_rasterization_matches_turn_ccw_on_nonsquare_plate() {
+    let profile = SliceProfile::new(
+        BuildVolume::new(12.0, 8.0, 100.0).unwrap(),
+        PixelResolution::new(24, 16).unwrap(),
+        LayerSchedule::uniform(0.05, 0.05, 1).unwrap(),
+        Mirror { x: true, y: false },
+        AaLevel::Off,
+        PackingMode::None,
+    );
+    let unturned = RasterSetup::from_profile(&profile);
+    let turned = unturned.clone().with_panel_rotation(PanelRotation::Ccw90);
+    let polygons = vec![
+        rect((-4.0, 2.5), (-2.0, 1.5)),
+        rect((-5.0, -3.0), (1.0, 3.0)),
+    ];
+    let s = stack_of(polygons);
+
+    let raw_runs = super::layer_pixels(&s.layers()[0], &unturned);
+    let mut lit_buf = Vec::new();
+    let mut expected_runs = Vec::new();
+    crate::row_order::turn_ccw(raw_runs.runs(), 24, 16, &mut lit_buf, &mut expected_runs);
+    let mut expected = Vec::new();
+    for run in &expected_runs {
+        expected.extend(std::iter::repeat_n(run.value, run.length as usize));
+    }
+
+    let got = images(&s, &turned, 1);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0], expected);
+}
+
+#[test]
 fn a_grey_the_codec_stores_dark_leaves_the_frame_dark() {
     let raster = raster();
     let run = |value, length| RleRun { value, length };

@@ -43,16 +43,20 @@ pub fn point_in_ring(point: Point2D, ring: &ClosedRing) -> bool {
         return false;
     }
     let mut crossings = 0u32;
-    for i in 0..n {
-        let a = vs[i];
-        let b = vs[(i + 1) % n];
+    let mut a = vs[n - 1];
+    for &b in vs {
         if (a.y > point.y) != (b.y > point.y) {
-            let t = (point.y - a.y) / (b.y - a.y);
-            let x_int = (b.x - a.x).mul_add(t, a.x);
-            if x_int > point.x {
+            if a.x > point.x && b.x > point.x {
                 crossings += 1;
+            } else if a.x > point.x || b.x > point.x {
+                let t = (point.y - a.y) / (b.y - a.y);
+                let x_int = (b.x - a.x).mul_add(t, a.x);
+                if x_int > point.x {
+                    crossings += 1;
+                }
             }
         }
+        a = b;
     }
     crossings & 1 == 1
 }
@@ -111,23 +115,45 @@ pub(crate) fn group_rings(rings: &[ClosedRing], facing: &[f64]) -> (Vec<RingGrou
     }
 
     let reps: Vec<Point2D> = rings.iter().map(ring_representative).collect();
+    let bboxes: Vec<[f64; 4]> = rings
+        .iter()
+        .map(|ring| {
+            let mut b = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for v in ring.vertices() {
+                b[0] = b[0].min(v.x);
+                b[1] = b[1].min(v.y);
+                b[2] = b[2].max(v.x);
+                b[3] = b[3].max(v.y);
+            }
+            b
+        })
+        .collect();
+    let contains = |j: usize, p: Point2D| {
+        let b = &bboxes[j];
+        p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3] && point_in_ring(p, &rings[j])
+    };
     let is_outer: Vec<bool> = (0..n)
         .map(|i| {
             if facing[i] != 0.0 {
                 return facing[i] > 0.0;
             }
-            let depth = (0..n)
-                .filter(|&j| j != i && point_in_ring(reps[i], &rings[j]))
-                .count();
+            let depth = (0..n).filter(|&j| j != i && contains(j, reps[i])).count();
             depth.is_multiple_of(2)
         })
         .collect();
 
     let mut groups: Vec<RingGroup> = Vec::new();
     let mut outer_to_group: Vec<Option<usize>> = vec![None; n];
+    let mut abs_areas: Vec<f64> = vec![0.0; n];
     for i in 0..n {
         if is_outer[i] {
             outer_to_group[i] = Some(groups.len());
+            abs_areas[i] = rings[i].signed_area().abs();
             groups.push(RingGroup {
                 outer_idx: i,
                 hole_indices: Vec::new(),
@@ -138,13 +164,8 @@ pub(crate) fn group_rings(rings: &[ClosedRing], facing: &[f64]) -> (Vec<RingGrou
     for i in 0..n {
         if !is_outer[i] {
             let parent = (0..n)
-                .filter(|&j| is_outer[j] && point_in_ring(reps[i], &rings[j]))
-                .min_by(|&a, &b| {
-                    rings[a]
-                        .signed_area()
-                        .abs()
-                        .total_cmp(&rings[b].signed_area().abs())
-                });
+                .filter(|&j| is_outer[j] && contains(j, reps[i]))
+                .min_by(|&a, &b| abs_areas[a].total_cmp(&abs_areas[b]));
             match parent.and_then(|p| outer_to_group[p]) {
                 Some(g) => groups[g].hole_indices.push(i),
                 None => orphans.push(i),

@@ -325,21 +325,49 @@ where
         // A model with mesh errors does not stop the plate (#610): it is
         // sliced from a repaired copy of the slicer's own, and the outcome says
         // so. Only one that even the repair leaves unsliceable is refused.
-        let mut repaired = false;
-        if let Err(geometry) = validate_baked(&mut baked).map(|_| ()) {
-            baked.repair(RepairPasses::default_repair());
-            if validate_baked(&mut baked).is_err() {
-                failures.push(LeafValidationFailure {
-                    leaf,
-                    leaf_name,
-                    geometry,
-                });
-                continue;
+        // Validate once on valid meshes (and at most twice when repair runs).
+        let validated = match validate_baked(&mut baked) {
+            Ok(mesh) => {
+                let res = if failures.is_empty() {
+                    Some(slice_manifold_mesh_observed(
+                        &mesh,
+                        profile,
+                        cancel,
+                        on_progress,
+                        &completed,
+                        total,
+                        layers,
+                    ))
+                } else {
+                    None
+                };
+                Ok((false, res))
             }
-            repaired = true;
-        }
-        let mesh = match validate_baked(&mut baked) {
-            Ok(mesh) => mesh,
+            Err(geometry) => {
+                baked.repair(RepairPasses::default_repair());
+                match validate_baked(&mut baked) {
+                    Ok(mesh) => {
+                        let res = if failures.is_empty() {
+                            Some(slice_manifold_mesh_observed(
+                                &mesh,
+                                profile,
+                                cancel,
+                                on_progress,
+                                &completed,
+                                total,
+                                layers,
+                            ))
+                        } else {
+                            None
+                        };
+                        Ok((true, res))
+                    }
+                    Err(_) => Err(geometry),
+                }
+            }
+        };
+        let (repaired, sliced) = match validated {
+            Ok(pair) => pair,
             Err(geometry) => {
                 failures.push(LeafValidationFailure {
                     leaf,
@@ -352,17 +380,8 @@ where
         // Once any leaf has failed validation the loop keeps validating (the
         // failure report must be complete) but stops slicing: those contours
         // would be discarded anyway.
-        if failures.is_empty() {
-            let sliced = slice_manifold_mesh_observed(
-                &mesh,
-                profile,
-                cancel,
-                on_progress,
-                &completed,
-                total,
-                layers,
-            )
-            .map_err(|error| SliceSceneError::LeafSlicingFailed {
+        if let Some(sliced) = sliced {
+            let sliced = sliced.map_err(|error| SliceSceneError::LeafSlicingFailed {
                 leaf,
                 leaf_name: leaf_name.clone(),
                 error,
@@ -645,7 +664,37 @@ pub(crate) fn slice_layer(
 /// the void's own holes are solid islands and become polygons. A void that
 /// no solid encloses is not a cavity but a part with inverted faces (a bad
 /// export); it stays solid, as it sliced before voids were recognised.
+fn ring_bbox(ring: &ClosedRing) -> [f64; 4] {
+    let mut b = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for v in ring.vertices() {
+        b[0] = b[0].min(v.x);
+        b[1] = b[1].min(v.y);
+        b[2] = b[2].max(v.x);
+        b[3] = b[3].max(v.y);
+    }
+    b
+}
+
+#[inline]
+fn bbox_contains(b: &[f64; 4], p: crate::geom2d::Point2D) -> bool {
+    p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3]
+}
+
 fn subtract_voids(mut solids: Vec<Polygon>, voids: Vec<Polygon>) -> Vec<Polygon> {
+    let outer_meta: Vec<([f64; 4], f64)> = solids
+        .iter()
+        .map(|s| (ring_bbox(s.outer()), s.outer().signed_area().abs()))
+        .collect();
+    let mut hole_boxes: Vec<Vec<[f64; 4]>> = solids
+        .iter()
+        .map(|s| s.holes().iter().map(ring_bbox).collect())
+        .collect();
+    let mut added_holes: Vec<Vec<ClosedRing>> = vec![Vec::new(); solids.len()];
     let mut islands = Vec::new();
     for void in voids {
         let (mut outer, holes) = (void.outer().clone(), void.holes().to_vec());
@@ -653,28 +702,42 @@ fn subtract_voids(mut solids: Vec<Polygon>, voids: Vec<Polygon>) -> Vec<Polygon>
         let host = solids
             .iter()
             .enumerate()
-            .filter(|(_, s)| {
-                point_in_ring(rep, s.outer()) && !s.holes().iter().any(|h| point_in_ring(rep, h))
+            .filter(|&(i, s)| {
+                if !bbox_contains(&outer_meta[i].0, rep) || !point_in_ring(rep, s.outer()) {
+                    return false;
+                }
+                let in_existing = s
+                    .holes()
+                    .iter()
+                    .zip(&hole_boxes[i])
+                    .any(|(h, hb)| bbox_contains(hb, rep) && point_in_ring(rep, h));
+                if in_existing {
+                    return false;
+                }
+                !added_holes[i]
+                    .iter()
+                    .zip(&hole_boxes[i][s.holes().len()..])
+                    .any(|(h, hb)| bbox_contains(hb, rep) && point_in_ring(rep, h))
             })
-            .min_by(|(_, a), (_, b)| {
-                a.outer()
-                    .signed_area()
-                    .abs()
-                    .total_cmp(&b.outer().signed_area().abs())
-            })
+            .min_by(|&(a, _), &(b, _)| outer_meta[a].1.total_cmp(&outer_meta[b].1))
             .map(|(i, _)| i);
         let Some(i) = host else {
             islands.push(void);
             continue;
         };
         outer.reverse();
-        let s = &solids[i];
-        let mut cut = s.holes().to_vec();
-        cut.push(outer);
-        solids[i] = Polygon::new_unchecked(s.outer().clone(), cut);
+        hole_boxes[i].push(ring_bbox(&outer));
+        added_holes[i].push(outer);
         for mut hole in holes {
             hole.reverse();
             islands.push(Polygon::new_unchecked(hole, Vec::new()));
+        }
+    }
+    for (solid, extra) in solids.iter_mut().zip(added_holes) {
+        if !extra.is_empty() {
+            let mut cut = solid.holes().to_vec();
+            cut.extend(extra);
+            *solid = Polygon::new_unchecked(solid.outer().clone(), cut);
         }
     }
     solids.extend(islands);
