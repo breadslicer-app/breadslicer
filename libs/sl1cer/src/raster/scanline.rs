@@ -57,12 +57,11 @@ fn push_ring_edges(ring: &ClosedRing, pixel_map: &PixelMap, height_f: f64, edges
     edges.reserve(n);
     let first = pixel_map.mm_to_pixel(vertices[0]);
     let mut prev = first;
-    for i in 1..=n {
-        let next = if i == n {
-            first
-        } else {
-            pixel_map.mm_to_pixel(vertices[i])
-        };
+    for next in vertices[1..]
+        .iter()
+        .map(|v| pixel_map.mm_to_pixel(*v))
+        .chain(std::iter::once(first))
+    {
         let (ax, ay) = prev;
         let (bx, by) = next;
         prev = next;

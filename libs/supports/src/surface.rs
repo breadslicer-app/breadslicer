@@ -180,9 +180,15 @@ fn surface_normals(
             [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.0)
         })
         .collect();
+    #[derive(Default)]
+    struct SubAccum {
+        wc: [f64; 3],
+        area: f64,
+        sum_n: [f64; 3],
+    }
     // Aggregate faces by (sub-voxel, faces_down) first so dense meshes collapse
     // hundreds of faces per cell into ~4-12 buckets without cancelling thin walls.
-    let mut sub_map: HashMap<([i64; 3], bool), ([f64; 3], f64, [f64; 3])> = HashMap::new();
+    let mut sub_map: HashMap<([i64; 3], bool), SubAccum> = HashMap::new();
     for (f, c) in centres.iter().enumerate() {
         let a = areas[f];
         if a <= 0.0 {
@@ -190,23 +196,24 @@ fn surface_normals(
         }
         let n = normals[f];
         let sub_key = (c.map(|v| (v / SUB_MM).floor() as i64), n[2] < 0.0);
-        let entry = sub_map.entry(sub_key).or_insert(([0.0; 3], 0.0, [0.0; 3]));
-        entry.0 = [
-            entry.0[0] + c[0] * a,
-            entry.0[1] + c[1] * a,
-            entry.0[2] + c[2] * a,
+        let entry = sub_map.entry(sub_key).or_default();
+        entry.wc = [
+            entry.wc[0] + c[0] * a,
+            entry.wc[1] + c[1] * a,
+            entry.wc[2] + c[2] * a,
         ];
-        entry.1 += a;
-        entry.2 = [
-            entry.2[0] + n[0] * a,
-            entry.2[1] + n[1] * a,
-            entry.2[2] + n[2] * a,
+        entry.area += a;
+        entry.sum_n = [
+            entry.sum_n[0] + n[0] * a,
+            entry.sum_n[1] + n[1] * a,
+            entry.sum_n[2] + n[2] * a,
         ];
     }
     let cell = |p: [f64; 3]| p.map(|v| (v / SURFACE_MM).floor() as i64);
     let mut grid: HashMap<[i64; 3], Vec<SubBucket>> = HashMap::new();
-    for ((_, _), (wc, area_sum, sum_n)) in sub_map {
-        let center = wc.map(|v| v / area_sum);
+    for ((_, _), acc) in sub_map {
+        let center = acc.wc.map(|v| v / acc.area);
+        let sum_n = acc.sum_n;
         let nlen = (sum_n[0] * sum_n[0] + sum_n[1] * sum_n[1] + sum_n[2] * sum_n[2]).sqrt();
         let dir = if nlen > 0.0 {
             sum_n.map(|v| v / nlen)

@@ -995,6 +995,7 @@ fn route_one(
     Err(Why::TipBlocked)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn route_with_tip(
     r: &mut Router<'_>,
     set: &SupportSet,
