@@ -27,7 +27,6 @@ use sc_sl1cer::raster::rasterize_layer;
 use sc_sl1cer::raster::rle::{LayerRaster, RleRun};
 
 use crate::raster_setup::RasterSetup;
-use crate::row_order::turn_ccw;
 
 /// Layers made per core before the batch is written.
 const LAYERS_PER_CORE: usize = 4;
@@ -325,7 +324,7 @@ impl<'a> Frames<'a> {
         let (mut lit, mut turned) = TURN_BUFFERS.with_borrow_mut(std::mem::take);
         // The plate's frame is the panel's turned back: as wide as the panel
         // is tall.
-        turn_ccw(rows, self.height, self.width, &mut lit, &mut turned);
+        turn_quarter(rows, self.height, self.width, &mut lit, &mut turned);
         let out = use_rows(&turned);
         TURN_BUFFERS.with_borrow_mut(|buffers| *buffers = (lit, turned));
         out
@@ -363,6 +362,96 @@ impl<'a> Frames<'a> {
             .or_else(|| nearest(&mut (index + 1..self.layers.len())))
             .unwrap_or(centre);
         placeholder_frame(pixels, at.min(pixels.saturating_sub(1)))
+    }
+}
+
+/// `rows`, a frame `width` pixels wide and `height` tall, turned a quarter
+/// turn counter-clockwise into `out`: `height` pixels wide and `width` tall,
+/// the pixel at column `x`, row `y` going to column `y`, row
+/// `width - 1 - x`. Only the box around the lit pixels is unpacked, into
+/// `lit`, so a mostly dark frame stays cheap; equal neighbours come out as
+/// one run.
+fn turn_quarter(
+    rows: &[RleRun],
+    width: u32,
+    height: u32,
+    lit: &mut Vec<u8>,
+    out: &mut Vec<RleRun>,
+) {
+    out.clear();
+    let (w, h) = (u64::from(width), u64::from(height));
+    let frame = w * h;
+    if frame == 0 {
+        return;
+    }
+    // The box around the lit pixels, as [first, last] columns and rows.
+    let mut columns = (u64::MAX, 0_u64);
+    let mut lines = (u64::MAX, 0_u64);
+    let mut at = 0_u64;
+    for run in rows {
+        let end = (at + u64::from(run.length)).min(frame);
+        if run.value > 0 && end > at {
+            let (first, last) = (at / w, (end - 1) / w);
+            lines = (lines.0.min(first), lines.1.max(last));
+            if first == last {
+                columns = (columns.0.min(at % w), columns.1.max((end - 1) % w));
+            } else {
+                columns = (0, w - 1);
+            }
+        }
+        at = end;
+    }
+    let mut emit = |value: u8, length: u64| {
+        let mut left = length;
+        while left > 0 {
+            let piece = left.min(u64::from(u32::MAX));
+            match out.last_mut() {
+                Some(last)
+                    if last.value == value
+                        && u64::from(last.length) + piece <= u64::from(u32::MAX) =>
+                {
+                    last.length += piece as u32;
+                }
+                _ => out.push(RleRun {
+                    value,
+                    length: piece as u32,
+                }),
+            }
+            left -= piece;
+        }
+    };
+    if lines.0 > lines.1 {
+        emit(0, frame);
+        return;
+    }
+    let box_w = columns.1 - columns.0 + 1;
+    let box_h = lines.1 - lines.0 + 1;
+    lit.clear();
+    lit.resize((box_w * box_h) as usize, 0);
+    let mut at = 0_u64;
+    for run in rows {
+        let end = (at + u64::from(run.length)).min(frame);
+        if run.value > 0 {
+            for position in at..end {
+                let (x, y) = (position % w, position / w);
+                lit[((y - lines.0) * box_w + (x - columns.0)) as usize] = run.value;
+            }
+        }
+        at = end;
+    }
+    // Row `r` of the turned frame is column `width - 1 - r` of the plate's,
+    // read from its first row to its last.
+    for r in 0..w {
+        let x = w - 1 - r;
+        if x < columns.0 || x > columns.1 {
+            emit(0, h);
+            continue;
+        }
+        emit(0, lines.0);
+        for y in lines.0..=lines.1 {
+            emit(lit[((y - lines.0) * box_w + (x - columns.0)) as usize], 1);
+        }
+        emit(0, h - 1 - lines.1);
     }
 }
 

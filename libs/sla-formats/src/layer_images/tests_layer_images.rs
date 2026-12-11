@@ -10,7 +10,8 @@ use sc_sl1cer::profile::{LayerSchedule, PackingMode, SliceProfile};
 use sc_sl1cer::raster::rle::RleRun;
 
 use super::{
-    Frames, PLACEHOLDER_GREY, lit_areas_mm2, lit_layer_count, lit_measures, write_layer_images,
+    Frames, PLACEHOLDER_GREY, lit_areas_mm2, lit_layer_count, lit_measures, turn_quarter,
+    write_layer_images,
 };
 use crate::raster_setup::RasterSetup;
 
@@ -40,6 +41,58 @@ fn rect(x: (f64, f64), y: (f64, f64)) -> Polygon {
         ]),
         Vec::new(),
     )
+}
+
+/// Every pixel of `runs`, one byte each.
+fn unpacked(runs: &[RleRun]) -> Vec<u8> {
+    runs.iter()
+        .flat_map(|run| std::iter::repeat_n(run.value, run.length as usize))
+        .collect()
+}
+
+/// `plate` (`width` x `height`) turned a quarter turn counter-clockwise, one
+/// pixel at a time: column `x`, row `y` goes to column `y`, row
+/// `width - 1 - x`.
+fn turned_by_hand(plate: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let mut out = vec![0; plate.len()];
+    for y in 0..height {
+        for x in 0..width {
+            out[(width - 1 - x) * height + y] = plate[y * width + x];
+        }
+    }
+    out
+}
+
+/// The quarter turn of a frame of runs moves every pixel as the hand-made
+/// one does, dark, full and scattered frames alike, and leaves no two
+/// neighbouring runs of one grey.
+#[test]
+fn the_quarter_turn_moves_every_pixel_as_by_hand() {
+    let mut seed = 0x9e37_79b9_u32;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    for (width, height) in [(1, 1), (7, 3), (3, 7), (24, 16), (31, 9)] {
+        for fill in 0..6 {
+            let mut plate = vec![0u8; width * height];
+            for value in plate.iter_mut() {
+                if fill > 0 && next() % 6 < fill {
+                    *value = (next() % 255 + 1) as u8;
+                }
+            }
+            let runs: Vec<RleRun> = plate
+                .iter()
+                .map(|&value| RleRun { value, length: 1 })
+                .collect();
+            let (mut lit, mut out) = (Vec::new(), Vec::new());
+            turn_quarter(&runs, width as u32, height as u32, &mut lit, &mut out);
+            assert_eq!(unpacked(&out), turned_by_hand(&plate, width, height));
+            assert!(out.windows(2).all(|pair| pair[0].value != pair[1].value));
+        }
+    }
 }
 
 /// A triangle, its corners counter-clockwise.
@@ -203,14 +256,8 @@ fn rotated_rasterization_matches_turn_ccw_on_nonsquare_plate() {
         ];
         let s = stack_of(polygons);
 
-        let raw_runs = super::layer_pixels(&s.layers()[0], &unturned);
-        let mut lit_buf = Vec::new();
-        let mut expected_runs = Vec::new();
-        crate::row_order::turn_ccw(raw_runs.runs(), 24, 16, &mut lit_buf, &mut expected_runs);
-        let mut expected = Vec::new();
-        for run in &expected_runs {
-            expected.extend(std::iter::repeat_n(run.value, run.length as usize));
-        }
+        let plate = unpacked(super::layer_pixels(&s.layers()[0], &unturned).runs());
+        let expected = turned_by_hand(&plate, 24, 16);
 
         let got = images(&s, &turned, 1);
         assert_eq!(got.len(), 1);
