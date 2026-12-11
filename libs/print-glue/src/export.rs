@@ -186,13 +186,17 @@ impl std::error::Error for UnexportableSlice {
 /// Measure the resin `contours` cure on `printer` with `aa_level`, under the
 /// raster an export of them rasterises with, and keep it with them: a later
 /// [`prepare_export`] of the same contours reads it at once (#115, #434).
+/// The perimeters of the same pixels are kept with it, for the window that
+/// shows each layer's peel (#240): one rasterisation gives both.
 /// Returns the volume, in cubic millimetres.
 pub fn measure_cured_resin(
     contours: &PlateContours,
     printer: &PrinterProfile,
     aa_level: AaLevel,
 ) -> f64 {
-    contours.lit_volume_mm3(&export_raster(contours, printer, aa_level))
+    let raster = export_raster(contours, printer, aa_level);
+    contours.lit_measures(&raster);
+    contours.lit_volume_mm3(&raster)
 }
 
 /// The raster an export of `contours` for `printer` with `aa_level` writes

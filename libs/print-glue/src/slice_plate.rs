@@ -28,7 +28,7 @@ use sc_sl1cer::{
     slice_scene_with_progress,
 };
 use sc_sla_formats::RasterSetup;
-use sc_sla_formats::layer_images::{LitMeasure, lit_measures};
+use sc_sla_formats::layer_images::{LitMeasure, lit_areas_mm2, lit_measures};
 use sc_sla_formats::z_aa::ZLayers;
 
 use crate::prepare::{UnsliceableSelection, adaptive_profile, slice_profile_for_selection};
@@ -261,8 +261,10 @@ pub struct PlateContours {
 struct LitAreas {
     raster: RasterSetup,
     areas_mm2: Arc<[f64]>,
-    /// Each layer's area with its perimeter, from the same pixels (#240).
-    measures: Arc<[LitMeasure]>,
+    /// Each layer's area with its perimeter, from the same pixels (#240),
+    /// once something asks for the perimeters: an export alone needs only
+    /// the areas, which take two thirds of the time.
+    measures: Option<Arc<[LitMeasure]>>,
 }
 
 impl PlateContours {
@@ -309,33 +311,51 @@ impl PlateContours {
     /// the same area, at a 30th of the time (Worm, 3536 layers on the M7 Pro:
     /// 329.944 ml in 0.9 s; with 4× anti-aliasing 329.942 ml in 26.6 s).
     pub fn lit_areas_mm2(&self, raster: &RasterSetup) -> Arc<[f64]> {
-        self.lit(raster, |known| Arc::clone(&known.areas_mm2))
+        self.lit(raster, false, |known| Arc::clone(&known.areas_mm2))
     }
 
     /// Return the area and the perimeter each layer lights on `raster`'s
     /// pixels (#240, #94), measured with [`Self::lit_areas_mm2`] and kept
     /// with it: the peel of each layer grows with them.
     pub fn lit_measures(&self, raster: &RasterSetup) -> Arc<[LitMeasure]> {
-        self.lit(raster, |known| Arc::clone(&known.measures))
+        self.lit(raster, true, |known| {
+            Arc::clone(known.measures.as_ref().expect("measured with perimeters"))
+        })
     }
 
     /// What `read` takes of the layers' lit areas on `raster`, measured
     /// the first time.
-    fn lit<T>(&self, raster: &RasterSetup, read: impl FnOnce(&LitAreas) -> T) -> T {
+    fn lit<T>(
+        &self,
+        raster: &RasterSetup,
+        perimeters: bool,
+        read: impl FnOnce(&LitAreas) -> T,
+    ) -> T {
         let raster = raster
             .clone()
             .with_panel_rotation(PanelRotation::None)
             .with_aa(AaLevel::Off)
             .with_z_layers(None);
         let mut lit = self.lit.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(known) = lit.as_ref().filter(|known| known.raster == raster) {
+        if let Some(known) = lit
+            .as_ref()
+            .filter(|known| known.raster == raster && (known.measures.is_some() || !perimeters))
+        {
             return read(known);
         }
-        let measures: Arc<[LitMeasure]> = lit_measures(&self.stack, &raster).into();
-        let known = LitAreas {
-            raster,
-            areas_mm2: measures.iter().map(|measure| measure.area_mm2).collect(),
-            measures,
+        let known = if perimeters {
+            let measures: Arc<[LitMeasure]> = lit_measures(&self.stack, &raster).into();
+            LitAreas {
+                raster,
+                areas_mm2: measures.iter().map(|measure| measure.area_mm2).collect(),
+                measures: Some(measures),
+            }
+        } else {
+            LitAreas {
+                areas_mm2: lit_areas_mm2(&self.stack, &raster).into(),
+                raster,
+                measures: None,
+            }
         };
         let value = read(&known);
         *lit = Some(known);
@@ -375,7 +395,10 @@ impl PlateContours {
             .map(|known| LitAreas {
                 raster: known.raster.clone(),
                 areas_mm2: known.areas_mm2[..kept.min(known.areas_mm2.len())].into(),
-                measures: known.measures[..kept.min(known.measures.len())].into(),
+                measures: known
+                    .measures
+                    .as_ref()
+                    .map(|measures| measures[..kept.min(measures.len())].into()),
             });
         Self {
             lit: Arc::new(Mutex::new(lit)),

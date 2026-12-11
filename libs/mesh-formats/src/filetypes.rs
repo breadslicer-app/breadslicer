@@ -27,6 +27,8 @@ pub enum MeshFileType {
     Ply,
     Amf,
     _3mf,
+    /// The lossy sibling of `.bread` (bread-format's crumb draft).
+    Crumb,
 }
 
 impl FromStr for MeshFileType {
@@ -43,6 +45,7 @@ impl FromStr for MeshFileType {
             "PLY" => Ok(MeshFileType::Ply),
             "AMF" => Ok(MeshFileType::Amf),
             "3MF" => Ok(MeshFileType::_3mf),
+            "CRUMB" => Ok(MeshFileType::Crumb),
             _ => Err(InvalidMeshFileType),
         }
     }
@@ -87,7 +90,9 @@ impl TryFrom<MeshFileType> for WriteFormat {
             MeshFileType::StlAscii => Ok(Self::StlAscii),
             MeshFileType::Obj => Ok(Self::Obj),
             MeshFileType::_3mf => Ok(Self::ThreeMf),
-            MeshFileType::Ply | MeshFileType::Amf => Err(UnsupportedWriteFormat(value)),
+            MeshFileType::Ply | MeshFileType::Amf | MeshFileType::Crumb => {
+                Err(UnsupportedWriteFormat(value))
+            }
         }
     }
 }
@@ -109,6 +114,7 @@ pub fn infer_mesh_file_format_from_extension(
         "ply" => Ok(MeshFileType::Ply),
         "amf" => Ok(MeshFileType::Amf),
         "3mf" => Ok(MeshFileType::_3mf),
+        "crumb" => Ok(MeshFileType::Crumb),
         _ => Err(InferFileTypeError::UnknownExtension {
             path: path.to_path_buf(),
         }),

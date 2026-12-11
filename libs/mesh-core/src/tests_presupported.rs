@@ -206,7 +206,9 @@ fn the_eigenvectors_of_a_symmetric_matrix_come_ascending() {
 fn pieces_fit_as_the_primitives_they_are() {
     let kind = |b: &Builder| {
         let points: Vec<V3> = b.vertices.iter().map(point).collect();
-        revolution_fit(&points).as_ref().and_then(primitive_kind)
+        revolution_fit(&points, false)
+            .as_ref()
+            .and_then(primitive_kind)
     };
     let mut b = Builder::default();
     b.frustum([0.0, 0.0], [0.0, 4.0], [0.5, 0.5], 8);
@@ -227,6 +229,37 @@ fn pieces_fit_as_the_primitives_they_are() {
     let mut b = Builder::default();
     b.cuboid([0.0, 0.0, 0.0], [3.0, 2.0, 1.0]);
     assert_eq!(kind(&b), None, "a box's corners are no rings");
+}
+
+/// A `.crumb` stores every vertex on a grid of 2^-7 mm. A slanted shaft's
+/// rings land up to half a step off their plane: they are found where their
+/// points are, not cut in two by fixed slots along the axis.
+#[test]
+fn a_shaft_stored_on_a_coarse_grid_still_fits_as_a_shaft() {
+    let mut b = Builder::default();
+    b.tube(
+        [0.3137, 0.1, 1.00685],
+        [1.4137, 0.90411, 4.0137],
+        [0.4, 0.4],
+        8,
+    );
+    let mesh = b.mesh();
+    assert!(!on_coarse_grid(&mesh));
+    let snapped: Vec<Vertex> = mesh
+        .vertices()
+        .iter()
+        .map(|v| Vertex::new(v.coords().map(|c| (c * 128.0).round() / 128.0)))
+        .collect();
+    let snapped = IndexedMesh::new(None, snapped, mesh.faces().to_vec());
+    assert!(on_coarse_grid(&snapped));
+    let points: Vec<V3> = snapped.vertices().iter().map(point).collect();
+    let fit = |on_grid| {
+        revolution_fit(&points, on_grid)
+            .as_ref()
+            .and_then(primitive_kind)
+    };
+    assert_eq!(fit(true), Some(Primitive::Cylinder));
+    assert_eq!(fit(false), None, "fixed slots cut its rings in two");
 }
 
 #[test]

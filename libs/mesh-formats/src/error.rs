@@ -29,6 +29,7 @@ use sc_3mf::error::{
 use sc_mesh_core::IndexedMeshBuildError;
 use sc_scene::{NodeId, SceneError};
 
+pub use crate::crumb::LoadCrumbError;
 use crate::filetypes::MeshFileType;
 
 // --- top-level: load -------------------------------------------------
@@ -42,6 +43,7 @@ pub enum LoadMeshError {
     Stl(LoadStlError),
     Obj(LoadObjError),
     ThreeMf(LoadThreeMfError),
+    Crumb(LoadCrumbError),
 }
 
 impl fmt::Display for LoadMeshError {
@@ -60,6 +62,7 @@ impl fmt::Display for LoadMeshError {
             Self::Stl(e) => write!(f, "{e}"),
             Self::Obj(e) => write!(f, "{e}"),
             Self::ThreeMf(e) => write!(f, "{e}"),
+            Self::Crumb(e) => write!(f, "{e}"),
         }
     }
 }
@@ -72,6 +75,7 @@ impl std::error::Error for LoadMeshError {
             Self::Stl(e) => Some(e),
             Self::Obj(e) => Some(e),
             Self::ThreeMf(e) => Some(e),
+            Self::Crumb(e) => Some(e),
             Self::FileTooLarge { .. } | Self::UnsupportedFormat(_) => None,
         }
     }
@@ -98,6 +102,12 @@ impl From<LoadStlError> for LoadMeshError {
 impl From<LoadObjError> for LoadMeshError {
     fn from(e: LoadObjError) -> Self {
         Self::Obj(e)
+    }
+}
+
+impl From<LoadCrumbError> for LoadMeshError {
+    fn from(e: LoadCrumbError) -> Self {
+        Self::Crumb(e)
     }
 }
 

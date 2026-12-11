@@ -8,6 +8,7 @@
 
 mod ascii_name;
 mod clean_name;
+pub mod crumb;
 pub mod error;
 pub mod filetypes;
 pub mod loader;

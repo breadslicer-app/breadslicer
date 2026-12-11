@@ -562,4 +562,85 @@ fn a_short_support_from_the_model_to_the_model_is_a_thin_rod() {
     let mut trunk = bar(2.0);
     trunk.end = End::Plate;
     assert_eq!(crate::route::mini_if_short(trunk.clone()), trunk);
+    assert!(crate::route::is_mini(&mini));
+    assert!(!crate::route::is_mini(&bar(2.0)), "as wide as its preset");
+}
+
+#[test]
+fn a_mini_support_is_never_longer_than_its_longest() {
+    // A heavy size: its two tips and twice its shaft add up to 14 mm, but
+    // a mini support is a stick of 5 mm at most.
+    let heavy = Profile {
+        tip: ProfileTip {
+            diameter_mm: 1.0,
+            length_mm: 4.0,
+        },
+        shaft_mm: 3.0,
+        ..small()
+    };
+    let bar = |length: f64| Support {
+        id: 0,
+        contact: Some(Contact {
+            at: [0.0, 0.0, 20.0],
+            normal: [0.0, 0.0, -1.0],
+            origin: Origin::Overhang,
+        }),
+        path: vec![[0.0, 0.0, 19.0], [0.0, 0.0, 20.0 - length]],
+        end: End::Model {
+            normal: [0.0, 0.0, 1.0],
+        },
+        profile: heavy,
+    };
+    let short = crate::route::mini_if_short(bar(4.5));
+    assert!(crate::route::is_mini(&short));
+    assert!(short.profile.shaft_mm < 1.2, "{:?}", short.profile);
+    for length in [5.5, 9.0, 13.0] {
+        assert_eq!(
+            crate::route::mini_if_short(bar(length)),
+            bar(length),
+            "{length}"
+        );
+    }
+}
+
+#[test]
+fn nothing_hangs_from_a_mini_support() {
+    let rules = crate::settings::SupportSettings::default().rules(0.05, 0.035);
+    let (mut p, mut t) = (Vec::new(), Vec::new());
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 30.0], [40.0, 10.0, 32.0]);
+    crate::tests_surface::boxy(&mut p, &mut t, [0.0, 0.0, 20.0], [40.0, 10.0, 26.0]);
+    let tree = bread_geometry::Tree::new(&p, &t);
+    let mut set = SupportSet {
+        raft: rules.raft,
+        ..SupportSet::default()
+    };
+    let profile = rules.profiles[1];
+    let mini = crate::route::mini_if_short(Support {
+        id: 0,
+        contact: Some(Contact {
+            at: [5.0, 5.0, 30.0],
+            normal: [0.0, 0.0, -1.0],
+            origin: Origin::Overhang,
+        }),
+        path: vec![[5.0, 5.0, 29.0], [5.0, 5.0, 26.0]],
+        end: End::Model {
+            normal: [0.0, 0.0, 1.0],
+        },
+        profile,
+    });
+    assert!(crate::route::is_mini(&mini));
+    let id = set.add(mini);
+    let mut router = crate::route::Router::new(&tree, &rules, [0.0, 0.0, 40.0, 10.0], &set);
+    for x in [5.5, 6.0, 7.0] {
+        let contact = Contact {
+            at: [x, 5.0, 30.0],
+            normal: [0.0, 0.0, -1.0],
+            origin: Origin::Overhang,
+        };
+        for mode in [crate::route::Mode::Auto, crate::route::Mode::Hang] {
+            if let Ok(s) = router.place(&set, &contact, &profile, mode) {
+                assert_ne!(s.end, End::Hung { from: id }, "{x} {mode:?}: {s:?}");
+            }
+        }
+    }
 }

@@ -1314,6 +1314,11 @@ msgstr "Archivos OBJ"
 
 #: src/wiring.rs
 msgctxt "FileDialog"
+msgid "Crumb files"
+msgstr "Archivos Crumb"
+
+#: src/wiring.rs
+msgctxt "FileDialog"
 msgid "STL files"
 msgstr "Archivos STL"
 

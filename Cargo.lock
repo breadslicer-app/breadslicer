@@ -920,6 +920,8 @@ dependencies = [
 name = "bread-sla-formats-uvtools"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "md-5",
  "png 0.18.1",
  "proptest",
@@ -6133,7 +6135,9 @@ version = "0.2.0"
 dependencies = [
  "any_ascii",
  "anyhow",
+ "crc32fast",
  "float-cmp 0.10.0",
+ "meshopt",
  "proptest",
  "rayon",
  "sc-3mf",
@@ -6142,6 +6146,7 @@ dependencies = [
  "sc-scene",
  "sc-scene-fixtures",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]

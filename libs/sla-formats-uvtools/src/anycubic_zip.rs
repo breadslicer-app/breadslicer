@@ -40,7 +40,7 @@
 //! - `calc_layer_volumes.data` and `scene.slice`: binary, little-endian, the
 //!   per-layer areas and outline figures and the material per slab.
 
-use std::io::{self, Write};
+use std::io;
 
 use sc_sl1cer::contour::ContourStack;
 use sc_sla_formats::layer_images::write_layer_images;
@@ -49,11 +49,9 @@ use sc_sla_formats::{
     PrinterFileSink, WriteFailure,
 };
 use serde::{Serialize, Serializer};
-use zip::ZipWriter;
-use zip::write::SimpleFileOptions;
-use zip::write::StreamWriter;
 
 use crate::layer_stats::{ContourStats, LayerStats, PixelRect};
+use crate::stream_zip::{Deflated, StreamZip};
 use crate::program::{
     ProgramSummary, StageSettings, mm_per_sec, round_away, round_display, round_height, slabs,
     uses_per_layer_list,
@@ -1048,13 +1046,6 @@ fn calc_layer_volumes_file(program: &PrintProgram, layers: &[LayerFigures]) -> V
     out
 }
 
-fn zip_failure(err: zip::result::ZipError) -> WriteFailure {
-    match err {
-        zip::result::ZipError::Io(err) => WriteFailure::Io(err),
-        other => WriteFailure::Io(io::Error::other(other)),
-    }
-}
-
 fn json_bytes(value: &impl Serialize) -> Result<Vec<u8>, WriteFailure> {
     serde_json::to_vec_pretty(value).map_err(|err| WriteFailure::Io(io::Error::other(err)))
 }
@@ -1097,45 +1088,24 @@ pub fn write_file(
     let slab_heights = slabs(program);
     let contour_stats: Vec<ContourStats> = stack.layers().iter().map(ContourStats::of).collect();
 
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    // Written as a stream, each entry followed by its data descriptor (flag
-    // 8), as the machine's own files are.
-    let mut zip = ZipWriter::new_stream(out);
-    let entry = |zip: &mut ZipWriter<StreamWriter<&mut dyn PrinterFileSink>>,
-                 name: &str,
-                 bytes: &[u8]|
-     -> Result<(), WriteFailure> {
-        zip.start_file(name, options).map_err(zip_failure)?;
-        zip.write_all(bytes)?;
-        Ok(())
-    };
-
+    // Each layer image is deflated on the thread that encodes it; only the
+    // writing stays in order.
+    let mut zip = StreamZip::new(io::BufWriter::with_capacity(1 << 20, out));
     for (index, preview) in [&small, &middle, &large].into_iter().enumerate() {
         let png = png_bytes(preview).map_err(|err| WriteFailure::Io(io::Error::other(err)))?;
-        entry(&mut zip, &preview_entry(index), &png)?;
+        zip.add(&preview_entry(index), &png)?;
     }
-    entry(
-        &mut zip,
+    zip.add(
         SETTINGS_FILE,
         &json_bytes(&settings_manifest(variant, program))?,
     )?;
-    entry(
-        &mut zip,
-        LAYERS_FILE,
-        &json_bytes(&layers_manifest(program))?,
-    )?;
-    entry(
-        &mut zip,
+    zip.add(LAYERS_FILE, &json_bytes(&layers_manifest(program))?)?;
+    zip.add(
         LCD_FUNCTION_FILE,
         &json_bytes(&lcd_function_manifest(program))?,
     )?;
-    entry(
-        &mut zip,
-        PRINT_INFO_FILE,
-        &json_bytes(&print_info_manifest(program))?,
-    )?;
-    entry(
-        &mut zip,
+    zip.add(PRINT_INFO_FILE, &json_bytes(&print_info_manifest(program))?)?;
+    zip.add(
         SOFTWARE_INFO_FILE,
         &json_bytes(&software_info_manifest(program))?,
     )?;
@@ -1145,9 +1115,12 @@ pub fn write_file(
         stack,
         &program.raster,
         pw0::DIMMEST_STORED,
-        |_, runs| (pw0::encode(runs), LayerStats::of(runs, width)),
-        |index, (image, stats): (Vec<u8>, LayerStats)| -> Result<(), WriteFailure> {
-            entry(&mut zip, &layer_entry(index), &image)?;
+        |_, runs| {
+            let image = Deflated::of(&pw0::encode(runs));
+            (image, LayerStats::of(runs, width))
+        },
+        |index, (image, stats): (io::Result<Deflated>, LayerStats)| -> Result<(), WriteFailure> {
+            zip.add_deflated(&layer_entry(index), &image?)?;
             let (thickness_mm, top_mm) = slab_heights.get(index).copied().unwrap_or_default();
             let contours = contour_stats.get(index).copied().unwrap_or_default();
             figures.push(LayerFigures {
@@ -1165,17 +1138,12 @@ pub fn write_file(
         },
     )?;
 
-    entry(
-        &mut zip,
+    zip.add(
         CALC_LAYER_VOLUMES_FILE,
         &calc_layer_volumes_file(program, &figures),
     )?;
-    entry(
-        &mut zip,
-        SCENE_FILE,
-        &scene_file(program, &display, &figures),
-    )?;
-    zip.finish().map_err(zip_failure)?;
+    zip.add(SCENE_FILE, &scene_file(program, &display, &figures))?;
+    zip.finish()?;
     Ok(())
 }
 

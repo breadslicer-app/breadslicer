@@ -85,6 +85,13 @@ pub struct ScanSettings {
     /// (mm), >= 0.
     pub hold_distance_mm: f64,
     pub hanging: HangingQuery,
+    /// Also return the starts joined in their layer to material resting on
+    /// the layer below (ledges, `Hanging::attached_below`). A caller that
+    /// leaves ledges to its overhang rule turns this off: a textured model
+    /// has tens of thousands of them, and each costs an anchor height. Free
+    /// starts come out the same either way (specks join only their own
+    /// kind).
+    pub ledges: bool,
 }
 
 /// What to learn about the part hanging from each free start.
@@ -286,7 +293,10 @@ pub fn scan(
         c,
     );
     let reach = Reach::new(hold, c);
-    let pending = sweep(mesh, &index, &reach, &wanted, h, c, &watch)?;
+    let mut pending = sweep(mesh, &index, &reach, &wanted, h, c, &watch)?;
+    if !settings.ledges {
+        pending.retain(|p| !p.attached);
+    }
 
     // Tiny starts close together become one.
     let specks: Vec<specks::Speck> = pending

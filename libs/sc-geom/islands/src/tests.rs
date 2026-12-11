@@ -145,6 +145,7 @@ fn settings() -> ScanSettings {
             section_heights_mm: vec![0.5],
             volume_enough_mm3: 1e12,
         },
+        ledges: true,
     }
 }
 
@@ -671,6 +672,7 @@ fn scan_timing() {
             section_heights_mm: vec![1.5],
             volume_enough_mm3: 1.0,
         },
+        ledges: true,
     };
     let scale = var("BREAD_ISLANDS_TIMING_SCALE", 1.0) as f32;
     let lift = std::env::var("BREAD_ISLANDS_TIMING_LIFT_MM")
@@ -749,4 +751,25 @@ fn read_stl(path: &str) -> Option<Soup> {
         .map(|t| [3 * t, 3 * t + 1, 3 * t + 2])
         .collect();
     Some((positions, triangles))
+}
+
+#[test]
+fn leaving_ledges_out_keeps_the_free_starts_as_they_were() {
+    // A ledge (layer 40) under a box hanging free over it.
+    let model = Model::default()
+        .cuboid([0.0; 3], [2.0, 2.0, 2.0])
+        .cuboid([0.0, 0.0, 2.0], [4.0, 2.0, 2.5])
+        .cuboid([0.0, 0.0, 3.5], [4.0, 2.0, 4.5]);
+    let all = model.scan_with(&settings());
+    assert!(all.iter().any(|s| s.hanging.attached_below));
+    let free = model.scan_with(&ScanSettings {
+        ledges: false,
+        ..settings()
+    });
+    let kept: Vec<_> = all
+        .into_iter()
+        .filter(|s| !s.hanging.attached_below)
+        .collect();
+    assert!(!kept.is_empty());
+    assert_eq!(free, kept);
 }

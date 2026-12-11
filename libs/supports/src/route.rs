@@ -612,12 +612,11 @@ fn stand_on_model(
     // Short model-to-model bars shrink to a mini support (`mini_if_short`),
     // so check clearance with the mini rod's radius when it qualifies.
     let total_len = distance(contact.at, tip_base) + hit.t;
-    let check_radius =
-        if total_len <= profile.tip.length_mm + foot.length_mm + 2.0 * profile.shaft_mm {
-            (profile.tip.diameter_mm / MINI_TIP_OF_ROD / 2.0).min(radius)
-        } else {
-            radius
-        };
+    let check_radius = if total_len <= mini_longest_mm(profile) {
+        (profile.tip.diameter_mm / MINI_TIP_OF_ROD / 2.0).min(radius)
+    } else {
+        radius
+    };
     // A rod as wide as the shaft cannot clear from a base the shaft already
     // runs into; only the thinner mini rod might.
     if shaft_blocked && check_radius >= radius {
@@ -644,9 +643,25 @@ fn stand_on_model(
 /// no tip as wide as its shaft.
 const MINI_TIP_OF_ROD: f64 = 0.9;
 
-/// A support from the model to the model short enough to be a mini support:
-/// no longer than its two tips and twice its shaft's width. A shaft of its
-/// own would be a stub shorter than it is wide between two cones.
+/// The longest a mini support may be (mm): it is a stick, nothing more,
+/// and past this a stick that thin is no support (Damian).
+pub const MINI_LONGEST_MM: f64 = 5.0;
+
+/// How long a support from the model to the model may be and still be a
+/// mini support: no longer than its two tips and twice its shaft's width
+/// (a shaft of its own would be a stub shorter than it is wide between two
+/// cones), and never past [`MINI_LONGEST_MM`].
+fn mini_longest_mm(p: &Profile) -> f64 {
+    (p.tip.length_mm + p.foot_tip().length_mm + 2.0 * p.shaft_mm).min(MINI_LONGEST_MM)
+}
+
+/// The length of a support from its contact down its path.
+fn reach_of(s: &Support, contact: &Contact) -> f64 {
+    distance(contact.at, s.path[0]) + s.path.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>()
+}
+
+/// A support from the model to the model short enough to be a mini support
+/// ([`mini_longest_mm`]).
 fn is_short_bar(s: &Support) -> bool {
     let Some(contact) = s.contact else {
         return false;
@@ -654,10 +669,20 @@ fn is_short_bar(s: &Support) -> bool {
     if !matches!(s.end, End::Model { .. }) {
         return false;
     }
-    let p = &s.profile;
-    let length = distance(contact.at, s.path[0])
-        + s.path.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
-    length <= p.tip.length_mm + p.foot_tip().length_mm + 2.0 * p.shaft_mm
+    reach_of(s, &contact) <= mini_longest_mm(&s.profile)
+}
+
+/// Whether `s` is a mini support: a stick from the model to the model, no
+/// wider than [`mini_if_short`] or a plug makes it and no longer than
+/// [`MINI_LONGEST_MM`]. Nothing hangs from a mini support, nothing joins
+/// it: it is one stick.
+pub fn is_mini(s: &Support) -> bool {
+    let Some(contact) = s.contact else {
+        return false;
+    };
+    matches!(s.end, End::Model { .. })
+        && s.profile.shaft_mm <= s.profile.tip.diameter_mm / MINI_TIP_OF_ROD + 1e-9
+        && reach_of(s, &contact) <= MINI_LONGEST_MM + 1e-6
 }
 
 /// `s` as a mini support when it is a short bar ([`is_short_bar`]): a thin
@@ -749,6 +774,10 @@ fn crevice_stick(r: &Router<'_>, contact: &Contact, profile: &Profile) -> Option
 /// tip could keep off and cures onto it anyway; in a wider one its middle
 /// keeps off the model. The gap must be air, as for any stick.
 fn crevice_plug(r: &Router<'_>, contact: &Contact, profile: &Profile, gap: f64) -> Option<Support> {
+    // A plug is a mini support: one stick, never past its longest.
+    if gap > MINI_LONGEST_MM {
+        return None;
+    }
     let middle = [contact.at[0], contact.at[1], contact.at[2] - gap / 2.0];
     if r.tree.inside(middle) {
         return None;
@@ -1057,6 +1086,7 @@ fn route_with_tip(
     // long as its host is far, so once one is found the farther are passed.
     let mut near: Vec<(f64, &Support)> = hosts
         .iter()
+        .filter(|host| !is_mini(host))
         .filter_map(|host| {
             let (lo, hi) = host
                 .path

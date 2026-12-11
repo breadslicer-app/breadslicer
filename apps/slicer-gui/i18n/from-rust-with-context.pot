@@ -1083,6 +1083,11 @@ msgctxt "FileDialog"
 msgid "OBJ files"
 msgstr ""
 
+#: src/wiring.rs
+msgctxt "FileDialog"
+msgid "Crumb files"
+msgstr ""
+
 #: src/import_notes.rs:130
 #, rust-format
 msgctxt "ImportNotes"

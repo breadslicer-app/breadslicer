@@ -81,6 +81,7 @@ pub mod qdt;
 pub mod read;
 mod resample;
 pub mod sl1;
+mod stream_zip;
 pub mod svgx;
 pub mod zcodex;
 

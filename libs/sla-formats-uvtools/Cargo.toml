@@ -26,6 +26,8 @@ png = "0.18.1"
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
+flate2.workspace = true
+crc32fast.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

@@ -152,6 +152,7 @@ const MIN_TIP_DIAMETER_MM: f64 = 0.15;
 /// piece that is a cone narrowing upward to a point, as a tip touches what
 /// it holds from below.
 pub fn support_tips(supports: &IndexedMesh) -> Vec<ImportedTip> {
+    let on_grid = on_coarse_grid(supports);
     let (piece_of_face, pieces) = edge_pieces(supports.faces());
     let (order, starts) = grouped(&piece_of_face, pieces);
     let mut tips: Vec<ImportedTip> = (0..pieces)
@@ -161,7 +162,7 @@ pub fn support_tips(supports: &IndexedMesh) -> Vec<ImportedTip> {
             if faces.is_empty() || faces.len() > MAX_FITTED_PIECE_FACES {
                 return None;
             }
-            let fit = revolution_fit(&vertices_of(supports, faces))?;
+            let fit = revolution_fit(&vertices_of(supports, faces), on_grid)?;
             if primitive_kind(&fit)? != Primitive::Cone {
                 return None;
             }
@@ -377,13 +378,32 @@ struct Fit {
 
 /// Points this far apart along the axis are on one ring, mm.
 const RING_STEP_MM: f64 = 0.02;
+/// On a mesh stored on a coarse grid (a `.crumb` at 2^-7 mm), a ring is
+/// found where its points are: they follow each other along the axis closer
+/// than this, mm. Fixed slots cut such a ring in two, its points moved up to
+/// half a grid step. Meshes off any coarse grid keep the fixed slots.
+const RING_GAP_MM: f64 = 0.01;
+/// A grid this fine or finer moves a point too little to matter, mm.
+const FINEST_COARSE_GRID_MM: f64 = 1.0 / 512.0;
+
+/// Whether every vertex of `mesh` lies on a power-of-two grid of
+/// [`FINEST_COARSE_GRID_MM`] or coarser, as a `.crumb` stores them.
+pub(crate) fn on_coarse_grid(mesh: &IndexedMesh) -> bool {
+    let per_mm = 1.0 / FINEST_COARSE_GRID_MM;
+    !mesh.vertices().is_empty()
+        && mesh.vertices().iter().all(|v| {
+            v.coords()
+                .iter()
+                .all(|&c| (f64::from(c) * per_mm).fract() == 0.0)
+        })
+}
 /// A ring has this many vertices or more: a box's 4 corners at one height are
 /// equally far from its axis too, and are not a ring.
 const RING_MIN_POINTS: usize = 6;
 
 /// The surface of revolution about the longest or the shortest axis of the
 /// points that fits them best.
-fn revolution_fit(points: &[V3]) -> Option<Fit> {
+fn revolution_fit(points: &[V3], on_grid: bool) -> Option<Fit> {
     let n = points.len();
     if n == 0 {
         return None;
@@ -426,18 +446,23 @@ fn revolution_fit(points: &[V3]) -> Option<Fit> {
         if kept.is_empty() {
             continue;
         }
-        let mut by_ring: Vec<(i64, usize)> = kept
-            .iter()
-            .map(|&i| ((t[i] / RING_STEP_MM).round() as i64, i))
-            .collect();
-        by_ring.sort_unstable();
+        let mut by_ring: Vec<(f64, usize)> = kept.iter().map(|&i| (t[i], i)).collect();
+        by_ring.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        let slot = |t: f64| (t / RING_STEP_MM).round();
         let mut on_rings = 0usize;
         let mut rings = 0usize;
         let mut deviations = Vec::new();
         let mut start = 0;
         while start < by_ring.len() {
             let mut end = start + 1;
-            while end < by_ring.len() && by_ring[end].0 == by_ring[start].0 {
+            while end < by_ring.len()
+                && if on_grid {
+                    by_ring[end].0 - by_ring[end - 1].0 <= RING_GAP_MM
+                        && by_ring[end].0 - by_ring[start].0 <= RING_STEP_MM
+                } else {
+                    slot(by_ring[end].0) == slot(by_ring[start].0)
+                }
+            {
                 end += 1;
             }
             if end - start >= RING_MIN_POINTS {
@@ -814,6 +839,7 @@ fn piece_area_volume(mesh: &IndexedMesh, faces: &[u32]) -> (f64, f64) {
 
 /// Sorts the shells of `mesh` and their pieces.
 fn sort(mesh: &IndexedMesh, shells: &FaceShells) -> Sorted {
+    let on_grid = on_coarse_grid(mesh);
     let nb = shells.count() as usize;
     let m = measure_shells(mesh, shells);
     let avol: Vec<f64> = m.iter().map(|s| s.volume.abs()).collect();
@@ -896,7 +922,7 @@ fn sort(mesh: &IndexedMesh, shells: &FaceShells) -> Sorted {
                 return None;
             }
             let points = vertices_of(mesh, &order[starts[p]..starts[p + 1]]);
-            let fit = revolution_fit(&points)?;
+            let fit = revolution_fit(&points, on_grid)?;
             primitive_kind(&fit).map(|kind| (kind, fit))
         })
         .collect();
@@ -1100,7 +1126,7 @@ fn sort(mesh: &IndexedMesh, shells: &FaceShells) -> Sorted {
                 .filter(move |&p| p != main && piece_faces(p) as f64 <= limit)
                 .filter(|&p| {
                     let faces = &order[starts[p]..starts[p + 1]];
-                    let kind = revolution_fit(&vertices_of(mesh, faces))
+                    let kind = revolution_fit(&vertices_of(mesh, faces), on_grid)
                         .as_ref()
                         .and_then(primitive_kind);
                     let (area, volume) = piece_area_volume(mesh, faces);

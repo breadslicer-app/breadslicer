@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-//! Manual measure of the pre-supported classifier (#258) on real files.
+//! Manual measure of the pre-supported classifier (#258) on real files
+//! (STL or `.crumb`).
 //!
 //! `PRESUPPORTED_CORPUS` names a list, one `name|path` per line; a line whose
 //! name ends in `--unsupported` is the twin without supports of the file
@@ -38,7 +39,12 @@ fn first_mesh(scene: &Scene) -> Option<IndexedMesh> {
 
 fn read(path: &str) -> Option<IndexedMesh> {
     let file = std::fs::File::open(path).ok()?;
-    let (mut scene, _) = read_stl(&mut std::io::BufReader::new(file)).ok()?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut scene = if path.ends_with(".crumb") {
+        sc_mesh_formats::crumb::read_crumb(&mut reader).ok()?
+    } else {
+        read_stl(&mut reader).ok()?.0
+    };
     drop_scene_duplicate_faces(&mut scene);
     first_mesh(&scene)
 }
