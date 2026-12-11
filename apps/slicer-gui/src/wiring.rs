@@ -687,7 +687,7 @@ fn remember_projection(prefs: &PreferencesBus, orthographic: bool) {
 
 /// The extensions of the models the app imports: every one it opens but the
 /// project's.
-const MODEL_EXTENSIONS: &[&str] = &["stl", "stla", "stlb", "obj", "3mf"];
+const MODEL_EXTENSIONS: &[&str] = &["stl", "stla", "stlb", "obj", "3mf", "crumb"];
 
 async fn pick_mesh_file(
     dialog: rfd::AsyncFileDialog,
@@ -756,6 +756,7 @@ fn open_dialog(
         })
         .add_filter(ctr!("FileDialog", "3MF files").to_string(), &["3mf"])
         .add_filter(ctr!("FileDialog", "OBJ files").to_string(), &["obj"])
+        .add_filter(ctr!("FileDialog", "Crumb files").to_string(), &["crumb"])
         .add_filter(
             ctr!("FileDialog", "STL files").to_string(),
             &["stl", "stla", "stlb"],

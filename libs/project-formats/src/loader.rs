@@ -36,7 +36,7 @@ use crate::progress_reader::ProgressReader;
 use crate::read::{LoadedProject, read_project_with_progress};
 
 pub const SUPPORTED_SCENE_FILE_EXTENSIONS: &[&str] =
-    &["bread", "3mf", "obj", "stl", "stla", "stlb", "lys"];
+    &["bread", "3mf", "obj", "stl", "stla", "stlb", "lys", "crumb"];
 
 /// Returns whether `path`'s extension is in
 /// [`SUPPORTED_SCENE_FILE_EXTENSIONS`], matching case-insensitively.

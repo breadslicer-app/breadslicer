@@ -94,6 +94,7 @@ where
             warnings.extend(threemf_warnings.into_iter().map(LoadMeshWarning::ThreeMf));
             graph
         }
+        MeshFileType::Crumb => crate::crumb::read_crumb(reader)?,
         other => return Err(LoadMeshError::UnsupportedFormat(other)),
     };
     if let Some(warning) = scene_shared_vertices_warning(&graph) {

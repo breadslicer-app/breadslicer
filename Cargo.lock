@@ -6135,7 +6135,9 @@ version = "0.2.0"
 dependencies = [
  "any_ascii",
  "anyhow",
+ "crc32fast",
  "float-cmp 0.10.0",
+ "meshopt",
  "proptest",
  "rayon",
  "sc-3mf",
@@ -6144,6 +6146,7 @@ dependencies = [
  "sc-scene",
  "sc-scene-fixtures",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]
