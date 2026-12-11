@@ -142,6 +142,8 @@ fn find_islands(positions: &[[f32; 3]], triangles: &[[u32; 3]], rules: &Rules) -
             section_heights_mm: heights,
             volume_enough_mm3: enough.max(1.0),
         },
+        // Ledges are the overhang rule's (see `place::island_candidates`).
+        ledges: false,
     };
     bread_islands::scan(positions, triangles, &settings, &ScanControl::default())
         .unwrap_or_default()
