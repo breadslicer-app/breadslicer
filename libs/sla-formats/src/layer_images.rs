@@ -18,7 +18,9 @@
 //! UVtools writes the layers its own tools add.
 
 use rayon::prelude::*;
-use sc_print_primitives::{Mirror, PanelRotation};
+use std::cell::RefCell;
+
+use sc_print_primitives::{AaLevel, Mirror, PanelRotation};
 use sc_sl1cer::contour::{ContourLayer, ContourStack};
 use sc_sl1cer::raster::pixel_map::PixelMap;
 use sc_sl1cer::raster::rasterize_layer;
@@ -251,28 +253,51 @@ pub fn layer_pixels(layer: &ContourLayer, raster: &RasterSetup) -> LayerRaster {
 struct Frames<'a> {
     layers: &'a [ContourLayer],
     raster: &'a RasterSetup,
-    /// Projection straight into the stored panel frame (already rotated
-    /// when `raster.panel_rotation()` is [`PanelRotation::Ccw90`]).
+    /// The projection the layers are rasterised with: straight into the
+    /// stored panel frame, or the plate's frame when the rows are turned
+    /// afterwards (`turn`).
     pixel_map: PixelMap,
+    /// Whether the rasterised rows are turned a quarter turn before they
+    /// reach the codec.
+    turn: bool,
+    /// The panel frame, as stored.
     width: u32,
     height: u32,
     dimmest_stored: u8,
 }
 
+thread_local! {
+    /// The buffers a turn reuses from layer to layer on one core.
+    static TURN_BUFFERS: RefCell<(Vec<u8>, Vec<RleRun>)> = RefCell::default();
+}
+
 impl<'a> Frames<'a> {
+    /// On a panel turned [`PanelRotation::Ccw90`], a layer without any
+    /// anti-aliasing is rasterised straight into the turned frame: the same
+    /// pixels, faster. With anti-aliasing (or Z anti-aliasing) the
+    /// sub-samples run along the plate's rows, so the layer is rasterised in
+    /// the plate's frame and its rows are turned: the greys the layer view
+    /// shows are the file's own (#929).
     fn new(layers: &'a [ContourLayer], raster: &'a RasterSetup, dimmest_stored: u8) -> Self {
-        let base_map = plate_pixel_map(raster);
-        let pixel_map = match raster.panel_rotation() {
-            PanelRotation::None => base_map,
-            PanelRotation::Ccw90 => base_map.rotated_ccw90(),
+        let plate_map = plate_pixel_map(raster);
+        let plate = *raster.pixel_resolution();
+        let smoothed = raster.aa() != AaLevel::Off || raster.z_layers().is_some();
+        let (pixel_map, turn, width, height) = match raster.panel_rotation() {
+            PanelRotation::None => (plate_map, false, plate.x(), plate.y()),
+            PanelRotation::Ccw90 if smoothed => (plate_map, true, plate.y(), plate.x()),
+            PanelRotation::Ccw90 => {
+                let turned = plate_map.rotated_ccw90();
+                let panel = turned.pixel_resolution();
+                (turned, false, panel.x(), panel.y())
+            }
         };
-        let panel_res = pixel_map.pixel_resolution();
         Self {
             layers,
             raster,
             pixel_map,
-            width: panel_res.x(),
-            height: panel_res.y(),
+            turn,
+            width,
+            height,
             dimmest_stored: dimmest_stored.max(1),
         }
     }
@@ -291,7 +316,18 @@ impl<'a> Frames<'a> {
             .z_layers()
             .and_then(|z| z.compose(index, pixels.runs(), &self.pixel_map, self.raster));
         let rows = composed.as_deref().unwrap_or(pixels.runs());
-        use_rows(rows)
+        if !self.turn {
+            return use_rows(rows);
+        }
+        // Taken out, not borrowed: a dark layer's placeholder turns another
+        // layer from inside `use_rows`.
+        let (mut lit, mut turned) = TURN_BUFFERS.with_borrow_mut(std::mem::take);
+        // The plate's frame is the panel's turned back: as wide as the panel
+        // is tall.
+        turn_quarter(rows, self.height, self.width, &mut lit, &mut turned);
+        let out = use_rows(&turned);
+        TURN_BUFFERS.with_borrow_mut(|buffers| *buffers = (lit, turned));
+        out
     }
 
     /// Where in `rows` the first fully lit pixel sits, or failing one
@@ -326,6 +362,96 @@ impl<'a> Frames<'a> {
             .or_else(|| nearest(&mut (index + 1..self.layers.len())))
             .unwrap_or(centre);
         placeholder_frame(pixels, at.min(pixels.saturating_sub(1)))
+    }
+}
+
+/// `rows`, a frame `width` pixels wide and `height` tall, turned a quarter
+/// turn counter-clockwise into `out`: `height` pixels wide and `width` tall,
+/// the pixel at column `x`, row `y` going to column `y`, row
+/// `width - 1 - x`. Only the box around the lit pixels is unpacked, into
+/// `lit`, so a mostly dark frame stays cheap; equal neighbours come out as
+/// one run.
+fn turn_quarter(
+    rows: &[RleRun],
+    width: u32,
+    height: u32,
+    lit: &mut Vec<u8>,
+    out: &mut Vec<RleRun>,
+) {
+    out.clear();
+    let (w, h) = (u64::from(width), u64::from(height));
+    let frame = w * h;
+    if frame == 0 {
+        return;
+    }
+    // The box around the lit pixels, as [first, last] columns and rows.
+    let mut columns = (u64::MAX, 0_u64);
+    let mut lines = (u64::MAX, 0_u64);
+    let mut at = 0_u64;
+    for run in rows {
+        let end = (at + u64::from(run.length)).min(frame);
+        if run.value > 0 && end > at {
+            let (first, last) = (at / w, (end - 1) / w);
+            lines = (lines.0.min(first), lines.1.max(last));
+            if first == last {
+                columns = (columns.0.min(at % w), columns.1.max((end - 1) % w));
+            } else {
+                columns = (0, w - 1);
+            }
+        }
+        at = end;
+    }
+    let mut emit = |value: u8, length: u64| {
+        let mut left = length;
+        while left > 0 {
+            let piece = left.min(u64::from(u32::MAX));
+            match out.last_mut() {
+                Some(last)
+                    if last.value == value
+                        && u64::from(last.length) + piece <= u64::from(u32::MAX) =>
+                {
+                    last.length += piece as u32;
+                }
+                _ => out.push(RleRun {
+                    value,
+                    length: piece as u32,
+                }),
+            }
+            left -= piece;
+        }
+    };
+    if lines.0 > lines.1 {
+        emit(0, frame);
+        return;
+    }
+    let box_w = columns.1 - columns.0 + 1;
+    let box_h = lines.1 - lines.0 + 1;
+    lit.clear();
+    lit.resize((box_w * box_h) as usize, 0);
+    let mut at = 0_u64;
+    for run in rows {
+        let end = (at + u64::from(run.length)).min(frame);
+        if run.value > 0 {
+            for position in at..end {
+                let (x, y) = (position % w, position / w);
+                lit[((y - lines.0) * box_w + (x - columns.0)) as usize] = run.value;
+            }
+        }
+        at = end;
+    }
+    // Row `r` of the turned frame is column `width - 1 - r` of the plate's,
+    // read from its first row to its last.
+    for r in 0..w {
+        let x = w - 1 - r;
+        if x < columns.0 || x > columns.1 {
+            emit(0, h);
+            continue;
+        }
+        emit(0, lines.0);
+        for y in lines.0..=lines.1 {
+            emit(lit[((y - lines.0) * box_w + (x - columns.0)) as usize], 1);
+        }
+        emit(0, h - 1 - lines.1);
     }
 }
 
