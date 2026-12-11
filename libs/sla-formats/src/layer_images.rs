@@ -130,8 +130,10 @@ pub fn lit_areas_mm2(stack: &ContourStack, raster: &RasterSetup) -> Vec<f64> {
     let pixel_map = plate_pixel_map(raster);
     let plate = raster.build_volume();
     let res = raster.pixel_resolution();
-    let pixel_mm2 = plate.x().value() / f64::from(res.x().max(1))
-        * (plate.y().value() / f64::from(res.y().max(1)));
+    let pixel_mm = [
+        plate.x().value() / f64::from(res.x().max(1)),
+        plate.y().value() / f64::from(res.y().max(1)),
+    ];
     layers
         .par_iter()
         .map(|layer| {
@@ -144,7 +146,9 @@ pub fn lit_areas_mm2(stack: &ContourStack, raster: &RasterSetup) -> Vec<f64> {
                 .iter()
                 .map(|run| u64::from(run.value) * u64::from(run.length))
                 .sum();
-            grey as f64 / f64::from(u8::MAX) * pixel_mm2
+            // In the order [`lit_measures`] counts, so both give the same
+            // area to the last bit.
+            grey as f64 / f64::from(u8::MAX) * pixel_mm[0] * pixel_mm[1]
         })
         .collect()
 }
