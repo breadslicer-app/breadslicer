@@ -358,6 +358,10 @@ impl SupportSession {
         if n == h {
             return Err(EditError::NothingThere);
         }
+        // Nothing joins a mini support: it is one stick.
+        if crate::route::is_mini(host_s) {
+            return Err(EditError::CannotAttach(AddNote::HostsFull));
+        }
         let tip_base = s.path[0];
         // The point of the host a 45° span from the tip's base reaches nearest.
         let total = host_s.path_length();

@@ -881,6 +881,10 @@ pub fn brace(
                 let Some(s) = set.supports.iter_mut().find(|s| s.id == id) else {
                     continue;
                 };
+                // A mini support stays a stick.
+                if !tip && crate::route::is_mini(s) {
+                    continue;
+                }
                 let most = if tip { MOST_TIP_WIDENED } else { MOST_WIDENED };
                 let mut grow = work.cbrt().min(most / *f);
                 if tip {
