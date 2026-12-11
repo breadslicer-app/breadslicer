@@ -21,8 +21,8 @@ use rayon::prelude::*;
 
 use super::{
     ImportedTip, LINK_SLACK_MM, MAX_FITTED_PIECE_FACES, MIN_TIP_DIAMETER_MM, Primitive,
-    RAFT_MAX_HEIGHT_MM, Segment, dot, edge_pieces, grouped, link_pairs, norm, primitive_kind,
-    revolution_fit, scale, sub, vertices_of,
+    RAFT_MAX_HEIGHT_MM, Segment, dot, edge_pieces, grouped, link_pairs, norm, on_coarse_grid,
+    primitive_kind, revolution_fit, scale, sub, vertices_of,
 };
 use crate::indexed_mesh::IndexedMesh;
 
@@ -60,6 +60,7 @@ const RISE_MM: f64 = 0.3;
 /// Every support of `supports`, a mesh of imported supports, followed from
 /// its contact tip down (#261). Tips as [`super::support_tips`] reads them.
 pub fn support_routes(supports: &IndexedMesh) -> Vec<ImportedRoute> {
+    let on_grid = on_coarse_grid(supports);
     let (piece_of_face, pieces) = edge_pieces(supports.faces());
     let (order, starts) = grouped(&piece_of_face, pieces);
     let fitted: Vec<(Primitive, Segment)> = (0..pieces)
@@ -69,7 +70,7 @@ pub fn support_routes(supports: &IndexedMesh) -> Vec<ImportedRoute> {
             if faces.is_empty() || faces.len() > MAX_FITTED_PIECE_FACES {
                 return None;
             }
-            let fit = revolution_fit(&vertices_of(supports, faces))?;
+            let fit = revolution_fit(&vertices_of(supports, faces), on_grid)?;
             let kind = primitive_kind(&fit)?;
             Some((kind, Segment::of(kind, &fit)))
         })
