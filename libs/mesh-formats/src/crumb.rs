@@ -511,7 +511,7 @@ fn decode_part(payload: &[u8]) -> Result<Part> {
     }
     let flat: Vec<u32> = meshopt::decode_index_buffer(index, 3 * nt)
         .map_err(|_| LoadCrumbError::Malformed("a part's triangle list does not decode"))?;
-    let triangles: Vec<[u32; 3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let triangles: Vec<[u32; 3]> = flat.as_chunks::<3>().0.to_vec();
     let mut used = vec![false; nv];
     for t in &triangles {
         if t.iter().any(|&i| i as usize >= nv) {

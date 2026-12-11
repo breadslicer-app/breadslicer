@@ -227,7 +227,7 @@ fn ordered(name: &str, coords: &[[i32; 3]], triangles: &[[u32; 3]]) -> Part {
         name: Some(name.to_owned()),
         step: -7,
         coords: out,
-        triangles: stored.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+        triangles: stored.as_chunks::<3>().0.to_vec(),
     }
 }
 
@@ -270,7 +270,7 @@ fn parts_come_back_as_they_were_written() {
     assert_eq!(read, parts);
     // Step -7: 1280 grid units are 10 mm.
     let mm = read[0].positions();
-    assert!(mm.iter().any(|p| *p == [10.0, 10.0, 2.0]));
+    assert!(mm.contains(&[10.0, 10.0, 2.0]));
 }
 
 #[test]
