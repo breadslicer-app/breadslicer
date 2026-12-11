@@ -502,7 +502,7 @@ impl MeshPipeline {
                     ..depth_tested.clone()
                 }),
                 multisample,
-                fragment: Some(blended("fs_overlay")),
+                fragment: Some(blended("fs_stress")),
                 multiview_mask: None,
                 cache: None,
             })
