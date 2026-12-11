@@ -7754,8 +7754,8 @@ impl SupportRun {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
-        ui.set_stress_reinforcing(false);
         let Some(plan) = plan else {
+            ui.set_stress_reinforcing(false);
             return;
         };
         no_help.borrow_mut().extend(plan.no_help.iter().cloned());
@@ -7764,6 +7764,7 @@ impl SupportRun {
             .iter()
             .any(|key| !in_force.iter().any(|drawn| session_key(drawn) == *key))
         {
+            ui.set_stress_reinforcing(false);
             self.show_status(ctr!(
                 "SupportDialog",
                 "The supports changed while they were reinforced; nothing was changed."
@@ -7789,6 +7790,7 @@ impl SupportRun {
             plan.rounds, plan.left
         ));
         if jobs.is_empty() {
+            ui.set_stress_reinforcing(false);
             self.show_status(ctr!(
                 "SupportDialog",
                 "Nothing to reinforce: the weak spots are braces, take more of the pull when wider, or would touch the model."
@@ -7815,16 +7817,25 @@ impl SupportRun {
             )
             .into()
         });
-        let _ = self.launch_edit(
-            &ui,
-            sets,
-            Vec::new(),
-            jobs,
-            HandTool::Remove,
-            AddOptions::default(),
-            None,
-            None,
-        );
+        // Keep the Forces card visible with a recalculating indicator across
+        // the support mesh edit and the follow-up re-slice / frame check.
+        ui.set_stress_recalculating(true);
+        ui.set_stress_reinforcing(false);
+        if self
+            .launch_edit(
+                &ui,
+                sets,
+                Vec::new(),
+                jobs,
+                HandTool::Remove,
+                AddOptions::default(),
+                None,
+                None,
+            )
+            .is_err()
+        {
+            ui.set_stress_recalculating(false);
+        }
     }
 
     fn start_gesture(

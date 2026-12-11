@@ -20,7 +20,7 @@ use std::num::NonZeroU64;
 
 use slint::wgpu_30::wgpu;
 
-use super::super::device_ops::scoped;
+use super::super::device_ops::{scoped, scoped_in_parallel};
 use super::super::gizmo_buffers::GizmoBuffers;
 use super::super::gizmo_entries::{GIZMO_DRAW_ENTRY_SIZE, GizmoUniformsGpu};
 use super::super::{DEPTH_FORMAT, SAMPLE_COUNT, TEXTURE_FORMAT};
@@ -56,10 +56,10 @@ impl GizmoPipeline {
         device: &wgpu::Device,
         buffers: &GizmoBuffers,
     ) -> Result<Self, wgpu::Error> {
-        scoped(device, || Self::create_unscoped(device, buffers))
+        scoped(device, || Self::create_unscoped(device, buffers)).and_then(|built| built)
     }
 
-    fn create_unscoped(device: &wgpu::Device, buffers: &GizmoBuffers) -> Self {
+    fn create_unscoped(device: &wgpu::Device, buffers: &GizmoBuffers) -> Result<Self, wgpu::Error> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-viewer gizmo shader"),
             source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(GIZMO_SHADER_SOURCE)),
@@ -163,17 +163,23 @@ impl GizmoPipeline {
             })
         };
 
-        let halo_pipeline = make_pipeline(
-            "mesh-viewer gizmo halo pipeline",
-            Some(wgpu::Face::Back),
-            false,
-        );
-        let core_pipeline = make_pipeline(
-            "mesh-viewer gizmo core pipeline",
-            Some(wgpu::Face::Back),
-            true,
-        );
-        let flat_pipeline = make_pipeline("mesh-viewer gizmo flat pipeline", None, false);
+        let halo_pipeline = || {
+            make_pipeline(
+                "mesh-viewer gizmo halo pipeline",
+                Some(wgpu::Face::Back),
+                false,
+            )
+        };
+        let core_pipeline = || {
+            make_pipeline(
+                "mesh-viewer gizmo core pipeline",
+                Some(wgpu::Face::Back),
+                true,
+            )
+        };
+        let flat_pipeline = || make_pipeline("mesh-viewer gizmo flat pipeline", None, false);
+        let [halo_pipeline, core_pipeline, flat_pipeline] =
+            scoped_in_parallel(device, [&halo_pipeline, &core_pipeline, &flat_pipeline])?;
 
         let uniforms_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-viewer gizmo uniforms bg"),
@@ -192,13 +198,13 @@ impl GizmoPipeline {
             }],
         });
 
-        Self {
+        Ok(Self {
             halo_pipeline,
             core_pipeline,
             flat_pipeline,
             uniforms_bind_group,
             entries_bind_group,
-        }
+        })
     }
 }
 

@@ -24,7 +24,6 @@ use crate::autosave_store::{AutosaveStore, OrphanRun};
 use crate::clipboard::{Clipboard, clipboard_from_document_selection};
 use crate::cut_run::CutRun;
 use crate::default_envelope::DefaultEnvelope;
-use crate::support_run::SupportRun;
 use crate::error_dialog::{ErrorTexts, InfoTexts, RecoveryChoice};
 use crate::graphics_status::GraphicsUnavailable;
 use crate::hollow_run::HollowRun;
@@ -49,6 +48,7 @@ use crate::slice_panel::SlicePanelBridge;
 use crate::slice_run::SliceRun;
 use crate::split_bodies::SplitBodies;
 use crate::start_dialog::{Recovery, StartDialog};
+use crate::support_run::SupportRun;
 use crate::ui_language::UiLanguage;
 use crate::viewport::ViewportController;
 use crate::window_prefs::{WindowPreferences, restore_panels};
@@ -753,14 +753,18 @@ impl AppState {
         crate::startup_timing::mark("window menus, autosave and events");
 
         crate::window_chrome::wire(&ui);
+        // Open at a share of the monitor from the very first frame when the
+        // platform can report its size ahead of `show()`.
+        let fitted = crate::window_placement::fit_before_show(&ui);
         ui.show()?;
         crate::startup_timing::mark("window show");
         crate::window_chrome::after_show(&ui);
         // The winit window only exists once shown; set the taskbar icon here so
         // the live window matches the executable resource.
         crate::window_icon::apply(ui.window());
-        // Open at a share of the monitor, not the 600 x 400 floor.
-        crate::window_placement::fit_to_screen(&ui);
+        if !fitted {
+            crate::window_placement::fit_to_screen(&ui);
+        }
         crate::startup_timing::mark("window icon and placement");
         self.main_windows.borrow_mut().insert(
             id,
@@ -1393,7 +1397,9 @@ impl AppState {
         // Group with two models or more, Ungroup with a group among them.
         let (group, ungroup) = wired.controller.group_offers();
         wired.window.set_context_can_group(flags.can_copy && group);
-        wired.window.set_context_can_ungroup(flags.can_copy && ungroup);
+        wired
+            .window
+            .set_context_can_ungroup(flags.can_copy && ungroup);
         wired.window.invoke_show_context_menu(
             x,
             y,
@@ -3054,7 +3060,10 @@ mod subscribe_window_preferences_tests {
             crate::breadcrumbs::start(crate::VERSION, crate::diagnostics::commit());
             let subscribed = subscribed_window();
             let _card = test_card(&subscribed);
-            subscribed.window.show().expect("the headless platform shows it");
+            subscribed
+                .window
+                .show()
+                .expect("the headless platform shows it");
             let prefs = subscribed.window.global::<crate::Prefs>();
             prefs.invoke_diagnostic_log_changed(true);
             let window = subscribed.window.window();
@@ -4825,10 +4834,7 @@ mod window_wiring_tests {
             }
             let document = controller.document();
             document.install_graph(graph.clone(), PathBuf::from("cubes.stl"));
-            let run = app.main_windows.borrow()[&id]
-                ._drivers
-                ._support_run
-                .clone();
+            let run = app.main_windows.borrow()[&id]._drivers._support_run.clone();
             run.make_supports_for_test(&graph);
             controller.set_section(WorkspaceSection::Transform);
             controller.set_viewport_for_test(800.0, 600.0);
@@ -5568,10 +5574,7 @@ mod window_wiring_tests {
             let (arrange, supports) = {
                 let windows = app.main_windows.borrow();
                 let drivers = &windows[&id]._drivers;
-                (
-                    drivers._arrange_run.clone(),
-                    drivers._support_run.clone(),
-                )
+                (drivers._arrange_run.clone(), drivers._support_run.clone())
             };
             // `BREADSLICER_ONE_RAFT_BOX=0` leaves one raft for all off.
             let one_raft = std::env::var("BREADSLICER_ONE_RAFT_BOX").map_or(true, |v| v != "0");
@@ -5931,10 +5934,7 @@ mod window_wiring_tests {
             drag("opened");
             // Supports made again for every model, with Miniatures (#561).
             if std::env::var_os("BREADSLICER_ARRANGE_GENERATE").is_some() {
-                let run = app.main_windows.borrow()[&id]
-                    ._drivers
-                    ._support_run
-                    .clone();
+                let run = app.main_windows.borrow()[&id]._drivers._support_run.clone();
                 let started = Instant::now();
                 run.generate_now(sc_geom::supports::SupportSettings {
                     preset: Some(sc_geom::supports::zone_presets::miniatures()),

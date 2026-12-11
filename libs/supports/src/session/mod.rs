@@ -257,6 +257,13 @@ pub fn narrowest_tip_mm(pitch: [f64; 2]) -> f64 {
     MIN_TIP_PIXELS * pitch[0].max(pitch[1])
 }
 
+/// Edit caches detached from a [`SupportSession`] so they can be dropped on a
+/// background thread off the UI thread.
+#[derive(Debug)]
+pub struct DroppedEditCaches {
+    _world: Arc<World>,
+}
+
 /// The supports of a run, kept for editing.
 #[derive(Clone)]
 pub struct SupportSession {
@@ -587,9 +594,19 @@ impl SupportSession {
             .min_by(f64::total_cmp)
     }
 
+    /// Lets go of the models in world space and their tree (#269), returning
+    /// them so the caller can drop them off the UI thread.
+    pub fn take_edit_caches(&self) -> Option<DroppedEditCaches> {
+        self.world
+            .lock()
+            .expect("not poisoned")
+            .take()
+            .map(|world| DroppedEditCaches { _world: world })
+    }
+
     /// Lets go of the models in world space and their tree (#269).
     pub fn put_down(&self) {
-        *self.world.lock().expect("not poisoned") = None;
+        let _ = self.take_edit_caches();
     }
 
     /// Whether the session holds its models' tree.
