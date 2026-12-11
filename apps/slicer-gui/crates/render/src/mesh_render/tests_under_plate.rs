@@ -1414,3 +1414,67 @@ fn the_nearer_painted_support_shows_whatever_its_load() {
         "the near green piece hides the far red one: {a:?} against {b:?}"
     );
 }
+
+/// The load paint stops at the layer cut, as the supports under it do: a
+/// painted piece above the layer on show must not stand over the cut.
+#[test]
+fn the_load_paint_is_cut_with_the_layer_on_show() {
+    let Some(mut renderer) = renderer() else {
+        eprintln!("skipping: no wgpu adapter available in this environment");
+        return;
+    };
+    let target = Vec3::new(0.0, 0.0, 10.0);
+    let graph = scene_of(vec![square(1.0, 0.0)]);
+    let h = 20.0;
+    let above = Arc::new(OverlayMesh {
+        positions: vec![[-h, -h, 12.0], [h, -h, 12.0], [h, h, 12.0], [-h, h, 12.0]],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        tint: OverlayTint::Load7,
+    });
+    let mut frame = |pieces: Option<Vec<Arc<OverlayMesh>>>, clip_z: Option<f32>| {
+        let paint = StressPaint {
+            bands: Some(Arc::new(StressBands {
+                bottom_mm: 0.0,
+                top_mm: 1.0,
+                bands: vec![0.0],
+                plate: None,
+            })),
+            supports: pieces.map(Into::into),
+        };
+        renderer.set_stress(Some(&paint));
+        let mut camera = OrbitCamera::new(target, 50.0);
+        camera.target = target;
+        camera.distance = 60.0;
+        camera.pitch = 0.85f32.asin();
+        camera.yaw = 0.3;
+        renderer.upload_scene(&graph).expect("upload the scene");
+        renderer
+            .workspace_pixels_for_test(
+                SceneRender {
+                    graph: &graph,
+                    selection: &[],
+                    gizmo: None,
+                    clip_z,
+                },
+                BV,
+                &camera,
+                SIZE,
+                SIZE,
+            )
+            .expect("the frame is not refused")
+            .expect("a sized frame")
+            .rgba
+    };
+    let centre = |rgba: &[u8]| {
+        let i = ((SIZE / 2) * SIZE + SIZE / 2) as usize * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let bare = centre(&frame(None, Some(8.0)));
+    let uncut = centre(&frame(Some(vec![above.clone()]), None));
+    let cut = centre(&frame(Some(vec![above]), Some(8.0)));
+    assert!(
+        (0..3).any(|k| bare[k].abs_diff(uncut[k]) > 30),
+        "without a cut the paint shows: {uncut:?} against {bare:?}"
+    );
+    assert_eq!(cut, bare, "the paint above the cut is left out");
+}

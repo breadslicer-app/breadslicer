@@ -539,6 +539,22 @@ fn fs_layer_cut(in: VsOut) -> @location(0) vec4<f32> {
 // behind the model still shows. Lit like the models so its shape reads.
 @fragment
 fn fs_overlay(in: VsOut) -> @location(0) vec4<f32> {
+    return overlay_color(in);
+}
+
+// The supports' load paint (#245) stops at the layer on show, as the
+// supports it lies over do: the colour is taken first, so the face's
+// slope is read before any fragment is dropped.
+@fragment
+fn fs_stress(in: VsOut) -> @location(0) vec4<f32> {
+    let color = overlay_color(in);
+    if (in.cut_z > u.light_dir.w) {
+        discard;
+    }
+    return color;
+}
+
+fn overlay_color(in: VsOut) -> vec4<f32> {
     let n = normalize(cross(dpdx(in.world_pos), dpdy(in.world_pos)));
     let lambert = abs(dot(n, normalize(u.light_dir.xyz)));
     let intensity = 0.35 + 0.65 * lambert;
