@@ -880,7 +880,7 @@ impl LayerPixels {
                 return;
             }
         }
-        let setup = sc_print_glue::export::export_raster(&contours, printer, key.aa);
+        let setup = sc_print_glue::export::export_raster(contours, printer, key.aa);
         let stack: Arc<ContourStack> = contours.shared_stack();
         let slot = self.slot.clone();
         let ui = self.ui.clone();
