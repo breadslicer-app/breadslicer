@@ -715,7 +715,7 @@ fn braces_by_hand_follow_a_move_a_save_and_a_recalculation() {
                 let (p, q) = (root(a), root(b));
                 a != b && (3.0..=14.0).contains(&(p.x - q.x).hypot(p.y - q.y))
             })
-            .map(|(a, b)| (axis(a, 2.0), axis(b, 2.0)))
+            .flat_map(|(a, b)| [2.0, 3.0, 4.0, 6.0].map(|z| (axis(a, z), axis(b, z))))
             .find(|(f, t)| {
                 generated
                     .brace_end_near(f.map(f64::from))

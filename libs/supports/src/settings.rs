@@ -43,16 +43,21 @@ pub fn recommended_lift_mm(configured_mm: Option<f64>) -> f64 {
     }
 }
 
+/// Experimental: the stretch of a tip next to the model drawn as wide as its
+/// ball, so a support breaks off there. The cone keeps its length and shape
+/// and stands that much further out.
+pub const TIP_NECK_MM: f64 = 0.5;
+
 /// The profile a support of `size` is made of.
 pub fn profile_of(size: &SupportSize) -> Profile {
     let s = size.clamped();
     Profile {
         tip: ProfileTip {
             diameter_mm: s.tip_diameter_mm,
-            length_mm: s.tip_length_mm,
+            length_mm: s.tip_length_mm + TIP_NECK_MM,
         },
         penetration_mm: s.penetration_mm,
-        neck_mm: s.break_point_mm,
+        neck_mm: s.break_point_mm + TIP_NECK_MM,
         shaft_mm: s.trunk_diameter_mm,
         base_mm: s.base_diameter_mm,
         base_thickness_mm: s.base_thickness_mm,
@@ -69,9 +74,9 @@ pub fn size_of(profile: &Profile, id: &str) -> SupportSize {
     SupportSize {
         id: id.to_owned(),
         tip_diameter_mm: profile.tip.diameter_mm,
-        tip_length_mm: profile.tip.length_mm,
+        tip_length_mm: (profile.tip.length_mm - TIP_NECK_MM).max(0.0),
         penetration_mm: profile.penetration_mm,
-        break_point_mm: profile.neck_mm,
+        break_point_mm: (profile.neck_mm - TIP_NECK_MM).max(0.0),
         trunk_diameter_mm: profile.shaft_mm,
         base_diameter_mm: profile.base_mm,
         base_thickness_mm: profile.base_thickness_mm,

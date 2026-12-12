@@ -743,3 +743,36 @@ fn a_support_on_the_model_ends_in_its_foot_tip_in_the_same_tube() {
     let foot = s.profile.foot_tip().diameter_mm / 2.0;
     assert!((lowest - (-3.0 - 0.1 - foot)).abs() < 1e-4, "{lowest}");
 }
+
+#[test]
+fn a_tip_keeps_its_cone_and_stands_on_a_neck_as_wide_as_its_ball() {
+    let size = &crate::preset_data::shipped_sizes()[1];
+    let profile = crate::settings::profile_of(size);
+    let neck = crate::settings::TIP_NECK_MM;
+    assert!((profile.tip.length_mm - size.clamped().tip_length_mm - neck).abs() < 1e-12);
+    let length = profile.tip.length_mm;
+    let mut s = support(
+        under(0.0, 0.0),
+        vec![[0.0, 0.0, 5.0 - length], [0.0, 0.0, 0.0]],
+        End::Plate,
+    );
+    s.profile = profile;
+    let mesh = mesh_of(crate::mesh::support(&s, 0.0));
+    assert!(mesh.is_sliceable());
+    let radius = profile.tip.diameter_mm / 2.0;
+    let shaft = profile.shaft_mm / 2.0;
+    let widest_at = |from: f64, to: f64| {
+        mesh.vertices()
+            .iter()
+            .map(|v| v.coords())
+            .filter(|c| (from..=to).contains(&f64::from(c[2])))
+            .map(|c| f64::from(c[0]).hypot(f64::from(c[1])))
+            .fold(0.0, f64::max)
+    };
+    // The last stretch before the model is as wide as the ball.
+    let neck_widest = widest_at(5.0 - neck - 1e-4, 5.0 - 1e-4);
+    assert!((neck_widest - radius).abs() < 1e-3, "{neck_widest} {radius}");
+    // The cone starts past it and ends where it always did, at the shaft.
+    let cone_end = widest_at(5.0 - length - 1e-4, 5.0 - length + 1e-4);
+    assert!((cone_end - shaft).abs() < 1e-3, "{cone_end} {shaft}");
+}
