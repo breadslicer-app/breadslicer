@@ -9,8 +9,9 @@
 //! - The tip turns from a ball of its diameter, centred on the contact (sunk
 //!   by the penetration), through its neck and its cone to the shaft at the
 //!   tip's base.
-//! - The shaft is a rod along each span of the path, with a ball at each
-//!   bend so a bend has no notch.
+//! - Tip, shaft and foot tip are one tube along the support's path (#935):
+//!   each bend is rounded like a bent pipe, inside the rods it replaces; a
+//!   bend too tight for its spans keeps a ball, so it has no notch.
 //! - On the plate, the support stands on its base disk and the cone that
 //!   joins the disk to the shaft; on a raft, on a 45° cone alone (the pad or
 //!   the slab is its base). On the model, it ends in its foot tip, a
@@ -23,8 +24,8 @@ use sc_mesh_core::IndexedMesh;
 
 use crate::model::{End, Support, SupportSet};
 use crate::raft;
-use crate::shapes::{Builder, Cap};
-use crate::vec3::{P3, add, distance, scale, sub, unit};
+use crate::shapes::{Builder, Cap, Ring};
+use crate::vec3::{P3, add, cross, distance, dot, frame, scale, sub, unit};
 
 const UP: P3 = [0.0, 0.0, 1.0];
 
@@ -75,53 +76,61 @@ pub fn support(s: &Support, top: f64) -> Builder {
     let mut out = Builder::default();
     let p = &s.profile;
     let shaft = p.shaft_mm / 2.0;
-    let mut path = s.path.clone();
+    // The support's spine, from its tip's ball down to its lower end: one
+    // tube along it, its radius changing along each span from one knot to
+    // the next.
+    let mut spine: Vec<Knot> = Vec::with_capacity(s.path.len() + 4);
+    let mut start = Cap::Flat;
     if let Some(contact) = s.contact {
-        let tip_base = path[0];
+        let tip_base = s.path[0];
         let axis = unit(sub(tip_base, contact.at))
             .or_else(|| unit(contact.normal))
             .unwrap_or(UP);
-        tip(
-            &mut out,
-            contact.at,
-            axis,
-            distance(contact.at, tip_base),
-            p.tip.diameter_mm / 2.0,
-            p.neck_mm,
-            p.penetration_mm,
-            shaft,
-        );
+        let length = distance(contact.at, tip_base);
+        let radius = p.tip.diameter_mm / 2.0;
+        // The ball's centre, sunk into the model.
+        let origin = sub(contact.at, scale(axis, p.penetration_mm));
+        let end = length + p.penetration_mm;
+        spine.push(Knot::new(origin, radius));
+        let neck_end = p.penetration_mm + p.neck_mm;
+        let mut reached = 0.0;
+        if p.neck_mm > 0.0 && neck_end < end {
+            spine.push(Knot::new(add(origin, scale(axis, neck_end)), radius));
+            reached = neck_end;
+        }
+        if end > reached {
+            spine.push(Knot::new(add(origin, scale(axis, end)), shaft));
+        }
+        start = Cap::Round;
+    } else {
+        spine.push(Knot::new(s.path[0], shaft));
     }
+    let mut path = s.path.clone();
+    let mut finish = Cap::Flat;
+    let mut foot = None;
     // On the model, the shaft stops where the foot tip starts.
     if let End::Model { .. } = s.end
         && path.len() >= 2
     {
-        let foot = p.foot_tip();
+        let tip = p.foot_tip();
         let at = *path.last().expect("not empty");
         let above = path[path.len() - 2];
         let up = unit(sub(above, at)).unwrap_or(UP);
-        let length = foot.length_mm.min(distance(above, at));
-        tip(
-            &mut out,
-            at,
-            up,
-            length,
-            foot.diameter_mm / 2.0,
-            0.0,
-            p.penetration_mm,
-            shaft,
-        );
+        let length = tip.length_mm.min(distance(above, at));
         let last = path.len() - 1;
         path[last] = add(at, scale(up, length));
+        foot = Some(Knot::new(
+            sub(at, scale(up, p.penetration_mm)),
+            tip.diameter_mm / 2.0,
+        ));
+        finish = Cap::Round;
     }
-    for w in path.windows(2) {
-        out.rod(w[0], w[1], shaft);
+    for &q in &path[1..] {
+        spine.push(Knot::new(q, shaft));
     }
-    // A ball at every bend, and where the tip meets the shaft; the lower
-    // end needs none (a base, a foot tip, or the inside of another support).
-    for &q in &path[..path.len() - 1] {
-        out.ball(q, shaft);
-    }
+    spine.extend(foot);
+    spine.dedup_by(|b, a| distance(a.at, b.at) < 1e-6);
+    bent_tube(&mut out, &spine, start, finish);
     if s.end == End::Plate && top > 0.0 {
         // On a raft, the pad or the slab is the base: a cone at 45° joins
         // it to the shaft.
@@ -162,29 +171,150 @@ pub fn support(s: &Support, top: f64) -> Builder {
     out
 }
 
-/// A tip from the surface point `at` along `axis` (pointing away from the
-/// model) for `length`: a ball of radius `radius` centred `sunk` into the
-/// model, a neck of that radius, and a cone to the shaft's radius.
-#[allow(clippy::too_many_arguments)]
-fn tip(
-    out: &mut Builder,
+/// A point of a support's spine and the tube's radius there.
+#[derive(Clone, Copy, Debug)]
+struct Knot {
     at: P3,
-    axis: P3,
-    length: f64,
     radius: f64,
-    neck: f64,
-    sunk: f64,
-    shaft: f64,
-) {
-    let origin = sub(at, scale(axis, sunk));
-    let end = length + sunk;
-    let mut rings = vec![(0.0, radius)];
-    let neck_end = sunk + neck;
-    if neck > 0.0 && neck_end < end {
-        rings.push((neck_end, radius));
+}
+
+impl Knot {
+    fn new(at: P3, radius: f64) -> Self {
+        Self { at, radius }
     }
-    if end > rings.last().expect("not empty").0 {
-        rings.push((end, shaft));
+}
+
+/// Under this turn a bend is one ring, tilted half way.
+const STRAIGHT_DEG: f64 = 2.0;
+/// Over this turn a bend is never rounded: it keeps a ball.
+const SHARPEST_ROUNDED_DEG: f64 = 150.0;
+/// The most a rounded bend turns from one ring to the next.
+const BEND_STEP_DEG: f64 = 15.0;
+/// A rounded bend's radius, in the tube's radius: just over 1, so the bend
+/// stays within the rods it replaces (at exactly 1 the inside of the bend
+/// pinches to a point) and its rings never cross.
+const BEND_RADIUS: f64 = 1.01;
+
+/// One tube along `spine`, each bend rounded like a bent pipe. A bend whose
+/// arc does not fit its spans (or that turns back too sharply) is left as
+/// two tube ends with a ball round the knot, as rods and balls drew it.
+fn bent_tube(out: &mut Builder, spine: &[Knot], start: Cap, end: Cap) {
+    if spine.len() < 2 {
+        return;
     }
-    out.lathe(origin, axis, &rings, Cap::Round, Cap::Flat);
+    let dirs: Vec<P3> = spine
+        .windows(2)
+        .map(|w| unit(sub(w[1].at, w[0].at)).unwrap_or(UP))
+        .collect();
+    let lens: Vec<f64> = spine
+        .windows(2)
+        .map(|w| distance(w[0].at, w[1].at))
+        .collect();
+    // The radius at `t` along span `k`.
+    let radius_on = |k: usize, t: f64| {
+        let f = if lens[k] > 0.0 {
+            (t / lens[k]).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        spine[k].radius + (spine[k + 1].radius - spine[k].radius) * f
+    };
+    let mut rings: Vec<Ring> = Vec::with_capacity(spine.len() * 4);
+    let mut cap_start = start;
+    let (u0, _) = frame(dirs[0]);
+    rings.push(Ring {
+        centre: spine[0].at,
+        along: dirs[0],
+        u: u0,
+        radius: spine[0].radius,
+    });
+    // How much of the span in hand the last bend took from its start.
+    let mut taken = 0.0;
+    for k in 1..spine.len() - 1 {
+        let (d_in, d_out) = (dirs[k - 1], dirs[k]);
+        let turn = dot(d_in, d_out).clamp(-1.0, 1.0).acos();
+        let knot = spine[k];
+        if turn < STRAIGHT_DEG.to_radians() {
+            let along = unit(add(d_in, d_out)).unwrap_or(d_out);
+            let radius = knot.radius / (turn / 2.0).cos();
+            push_ring(&mut rings, knot.at, along, radius);
+            taken = 0.0;
+            continue;
+        }
+        let bend = knot.radius * BEND_RADIUS;
+        let reach = bend * (turn / 2.0).tan();
+        let fits = turn <= SHARPEST_ROUNDED_DEG.to_radians()
+            && taken + reach < lens[k - 1]
+            && reach < lens[k];
+        if !fits {
+            // The tube ends here, a ball fills the bend, and a new tube
+            // starts.
+            push_ring(&mut rings, knot.at, d_in, knot.radius);
+            out.tube(&rings, cap_start, Cap::Flat);
+            out.ball(knot.at, knot.radius);
+            let last = *rings.last().expect("not empty");
+            rings.clear();
+            rings.push(Ring {
+                centre: knot.at,
+                along: d_out,
+                u: turned(last.u, d_in, d_out),
+                radius: knot.radius,
+            });
+            cap_start = Cap::Flat;
+            taken = 0.0;
+            continue;
+        }
+        // The arc's centre, inside the bend, and its axis.
+        let inward = unit(sub(d_out, d_in)).unwrap_or(UP);
+        let centre = add(knot.at, scale(inward, bend / (turn / 2.0).cos()));
+        let axis = unit(cross(d_in, d_out)).unwrap_or(UP);
+        let from = sub(sub(knot.at, scale(d_in, reach)), centre);
+        let (r_in, r_out) = (radius_on(k - 1, lens[k - 1] - reach), radius_on(k, reach));
+        // Bends at 45° are common: a little slack keeps rounding from
+        // adding a ring to some of them and not to others.
+        let steps = (turn / BEND_STEP_DEG.to_radians() - 1e-6).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let f = i as f64 / steps as f64;
+            let phi = turn * f;
+            let at = add(centre, rotate(from, axis, phi));
+            let along = rotate(d_in, axis, phi);
+            push_ring(&mut rings, at, along, r_in + (r_out - r_in) * f);
+        }
+        taken = reach;
+    }
+    let last = *spine.last().expect("at least 2");
+    push_ring(&mut rings, last.at, dirs[dirs.len() - 1], last.radius);
+    out.tube(&rings, cap_start, end);
+}
+
+/// Adds a ring after the last one, its `u` carried over without a twist.
+fn push_ring(rings: &mut Vec<Ring>, centre: P3, along: P3, radius: f64) {
+    let last = *rings.last().expect("a tube starts with a ring");
+    rings.push(Ring {
+        centre,
+        along,
+        u: turned(last.u, last.along, along),
+        radius,
+    });
+}
+
+/// `u` (at right angles to `from`) turned the shortest way that takes `from`
+/// onto `to`, so it stays at right angles to `to`.
+fn turned(u: P3, from: P3, to: P3) -> P3 {
+    let c = dot(from, to).clamp(-1.0, 1.0);
+    let moved = match unit(cross(from, to)) {
+        Some(axis) if c < 1.0 - 1e-12 => rotate(u, axis, c.acos()),
+        _ => u,
+    };
+    // Rounding: put it back at right angles to `to`.
+    unit(sub(moved, scale(to, dot(moved, to)))).unwrap_or_else(|| frame(to).0)
+}
+
+/// `p` turned by `angle` round the unit `axis` (Rodrigues).
+fn rotate(p: P3, axis: P3, angle: f64) -> P3 {
+    let (s, c) = angle.sin_cos();
+    add(
+        add(scale(p, c), scale(cross(axis, p), s)),
+        scale(axis, dot(axis, p) * (1.0 - c)),
+    )
 }

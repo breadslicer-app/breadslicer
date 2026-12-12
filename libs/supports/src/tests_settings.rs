@@ -747,3 +747,53 @@ fn an_empty_session_stands_on_its_raft_and_names_no_one_else() {
     assert!(empty_session(&scene, other, &request).unwrap().is_none());
     assert!(request.added_tip_diameter_mm() > 0.2);
 }
+
+#[test]
+fn every_set_is_drawn_once_after_its_neighbours_and_the_scan() {
+    let mut scene = Scene::new();
+    let mesh = Arc::new(box_mesh([-5.0, -5.0, 10.0], [5.0, 5.0, 12.0]));
+    leaf(&mut scene, mesh.clone(), moved(30.0, 30.0));
+    let turn = AffineTransform3D::from_translation([60.0, 30.0, 0.0])
+        .compose(&AffineTransform3D::from_rotation_z(0.5));
+    leaf(&mut scene, mesh.clone(), Transform3D::Affine(turn));
+    let scaled = AffineTransform3D::from_translation([30.0, 60.0, 0.0])
+        .compose(&AffineTransform3D::from_uniform_scale(1.01));
+    leaf(&mut scene, mesh, Transform3D::Affine(scaled));
+    let models = scene_model_leaves(&scene, None).unwrap();
+    let scanned = std::sync::atomic::AtomicBool::new(false);
+    let scan = |sets: &mut [ModelSet]| -> Option<(crate::print_scan::ScanReport, Vec<bool>)> {
+        // Nothing is drawn before the scan: a copy only points at its source.
+        assert!(
+            sets.iter()
+                .all(|s| matches!(s.drawing, SetDrawing::Nothing | SetDrawing::Copy { .. })),
+            "drawn before the scan"
+        );
+        scanned.store(true, std::sync::atomic::Ordering::SeqCst);
+        Some((Default::default(), vec![false; sets.len()]))
+    };
+    let out = run_models(
+        models,
+        &SupportRequest::default(),
+        &|| false,
+        &|_, _| {},
+        Some(&scan as &Scan),
+    )
+    .unwrap();
+    assert!(scanned.into_inner());
+    assert!(matches!(out.sets[0].drawing, SetDrawing::Own(_)));
+    assert!(matches!(
+        out.sets[1].drawing,
+        SetDrawing::Copy { of: 0, .. }
+    ));
+    assert!(matches!(out.sets[2].drawing, SetDrawing::Own(_)));
+    let own: usize = out
+        .sets
+        .iter()
+        .map(|s| match &s.drawing {
+            SetDrawing::Own(m) => m.faces().len(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(out.triangles, own);
+    assert!(out.timings.entries.iter().any(|e| e.label == "stage:draw"));
+}

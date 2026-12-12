@@ -10924,8 +10924,8 @@ msgid "Supports: hardest pull over the print"
 msgstr "Soportes: el tirón más fuerte de toda la impresión"
 
 msgctxt "StressCard"
-msgid "Supports: pull as layer {} peels"
-msgstr "Soportes: el tirón al despegar la capa {}"
+msgid "Supports: hardest pull up to layer {}"
+msgstr "Soportes: el tirón más fuerte hasta la capa {}"
 
 msgctxt "StressCard"
 msgid "Full analysis"

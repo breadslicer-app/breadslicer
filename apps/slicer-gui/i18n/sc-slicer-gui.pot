@@ -10281,7 +10281,7 @@ msgstr ""
 #: src/stress_view.rs:1074
 #, rust-format
 msgctxt "StressCard"
-msgid "Supports: pull as layer {} peels"
+msgid "Supports: hardest pull up to layer {}"
 msgstr ""
 
 #: src/support_run.rs:504

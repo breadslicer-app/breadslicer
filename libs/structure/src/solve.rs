@@ -9,7 +9,7 @@ use faer::Mat;
 use faer::Side;
 use faer::prelude::Solve;
 use faer::sparse::linalg::solvers::{Llt, SymbolicLlt};
-use faer::sparse::{SparseColMat, Triplet};
+use faer::sparse::{SparseColMat, SymbolicSparseColMat};
 
 #[cfg(test)]
 use crate::element::to_global;
@@ -203,9 +203,29 @@ struct Prepared {
     ends: [EndMap; 2],
 }
 
+/// The ordering of a stiffness matrix's factorisation, kept for the next
+/// solve of a frame of the same shape: only its beams' sizes changed, so the
+/// same nonzeros, and the ordering is the same, worked out once.
+#[derive(Clone, Debug, Default)]
+pub struct Reuse {
+    kept: Option<(Vec<usize>, Vec<usize>, SymbolicLlt<usize>)>,
+}
+
 /// Solves `frame` of `material` for every load case in `cases`, the
 /// stiffness factorised once.
 pub fn solve(frame: &Frame, material: &Material, cases: &[Loads]) -> Result<Solved, SolveError> {
+    solve_with(frame, material, cases, &mut Reuse::default())
+}
+
+/// [`solve`], with the ordering of the factorisation from `reuse` when the
+/// stiffness has the shape it was worked out for, and kept there for next
+/// time otherwise. The answer is the same either way.
+pub fn solve_with(
+    frame: &Frame,
+    material: &Material,
+    cases: &[Loads],
+    reuse: &mut Reuse,
+) -> Result<Solved, SolveError> {
     let (held_nodes, held_bodies) = frame.grounded();
     let nodes = frame.nodes();
     let holds = frame.holds();
@@ -352,19 +372,36 @@ pub fn solve(frame: &Frame, material: &Material, cases: &[Loads]) -> Result<Solv
     let mut residual: f64 = 0.0;
     if n > 0 {
         trips.sort_unstable_by_key(|&(r, c, _)| (c, r));
-        let mut merged: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(trips.len() / 2);
+        // Sorted by column, then row: the matrix's own order, each entry
+        // summed once.
+        let mut col_ptr: Vec<usize> = Vec::with_capacity(n + 1);
+        let mut row_idx: Vec<usize> = Vec::with_capacity(trips.len() / 2);
+        let mut raw: Vec<f64> = Vec::with_capacity(trips.len() / 2);
+        let mut last: Option<(usize, usize)> = None;
+        col_ptr.push(0);
         for (r, c, v) in trips {
-            match merged.last_mut() {
-                Some(last) if last.row == r && last.col == c => last.val += v,
-                _ => merged.push(Triplet::new(r, c, v)),
+            if last == Some((r, c)) {
+                *raw.last_mut().expect("an entry") += v;
+                continue;
             }
+            while col_ptr.len() <= c {
+                col_ptr.push(row_idx.len());
+            }
+            row_idx.push(r);
+            raw.push(v);
+            last = Some((r, c));
+        }
+        while col_ptr.len() <= n {
+            col_ptr.push(row_idx.len());
         }
         // Jacobi scaling: a body turns on levers of tens of mm over necks of
         // tenths, and the matrix loses digits unscaled.
         let mut diag = vec![1.0; n];
-        for t in &merged {
-            if t.row == t.col {
-                diag[t.row] = t.val;
+        for c in 0..n {
+            for at in col_ptr[c]..col_ptr[c + 1] {
+                if row_idx[at] == c {
+                    diag[c] = raw[at];
+                }
             }
         }
         if diag
@@ -374,16 +411,26 @@ pub fn solve(frame: &Frame, material: &Material, cases: &[Loads]) -> Result<Solv
             return Err(SolveError::Singular);
         }
         let scale: Vec<f64> = diag.iter().map(|d| 1.0 / d.sqrt()).collect();
-        let scaled: Vec<Triplet<usize, usize, f64>> = merged
-            .iter()
-            .map(|t| Triplet::new(t.row, t.col, t.val * scale[t.row] * scale[t.col]))
-            .collect();
-        let k_raw = SparseColMat::<usize, f64>::try_new_from_triplets(n, n, &merged)
-            .map_err(|_| SolveError::Singular)?;
-        let k = SparseColMat::<usize, f64>::try_new_from_triplets(n, n, &scaled)
-            .map_err(|_| SolveError::Singular)?;
-        let symbolic =
-            SymbolicLlt::try_new(k.symbolic(), Side::Lower).map_err(|_| SolveError::Singular)?;
+        let mut scaled: Vec<f64> = Vec::with_capacity(raw.len());
+        for c in 0..n {
+            for at in col_ptr[c]..col_ptr[c + 1] {
+                scaled.push(raw[at] * scale[row_idx[at]] * scale[c]);
+            }
+        }
+        let symbolic = match reuse.kept.as_ref() {
+            Some((ptr, rows, symbolic)) if *ptr == col_ptr && *rows == row_idx => symbolic.clone(),
+            _ => {
+                let pattern =
+                    SymbolicSparseColMat::new_checked(n, n, col_ptr.clone(), None, row_idx.clone());
+                let symbolic = SymbolicLlt::try_new(pattern.as_ref(), Side::Lower)
+                    .map_err(|_| SolveError::Singular)?;
+                reuse.kept = Some((col_ptr.clone(), row_idx.clone(), symbolic.clone()));
+                symbolic
+            }
+        };
+        let pattern = SymbolicSparseColMat::new_checked(n, n, col_ptr, None, row_idx);
+        let k_raw = SparseColMat::new(pattern.clone(), raw);
+        let k = SparseColMat::new(pattern, scaled);
         let llt = Llt::try_new_with_symbolic(symbolic, k.as_ref(), Side::Lower)
             .map_err(|_| SolveError::Singular)?;
         let cols = cases.len();

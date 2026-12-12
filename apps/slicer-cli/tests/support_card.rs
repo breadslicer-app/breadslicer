@@ -22,6 +22,9 @@
 //!   one STL, to look at.
 //! - `SUPPORT_CARD_THROUGH`: each support that runs through a model, told
 //!   on stderr.
+//!
+//! `support_faces` and `mesh_ms` are the supports' meshes as their sets draw
+//! them (the quickest of 3), `review_ms` the plate's slicing and review.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -442,7 +445,7 @@ fn close_tip_pairs(tips: &[[f64; 3]]) -> usize {
 const HEADER: &str = "scene\tmodels\ttriangles\tmodel_top_mm\treview_unsupported\treview_weak\t\
 review_floating_support\treview_weak_support\treview_island_errors\tfloating_parts\tmodel_in_raft\t\
 tips\tclose_tip_pairs\troots\tbraces\tunplaced\tthrough_model\tsupport_mm3\traft_mm3\tmodel_mm3\t\
-resin_mm3\tpeak_peel_n\tgen_ms";
+resin_mm3\tpeak_peel_n\tgen_ms\tsupport_faces\tmesh_ms\treview_ms";
 
 #[test]
 #[ignore = "measures a local corpus of real models; see the module docs"]
@@ -545,7 +548,23 @@ fn support_card() {
             })
             .collect();
         let raft_top = request.settings.raft_top_mm();
+        // The supports' meshes, as the sets draw them: their triangles, and
+        // the quickest of 3 drawings.
+        let mut support_faces = 0;
+        let mut mesh_time = Duration::MAX;
+        for _ in 0..3 {
+            let t = Instant::now();
+            support_faces = outcome
+                .sets
+                .iter()
+                .filter_map(|s| s.session.mesh().ok().flatten())
+                .map(|m| m.faces().len())
+                .sum::<usize>();
+            mesh_time = mesh_time.min(t.elapsed());
+        }
+        let t = Instant::now();
         let plate = slice_and_review(&plate_scene, &printer, &material, raft_top, cones);
+        let reviewed = t.elapsed();
         let roots: usize = outcome.sets.iter().map(|s| s.session.root_count()).sum();
         let braces: usize = outcome
             .sets
@@ -601,7 +620,15 @@ fn support_card() {
                 r.push_str(&"-\t".repeat(5));
             }
         }
-        write!(r, "{:.0}", ms(made)).unwrap();
+        write!(
+            r,
+            "{:.0}\t{}\t{:.0}\t{:.0}",
+            ms(made),
+            support_faces,
+            ms(mesh_time),
+            ms(reviewed)
+        )
+        .unwrap();
         eprintln!("{r}");
         rows.push(r);
         if let Ok(dir) = std::env::var("SUPPORT_CARD_DUMP") {

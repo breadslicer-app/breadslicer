@@ -70,10 +70,19 @@ pub fn member_check(
 /// through free nodes where nothing else meets, a column pinned at its two
 /// ends, as long as the run and as stiff as its narrowest section.
 pub fn buckling_runs(frame: &Frame, material: &Material) -> Vec<f64> {
+    buckling_runs_of(frame, material, &vec![true; frame.members().len()])
+}
+
+/// [`buckling_runs`] of the frame made of the beams `counted` names alone,
+/// as if the others were not there; 0 for those.
+pub fn buckling_runs_of(frame: &Frame, material: &Material, counted: &[bool]) -> Vec<f64> {
     let members = frame.members();
     let holds = frame.holds();
     let mut at_node: Vec<Vec<usize>> = vec![Vec::new(); frame.nodes().len()];
     for (k, m) in members.iter().enumerate() {
+        if !counted[k] {
+            continue;
+        }
         at_node[m.a].push(k);
         at_node[m.b].push(k);
     }
@@ -82,7 +91,7 @@ pub fn buckling_runs(frame: &Frame, material: &Material) -> Vec<f64> {
     let mut run_of = vec![usize::MAX; members.len()];
     let mut critical = vec![0.0; members.len()];
     for start in 0..members.len() {
-        if run_of[start] != usize::MAX {
+        if !counted[start] || run_of[start] != usize::MAX {
             continue;
         }
         let mut run = vec![start];

@@ -9,7 +9,7 @@
 
 use sc_mesh_core::{IndexedTriangle, Vertex};
 
-use crate::vec3::{P3, add, dot, frame, scale, unit};
+use crate::vec3::{P3, add, cross, dot, frame, scale, unit};
 
 /// Sides of every round piece (#503: 12 keeps a support's section within 4 %
 /// of its circle's).
@@ -24,6 +24,28 @@ pub enum Cap {
     Flat,
     /// A half ball of the end ring's radius, centred on the end ring.
     Round,
+}
+
+/// One ring of a [`Builder::tube`]: a circle of `radius` round `centre`, at
+/// right angles to `along` (a unit vector), starting at `u` (a unit vector at
+/// right angles to `along`) and turning counter-clockwise round `along`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub centre: P3,
+    pub along: P3,
+    pub u: P3,
+    pub radius: f64,
+}
+
+/// The cosine and sine of each of the [`SIDES`] corners of a ring.
+fn ring_angles() -> &'static [(f64, f64); SIDES] {
+    static ANGLES: std::sync::OnceLock<[(f64, f64); SIDES]> = std::sync::OnceLock::new();
+    ANGLES.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let theta = i as f64 / SIDES as f64 * std::f64::consts::TAU;
+            (theta.cos(), theta.sin())
+        })
+    })
 }
 
 /// One cross-section of a swept solid: its points from the bottom corner
@@ -69,33 +91,68 @@ impl Builder {
     /// Nothing is added for fewer than 1 ring or a radius that is not
     /// positive.
     pub fn lathe(&mut self, origin: P3, axis: P3, rings: &[(f64, f64)], start: Cap, end: Cap) {
-        if rings.is_empty() || rings.iter().any(|&(t, r)| !(r > 0.0 && t.is_finite())) {
+        let (u, _) = frame(axis);
+        let rings: Vec<Ring> = rings
+            .iter()
+            .map(|&(t, radius)| Ring {
+                centre: add(origin, scale(axis, t)),
+                along: axis,
+                u,
+                radius,
+            })
+            .collect();
+        self.tube(&rings, start, end);
+    }
+
+    /// A solid swept through `rings`, each joined to the next by a band; the
+    /// ends closed as `start` and `end` say. Rings run the way their `along`
+    /// points, and neighbours have to keep apart (no ring crossing the next
+    /// one), or the solid crosses itself. Nothing is added for no ring, or a
+    /// radius that is not positive.
+    pub fn tube(&mut self, rings: &[Ring], start: Cap, end: Cap) {
+        if rings.is_empty()
+            || rings
+                .iter()
+                .any(|r| !(r.radius > 0.0 && r.centre.iter().all(|c| c.is_finite())))
+        {
             return;
         }
-        let mut all: Vec<(f64, f64)> = Vec::new();
-        let ball = |(t, r): (f64, f64), sign: f64| {
-            (1..HALF_BALL_RINGS)
-                .map(move |k| {
-                    let phi = k as f64 / HALF_BALL_RINGS as f64 * std::f64::consts::FRAC_PI_2;
-                    (t + sign * r * phi.sin(), r * phi.cos())
-                })
-                .collect::<Vec<_>>()
+        let half_ball = |ring: Ring, sign: f64| {
+            (1..HALF_BALL_RINGS).map(move |k| {
+                let phi = k as f64 / HALF_BALL_RINGS as f64 * std::f64::consts::FRAC_PI_2;
+                Ring {
+                    centre: add(
+                        ring.centre,
+                        scale(ring.along, sign * ring.radius * phi.sin()),
+                    ),
+                    radius: ring.radius * phi.cos(),
+                    ..ring
+                }
+            })
         };
+        let first_ring = rings[0];
+        let last_ring = *rings.last().expect("not empty");
+        let mut all: Vec<Ring> = Vec::with_capacity(rings.len() + 2 * HALF_BALL_RINGS);
         if start == Cap::Round {
-            all.extend(ball(rings[0], -1.0).into_iter().rev());
+            all.extend(
+                half_ball(first_ring, -1.0)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev(),
+            );
         }
         all.extend_from_slice(rings);
         if end == Cap::Round {
-            all.extend(ball(*rings.last().expect("not empty"), 1.0));
+            all.extend(half_ball(last_ring, 1.0));
         }
-        let (u, v) = frame(axis);
-        let at = |t: f64| add(origin, scale(axis, t));
         let first = self.vertices.len() as u32;
-        for &(t, r) in &all {
-            for i in 0..SIDES {
-                let theta = i as f64 / SIDES as f64 * std::f64::consts::TAU;
-                let radial = add(scale(u, theta.cos()), scale(v, theta.sin()));
-                self.vertex(add(at(t), scale(radial, r)));
+        self.vertices.reserve(all.len() * SIDES + 2);
+        self.faces.reserve(all.len() * 2 * SIDES);
+        for ring in &all {
+            let v = cross(ring.along, ring.u);
+            for &(c, s) in ring_angles() {
+                let radial = add(scale(ring.u, c), scale(v, s));
+                self.vertex(add(ring.centre, scale(radial, ring.radius)));
             }
         }
         let ring = |j: usize, i: usize| first + (j * SIDES + i % SIDES) as u32;
@@ -108,12 +165,12 @@ impl Builder {
             }
         }
         // The poles: a flat end's centre, or a ball's tip.
-        let pole_t = |(t, r): (f64, f64), cap: Cap, sign: f64| match cap {
-            Cap::Flat => t,
-            Cap::Round => t + sign * r,
+        let pole = |r: Ring, cap: Cap, sign: f64| match cap {
+            Cap::Flat => r.centre,
+            Cap::Round => add(r.centre, scale(r.along, sign * r.radius)),
         };
-        let low = self.vertex(at(pole_t(rings[0], start, -1.0)));
-        let high = self.vertex(at(pole_t(*rings.last().expect("not empty"), end, 1.0)));
+        let low = self.vertex(pole(first_ring, start, -1.0));
+        let high = self.vertex(pole(last_ring, end, 1.0));
         let last = all.len() - 1;
         for i in 0..SIDES {
             self.face(low, ring(0, i + 1), ring(0, i));

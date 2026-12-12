@@ -372,3 +372,64 @@ fn a_column_buckles_over_its_whole_run() {
     let m = member_check(&fr, 3, &s.forces[0][3].unwrap(), want);
     close(m.buckling, 0.5, 1e-9);
 }
+
+/// The ordering kept from a frame serves the next frame of the same shape,
+/// whatever its beams' sizes: the answer is the one solved from scratch, to
+/// the bit. A frame of another shape works its own out.
+#[test]
+fn a_kept_ordering_solves_the_same_frame_resized_to_the_bit() {
+    let (fr, loads) = forest();
+    let cases = [loads.clone()];
+    let mut reuse = crate::solve::Reuse::default();
+    let first = crate::solve::solve_with(&fr, &MAT, &cases, &mut reuse).unwrap();
+    assert_eq!(
+        format!("{:?}", first.forces),
+        format!("{:?}", solve(&fr, &MAT, &cases).unwrap().forces)
+    );
+    let stiffer = Material {
+        e_mpa: 2500.0,
+        ..MAT
+    };
+    let kept = crate::solve::solve_with(&fr, &stiffer, &cases, &mut reuse).unwrap();
+    let fresh = solve(&fr, &stiffer, &cases).unwrap();
+    assert_eq!(format!("{:?}", kept.forces), format!("{:?}", fresh.forces));
+    // Another shape: a beam more.
+    let (mut other, _) = forest();
+    let (a, b) = (other.node([20.0, 0.0, 0.0]), other.node([20.0, 0.0, 5.0]));
+    other.fix(a);
+    other.member(a, b, 1.0, 1.0, 1.0);
+    let kept = crate::solve::solve_with(&other, &MAT, &cases, &mut reuse).unwrap();
+    let fresh = solve(&other, &MAT, &cases).unwrap();
+    assert_eq!(format!("{:?}", kept.forces), format!("{:?}", fresh.forces));
+}
+
+/// The runs of a frame's beams but some are those of the frame without them.
+#[test]
+fn runs_without_some_beams_are_the_runs_of_the_frame_without_them() {
+    let (fr, _) = forest();
+    // Leave out each tip's last beam (the neck to the surface).
+    let counted: Vec<bool> = (0..fr.members().len())
+        .map(|k| k % 4 != 3 || k >= 48)
+        .collect();
+    let mut without = Frame::new();
+    for p in fr.nodes() {
+        without.node(*p);
+    }
+    let mut kept = Vec::new();
+    for (k, m) in fr.members().iter().enumerate() {
+        if counted[k] {
+            without.member(m.a, m.b, m.d_a, m.d_b, 1.0);
+            kept.push(k);
+        }
+    }
+    for (i, hold) in fr.holds().iter().enumerate() {
+        if *hold == crate::frame::Hold::Fixed {
+            without.fix(i);
+        }
+    }
+    let masked = crate::check::buckling_runs_of(&fr, &MAT, &counted);
+    let whole = buckling_runs(&without, &MAT);
+    for (i, &k) in kept.iter().enumerate() {
+        assert_eq!(masked[k].to_bits(), whole[i].to_bits(), "beam {k}");
+    }
+}

@@ -30,6 +30,9 @@ const REVIEW_UNDER_MM: f64 = 0.15;
 /// How far `add_tip_among` may fall back to nearest surface when the upward
 /// ray misses (mm): tight enough not to snap onto an unrelated side wall.
 const REVIEW_FALLBACK_REACH_MM: f64 = 0.35;
+/// How many more points `add_tip_among` tries for a tip right under an
+/// island once it has one that holds it from beside.
+const BESIDE_LOOKS: usize = 6;
 /// How far "Add support here", Fix all and an island's tips may move a
 /// point to one a support holds (mm).
 pub const REVIEW_NUDGE_MM: f64 = 0.3;
@@ -436,13 +439,18 @@ impl SupportSession {
     /// points is tried hanging from the nearest support, as Shift+click
     /// does (#926): a small island with no way of its own down, or whose
     /// own tip the model blocks, is often in reach of a support beside it.
+    ///
+    /// A tip that holds it from beside its first pixels is kept while a few
+    /// more points are tried for one right under them; failing that, it
+    /// goes on.
     pub fn add_tip_among(
         &mut self,
         point: [f64; 3],
         others: &[[f64; 3]],
         size: Option<&str>,
-        holds: &dyn Fn(&[crate::session::SupportContact]) -> bool,
+        holds: &dyn Fn(&[crate::session::SupportContact]) -> crate::session::Holding,
     ) -> Result<[f64; 3], EditError> {
+        use crate::session::Holding;
         let how = AddOptions {
             size: size.map(str::to_owned),
             ..AddOptions::default()
@@ -469,7 +477,16 @@ impl SupportSession {
             .chain(points.iter().map(|p| (*p, &hanging)));
         let mut tried_auto: Vec<P3> = Vec::new();
         let mut tried_hang: Vec<P3> = Vec::new();
+        // One that holds from beside, and how many more are tried after it.
+        let mut beside: Option<(Support, Contact, AddOptions)> = None;
+        let mut after_beside = 0;
         for (p, how) in tries {
+            if beside.is_some() {
+                if after_beside >= BESIDE_LOOKS {
+                    break;
+                }
+                after_beside += 1;
+            }
             let found = self
                 .contact_above(p, REVIEW_ABOVE_MM)
                 .ok_or(EditError::NothingThere)
@@ -495,14 +512,20 @@ impl SupportSession {
                 Ok(support) => {
                     placed_one = true;
                     let contacts = super::readout::contacts(&support);
-                    if holds(&contacts) {
-                        self.add_routed(support);
-                        self.hand.push(HandEdit::Added {
-                            at: contact.at,
-                            normal: contact.normal,
-                            how: StoredHow::of(how, &profile),
-                        });
-                        return Ok(contact.at);
+                    match holds(&contacts) {
+                        Holding::Under => {
+                            self.add_routed(support);
+                            self.hand.push(HandEdit::Added {
+                                at: contact.at,
+                                normal: contact.normal,
+                                how: StoredHow::of(how, &profile),
+                            });
+                            return Ok(contact.at);
+                        }
+                        Holding::Beside if beside.is_none() => {
+                            beside = Some((support, contact, how.clone()));
+                        }
+                        Holding::Beside | Holding::No => {}
                     }
                 }
                 Err(why) => {
@@ -514,6 +537,15 @@ impl SupportSession {
                     first.get_or_insert(e);
                 }
             }
+        }
+        if let Some((support, contact, how)) = beside {
+            self.add_routed(support);
+            self.hand.push(HandEdit::Added {
+                at: contact.at,
+                normal: contact.normal,
+                how: StoredHow::of(&how, &profile),
+            });
+            return Ok(contact.at);
         }
         if placed_one {
             Err(EditError::NotHeld)

@@ -644,3 +644,102 @@ fn nothing_hangs_from_a_mini_support() {
         }
     }
 }
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn to_segment(p: P3, a: P3, b: P3) -> f64 {
+    let d = crate::vec3::sub(b, a);
+    let t = (crate::vec3::dot(crate::vec3::sub(p, a), d) / crate::vec3::dot(d, d)).clamp(0.0, 1.0);
+    crate::vec3::distance(p, crate::vec3::add(a, crate::vec3::scale(d, t)))
+}
+
+#[test]
+fn a_bent_support_is_one_closed_tube_inside_its_rods_and_balls() {
+    // A tip straight down, a span at 45° and a drop to the plate: 2 bends.
+    let s = support(
+        under(0.0, 0.0),
+        vec![[0.0, 0.0, 2.7], [1.5, 0.0, 1.2], [1.5, 0.0, 0.0]],
+        End::Plate,
+    );
+    let drawn = crate::mesh::support(&s, 0.0);
+    // Rods and balls drew it in 528 triangles, 240 of them in the 2 balls.
+    assert!(drawn.faces.len() < 400, "{}", drawn.faces.len());
+    let mesh = mesh_of(drawn);
+    assert!(mesh.is_sliceable());
+    assert!(volume(&mesh) > 0.0);
+    // Above its base, every point lies within the shaft's radius of the
+    // spine (the rounded bends just over it), so whatever cleared the rods
+    // clears the tube.
+    let spine = [
+        [0.0, 0.0, 5.0],
+        [0.0, 0.0, 2.7],
+        [1.5, 0.0, 1.2],
+        [1.5, 0.0, 0.0],
+    ];
+    let radius = small().shaft_mm / 2.0;
+    for v in mesh.vertices() {
+        let c = v.coords();
+        let p = [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])];
+        if p[2] < 0.7 {
+            continue;
+        }
+        let near = spine
+            .windows(2)
+            .map(|w| to_segment(p, w[0], w[1]))
+            .fold(f64::MAX, f64::min);
+        assert!(
+            near <= radius * 1.012 + 1e-5,
+            "{p:?} is {near} from the spine"
+        );
+    }
+}
+
+#[test]
+fn a_bend_too_tight_for_its_spans_keeps_its_ball() {
+    // A span of 0.2 mm, square to both its neighbours: no room for the arcs.
+    let s = support(
+        under(0.0, 0.0),
+        vec![[0.0, 0.0, 2.7], [0.2, 0.0, 2.7], [0.2, 0.0, 0.0]],
+        End::Plate,
+    );
+    let mesh = mesh_of(crate::mesh::support(&s, 0.0));
+    assert!(mesh.is_sliceable());
+    assert!(volume(&mesh) > 0.0);
+    // Each knot has its ball: a ball's top pole sits its radius over it.
+    let radius = small().shaft_mm / 2.0;
+    for knot in [[0.0, 0.0, 2.7], [0.2, 0.0, 2.7]] {
+        let pole = [knot[0], knot[1], knot[2] + radius];
+        assert!(
+            mesh.vertices().iter().any(|v| {
+                let c = v.coords();
+                crate::vec3::distance([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])], pole)
+                    < 1e-4
+            }),
+            "no ball at {knot:?}"
+        );
+    }
+}
+
+#[test]
+fn a_support_on_the_model_ends_in_its_foot_tip_in_the_same_tube() {
+    let mut s = support(
+        under(0.0, 0.0),
+        vec![[0.0, 0.0, 2.7], [1.0, 0.0, 1.7], [1.0, 0.0, -3.0]],
+        End::Model {
+            normal: [0.0, 0.0, 1.0],
+        },
+    );
+    s.profile.penetration_mm = 0.1;
+    let drawn = crate::mesh::support(&s, 0.0);
+    let mesh = mesh_of(drawn);
+    assert!(mesh.is_sliceable());
+    assert!(volume(&mesh) > 0.0);
+    // Its lowest point is the bottom of the foot tip's ball, sunk into the
+    // model.
+    let lowest = mesh
+        .vertices()
+        .iter()
+        .map(|v| f64::from(v.coords()[2]))
+        .fold(f64::MAX, f64::min);
+    let foot = s.profile.foot_tip().diameter_mm / 2.0;
+    assert!((lowest - (-3.0 - 0.1 - foot)).abs() < 1e-4, "{lowest}");
+}

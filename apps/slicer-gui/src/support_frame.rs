@@ -80,7 +80,16 @@ impl FrameShares {
             .collect()
     }
 
+    /// What each layer checked up to `layer` does to the supports.
+    pub(crate) fn up_to(&self, layer: usize) -> impl Iterator<Item = &Shares> {
+        self.layers
+            .iter()
+            .filter(move |(l, _)| *l <= layer)
+            .map(|(_, shares)| shares)
+    }
+
     /// What layer `layer` does to the supports, when it is one checked.
+    #[cfg(test)]
     pub(crate) fn at(&self, layer: usize) -> Option<&Shares> {
         self.layers
             .iter()

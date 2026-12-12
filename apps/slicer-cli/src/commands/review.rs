@@ -491,7 +491,9 @@ fn place_tip(
     };
     let leaf = sets[i].leaf;
     let holds = |contacts: &[SupportContact]| {
-        start.is_none_or(|start| start.held_by(&tip_cones(contacts, leaf, frame)))
+        start.map_or(bread_review::Holding::Under, |start| {
+            start.holding(&tip_cones(contacts, leaf, frame))
+        })
     };
     let smallest = sc_geom::supports::zone_presets::smallest_size().id;
     let size = tip.small.then_some(smallest.as_str());

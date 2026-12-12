@@ -666,3 +666,29 @@ fn a_large_or_long_island_cannot_be_deleted() {
     assert_eq!(found.len(), 1);
     assert!(found[0].removal.is_none());
 }
+
+/// A tip right under an island's first pixels holds it from under them; one
+/// that reaches them from beside holds it from beside: placing a tip takes
+/// the first over the second.
+#[test]
+fn a_tip_holds_an_island_from_under_or_from_beside() {
+    let bare = with_block(body(10), 4, 10).build();
+    let island = &report(&bare).islands[0];
+    let holding = |x: f64, radius: f64| {
+        let tipped = with_block(body(10), 4, 10).tip(x, 55.0, 4, radius).build();
+        let holding = island.start.holding(tipped.input().tips());
+        assert_eq!(
+            holding != Holding::No,
+            island.start.held_by(tipped.input().tips())
+        );
+        holding
+    };
+    assert_eq!(holding(115.0, 3.0), Holding::Under);
+    assert_eq!(holding(150.0, 3.0), Holding::No);
+    // Its section ends a hair past the block's edge, at 130 mm.
+    let edge = (1..=40)
+        .map(|k| 130.0 + 3.0 + f64::from(k) * 0.005)
+        .map(|x| holding(x, 3.0))
+        .collect::<Vec<_>>();
+    assert!(edge.contains(&Holding::Beside), "{edge:?}");
+}

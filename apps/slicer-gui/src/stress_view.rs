@@ -177,8 +177,9 @@ pub(crate) fn tip_owners(
 }
 
 /// The supports of each set to paint, each with the share of what its tips
-/// hold that the hardest pull on them uses: over the print, or when layer
-/// `at` peels. Only those a peel reaches.
+/// hold that the hardest pull on them uses: over the print, or over the
+/// layers up to `at`, so moving down the layers a support keeps the colour
+/// of what it has held so far. Only those a peel reaches.
 pub(crate) fn support_shares(
     loads: &PlateLoads,
     owners: &[Option<(usize, String)>],
@@ -193,7 +194,7 @@ pub(crate) fn support_shares(
         let share = match at {
             None => tip.utilization(),
             Some(layer) if tip.capacity_n.mid > 0.0 => {
-                loads.tip_load_at(k, layer) / tip.capacity_n.mid
+                loads.tip_load_up_to(k, layer) / tip.capacity_n.mid
             }
             Some(_) => 0.0,
         };
@@ -215,11 +216,20 @@ pub(crate) fn support_shares(
 
 /// Each set's supports drawn over themselves, one piece per colour: the
 /// supports on the plate last, so where a branch meets its trunk the trunk
-/// shows over the branch's end inside it.
+/// shows over the branch's end inside it. Every support with a tip is
+/// painted, those nothing pulls in the colour of no load: moving through
+/// the layers, a support does not come and go between painted and plain.
 pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) -> Overlay {
     let mut pieces: Vec<Arc<OverlayMesh>> = Vec::new();
     let mut trunks: Vec<Arc<OverlayMesh>> = Vec::new();
     for (drawn, shares) in sets.iter().zip(shares) {
+        let mut shares = shares.clone();
+        for piece in drawn.session.pieces() {
+            if !piece.contacts.is_empty() && !shares.iter().any(|(id, _)| *id == piece.id) {
+                shares.push((piece.id, 0.0));
+            }
+        }
+        let shares = &shares;
         let mut by_level: HashMap<u32, Vec<String>> = HashMap::new();
         for (id, share) in shares {
             by_level
@@ -559,12 +569,13 @@ impl StressView {
                 .as_ref()
                 .filter(|(checked_for, _)| *checked_for == generation)
             {
-                let extra = match at {
-                    None => Some(&found.worst),
-                    Some(layer) => found.at(layer),
-                };
-                if let Some(extra) = extra {
-                    raise(&mut shares, extra);
+                match at {
+                    None => raise(&mut shares, &found.worst),
+                    Some(layer) => {
+                        for extra in found.up_to(layer) {
+                            raise(&mut shares, extra);
+                        }
+                    }
                 }
             }
             (shares, held.sets.clone())
@@ -1099,9 +1110,12 @@ impl StressView {
 fn supports_caption(at: Option<usize>) -> String {
     match at {
         None => ctr!("StressCard", "Supports: hardest pull over the print").to_string(),
-        Some(layer) => {
-            ctr!("StressCard", "Supports: pull as layer {} peels", layer + 1).to_string()
-        }
+        Some(layer) => ctr!(
+            "StressCard",
+            "Supports: hardest pull up to layer {}",
+            layer + 1
+        )
+        .to_string(),
     }
 }
 

@@ -335,6 +335,7 @@ impl TipIndex {
         TipContact {
             px: touched.len(),
             holds: !touched.is_empty() && (reaches_share || 2 * under >= start.area_px),
+            under,
         }
     }
 }
@@ -416,6 +417,9 @@ pub struct TipContact {
     /// Whether they hold it: a tip reaches it with its share of its section,
     /// or the part is small enough to stand with half of itself on tips.
     pub holds: bool,
+    /// How many of them are right under the part's first pixels, not beside
+    /// them.
+    pub under: u64,
 }
 
 /// Whether pixel `(x, y)` is in the run list `runs`, sorted by row.

@@ -30,6 +30,7 @@ mod parts;
 mod readout;
 mod saved;
 
+pub(crate) use bread_review::Holding;
 pub use edit::{
     AddNote, AddOptions, BraceEnd, COVERED_AGREEMENT, COVERED_SURFACE_MM, EditError, EditPreview,
     HandBraceRefusal, HandShape, REVIEW_NUDGE_MM,
