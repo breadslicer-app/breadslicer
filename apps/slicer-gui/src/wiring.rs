@@ -136,6 +136,7 @@ fn install_rendering_notifier(
     ui: &MainWindow,
     ctrl: Rc<ViewportController>,
 ) -> Result<(), slint::SetRenderingNotifierError> {
+    let window = ui.as_weak();
     ui.window()
         .set_rendering_notifier(move |state, api| match state {
             slint::RenderingState::RenderingSetup => match api {
@@ -152,10 +153,17 @@ fn install_rendering_notifier(
             },
             slint::RenderingState::BeforeRendering => {
                 crate::startup_timing::frame_starting();
+                crate::frame_trace::frame_starting(
+                    window
+                        .upgrade()
+                        .map_or(-1, |ui| ui.get_selected_layer_index().round() as i32),
+                );
                 ctrl.handle_before_rendering();
+                crate::frame_trace::view_drawn();
             }
             slint::RenderingState::AfterRendering => {
                 crate::startup_timing::frame_presented();
+                crate::frame_trace::frame_presented();
             }
             slint::RenderingState::RenderingTeardown => {
                 ctrl.handle_rendering_teardown();
