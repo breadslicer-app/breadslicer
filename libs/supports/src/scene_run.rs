@@ -749,13 +749,33 @@ fn label(role: Role) -> &'static str {
     }
 }
 
+/// The print scan of a run's sets: what it did and which sets it changed;
+/// `None` once asked to stop.
+pub(crate) type Scan<'a> = dyn Fn(&mut [ModelSet]) -> Option<(ScanReport, Vec<bool>)> + 'a;
+
+/// Sets that `changed` stop sharing a drawing, and so do the copies of them:
+/// each is drawn on its own.
+fn unshare(sets: &mut [ModelSet], own: &mut [bool], changed: &[bool]) {
+    for i in 0..sets.len() {
+        let shared_with = match sets[i].drawing {
+            SetDrawing::Copy { of, .. } => Some(of),
+            _ => None,
+        };
+        if changed[i] || shared_with.is_some_and(|of| changed[of]) {
+            own[i] = true;
+            sets[i].drawing = SetDrawing::Nothing;
+        }
+    }
+}
+
 /// Runs the engine on `models` (from the scene, in its order) as `request`
-/// asks; `None` once `stop`.
+/// asks, then `scan`, and draws every set once; `None` once `stop`.
 pub(crate) fn run_models(
     models: Vec<(NodeId, ModelInput)>,
     request: &SupportRequest,
     stop: &(dyn Fn() -> bool + Sync),
     progress: &(dyn Fn(u32, u32) + Sync),
+    scan: Option<&Scan>,
 ) -> Option<SupportOutcome> {
     let started = Instant::now();
     let planned = plan(models, request);
@@ -811,20 +831,16 @@ pub(crate) fn run_models(
             kept,
         });
     }
-    // Draw the sets made, and point the copies at them.
-    let drawings: Vec<Option<SetDrawing>> = sets
-        .par_iter()
-        .zip(&planned)
-        .map(|(set, p)| p.copy_of.is_none().then(|| drawing_of(&set.session)))
-        .collect();
-    for (i, d) in drawings.into_iter().enumerate() {
-        sets[i].drawing = match (d, planned[i].copy_of) {
-            (Some(d), _) => d,
-            (None, Some(j)) => {
-                let turn = planned[i].model.turn - planned[j].model.turn;
+    // The copies share their source's drawing (#561); every other set is
+    // drawn once, at the end, after everything that changes it.
+    let mut own = vec![false; sets.len()];
+    for (i, p) in planned.iter().enumerate() {
+        sets[i].drawing = match p.copy_of {
+            Some(j) => {
+                let turn = p.model.turn - planned[j].model.turn;
                 let (s, c) = turn.sin_cos();
                 let src = &planned[j].model.offset;
-                let copy = &planned[i].model.offset;
+                let copy = &p.model.offset;
                 SetDrawing::Copy {
                     of: j,
                     turn,
@@ -834,15 +850,11 @@ pub(crate) fn run_models(
                     ],
                 }
             }
-            (None, None) => SetDrawing::Nothing,
+            None => {
+                own[i] = true;
+                SetDrawing::Nothing
+            }
         };
-    }
-    for i in 0..sets.len() {
-        if let SetDrawing::Copy { of, .. } = sets[i].drawing
-            && matches!(sets[of].drawing, SetDrawing::Nothing)
-        {
-            sets[i].drawing = SetDrawing::Nothing;
-        }
     }
     // Every set kept clear of the run's other models outside its group
     // (#725).
@@ -875,21 +887,45 @@ pub(crate) fn run_models(
                 changed[i] = true;
             }
         }
-        // A copy stays shared only while both it and its source are what
-        // the run made.
-        for i in 0..sets.len() {
-            let shared_with = match sets[i].drawing {
-                SetDrawing::Copy { of, .. } => Some(of),
-                _ => None,
-            };
-            if changed[i] || shared_with.is_some_and(|of| changed[of]) {
-                sets[i].drawing = drawing_of(&sets[i].session);
-            }
-        }
+        unshare(&mut sets, &mut own, &changed);
         outcome
             .timings
             .add("stage:neighbours".to_owned(), cleared.elapsed());
     }
+    // The print scan's tips (#606), before the drawing.
+    if let Some(scan) = scan {
+        let scanned = Instant::now();
+        let (report, changed) = scan(&mut sets)?;
+        unshare(&mut sets, &mut own, &changed);
+        outcome.scan = Some(report);
+        outcome
+            .timings
+            .add("stage:print-scan".to_owned(), scanned.elapsed());
+    }
+    if stop() {
+        return None;
+    }
+    let drawn = Instant::now();
+    let drawings: Vec<Option<SetDrawing>> = sets
+        .par_iter()
+        .zip(&own)
+        .map(|(set, &own)| own.then(|| drawing_of(&set.session)))
+        .collect();
+    for (set, d) in sets.iter_mut().zip(drawings) {
+        if let Some(d) = d {
+            set.drawing = d;
+        }
+    }
+    for i in 0..sets.len() {
+        if let SetDrawing::Copy { of, .. } = sets[i].drawing
+            && matches!(sets[of].drawing, SetDrawing::Nothing)
+        {
+            sets[i].drawing = SetDrawing::Nothing;
+        }
+    }
+    outcome
+        .timings
+        .add("stage:draw".to_owned(), drawn.elapsed());
     let mut placed: Vec<(String, u64)> = Vec::new();
     for set in &sets {
         let s = set.session.set();
@@ -934,7 +970,7 @@ pub(crate) fn run_blocking(
     mut request: SupportRequest,
 ) -> Result<SupportOutcome, SceneError> {
     let models = prepare(scene, &mut request)?;
-    Ok(run_models(models, &request, &|| false, &|_, _| {}).unwrap_or_default())
+    Ok(run_models(models, &request, &|| false, &|_, _| {}, None).unwrap_or_default())
 }
 
 /// Starts a run on `scene` as `request` asks, on a thread of its own.
@@ -951,19 +987,28 @@ pub fn start_supports(
         let token: CancelToken = worker.cancel_token().clone();
         let stop = || token.is_cancelled();
         let progress = Mutex::new((0u32, 0u32));
-        let mut out = run_models(models, &request, &stop, &|done, total| {
-            *progress.lock().expect("not poisoned") = (done, total);
-        });
-        if let (Some(scan), Some(outcome)) = (&request.scan, out.as_mut()) {
-            worker.report_progress(JobProgress {
-                phase: "print scan".to_owned(),
-                completed: 0,
-                total: 1,
-            });
-            if !scan_outcome(&scene, outcome, scan, &stop) {
-                out = None;
+        let scan = request.scan.as_ref().map(|scan| {
+            let scene = &scene;
+            let worker = &worker;
+            let stop = &stop;
+            move |sets: &mut [ModelSet]| {
+                worker.report_progress(JobProgress {
+                    phase: "print scan".to_owned(),
+                    completed: 0,
+                    total: 1,
+                });
+                hold_islands(scene, sets, scan, stop)
             }
-        }
+        });
+        let out = run_models(
+            models,
+            &request,
+            &stop,
+            &|done, total| {
+                *progress.lock().expect("not poisoned") = (done, total);
+            },
+            scan.as_ref().map(|s| s as &Scan),
+        );
         let (done, total) = *progress.lock().expect("not poisoned");
         worker.report_progress(JobProgress {
             phase: "supports".to_owned(),
@@ -972,52 +1017,6 @@ pub fn start_supports(
         });
         out.ok_or(JobError::Cancelled)
     }))
-}
-
-/// Sweeps `outcome`'s sets at the printer's pixels and redraws the ones the
-/// scan added tips to, and the copies sharing their drawings. `false` when
-/// `stop` asked to stop.
-fn scan_outcome(
-    scene: &Scene,
-    outcome: &mut SupportOutcome,
-    scan: &PrintScan,
-    stop: &(dyn Fn() -> bool + Sync),
-) -> bool {
-    let started = Instant::now();
-    let Some((report, changed)) = hold_islands(scene, &mut outcome.sets, scan, stop) else {
-        return false;
-    };
-    let redraw: Vec<bool> = (0..outcome.sets.len())
-        .map(|i| {
-            changed[i]
-                || matches!(outcome.sets[i].drawing, SetDrawing::Copy { of, .. } if changed[of])
-        })
-        .collect();
-    let drawings: Vec<Option<SetDrawing>> = outcome
-        .sets
-        .par_iter()
-        .zip(&redraw)
-        .map(|(set, &r)| r.then(|| drawing_of(&set.session)))
-        .collect();
-    for (set, d) in outcome.sets.iter_mut().zip(drawings) {
-        if let Some(d) = d {
-            set.drawing = d;
-        }
-    }
-    outcome.triangles = outcome
-        .sets
-        .iter()
-        .map(|s| match &s.drawing {
-            SetDrawing::Own(m) => m.faces().len(),
-            _ => 0,
-        })
-        .sum();
-    outcome.scan = Some(report);
-    outcome
-        .timings
-        .add("stage:print-scan".to_owned(), started.elapsed());
-    outcome.timings.total += started.elapsed();
-    true
 }
 
 /// Keeps `sets` clear of their neighbours (#725): every model of the scene
