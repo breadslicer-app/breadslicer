@@ -18,6 +18,7 @@
 
 use std::sync::Arc;
 
+use super::overlay::Tints;
 use super::{Overlay, OverlayTint, Renderer};
 
 /// How many bands of height the models' paint has: four to a `vec4` of the
@@ -84,6 +85,10 @@ pub struct StressPaint {
     pub bands: Option<Arc<StressBands>>,
     /// Each support drawn over itself in its colour.
     pub supports: Option<Overlay>,
+    /// The colour of each piece of `supports`, by its place, `None` to leave
+    /// it out; without, each piece in its own. A step of the layer slider
+    /// changes only these (#936).
+    pub tints: Option<Tints>,
 }
 
 impl Renderer {
@@ -99,6 +104,8 @@ impl Renderer {
             supports,
             "stress marks",
         );
+        let tints = stress.and_then(|s| s.tints.as_deref());
+        self.stress_marks.retint(&self.core.queue, tints);
     }
 }
 

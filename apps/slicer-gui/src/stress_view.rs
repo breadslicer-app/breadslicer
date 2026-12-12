@@ -37,10 +37,16 @@ use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::MainWindow;
 use crate::i18n::ctr;
-use crate::mesh_render::{Overlay, OverlayMesh, STRESS_BANDS, StressBands, StressPaint, load_tint};
+use crate::mesh_render::{
+    Overlay, OverlayMesh, OverlayTint, STRESS_BANDS, StressBands, StressPaint, Tints, load_tint,
+};
 use crate::support_frame::{FrameShares, Shares, frame_shares};
 use crate::support_persist::{DrawnSet, sets_in_force};
 use crate::viewport::ViewportController;
+
+/// How often the supports are looked at, for an edit made since the
+/// review; a move of the layer slider is heard at once (#936).
+const LAYER_LOOK: Duration = Duration::from_millis(120);
 
 /// The chart's picture, in pixels: twice the card's chart, so it stays
 /// sharp on a scaled screen.
@@ -214,64 +220,102 @@ pub(crate) fn support_shares(
         .collect()
 }
 
-/// Each set's supports drawn over themselves, one piece per colour: the
-/// supports on the plate last, so where a branch meets its trunk the trunk
-/// shows over the branch's end inside it. Every support with a tip is
-/// painted, those nothing pulls in the colour of no load: moving through
-/// the layers, a support does not come and go between painted and plain.
-pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) -> Overlay {
-    let mut pieces: Vec<Arc<OverlayMesh>> = Vec::new();
-    let mut trunks: Vec<Arc<OverlayMesh>> = Vec::new();
-    for (drawn, shares) in sets.iter().zip(shares) {
-        let mut shares = shares.clone();
-        for piece in drawn.session.pieces() {
-            if !piece.contacts.is_empty() && !shares.iter().any(|(id, _)| *id == piece.id) {
-                shares.push((piece.id, 0.0));
-            }
-        }
-        let shares = &shares;
-        let mut by_level: HashMap<u32, Vec<String>> = HashMap::new();
-        for (id, share) in shares {
-            by_level
-                .entry(load_tint(*share) as u32)
-                .or_default()
-                .push(id.clone());
-        }
-        let mut levels: Vec<(u32, Vec<String>)> = by_level.into_iter().collect();
-        levels.sort_by_key(|(level, _)| *level);
-        for (_, ids) in levels {
-            let share = shares
-                .iter()
-                .find(|(id, _)| *id == ids[0])
-                .map_or(0.0, |(_, s)| *s);
-            let (on_plate, others): (Vec<String>, Vec<String>) =
-                ids.into_iter().partition(|id| drawn.session.is_trunk(id));
-            for (ids, into) in [(others, &mut pieces), (on_plate, &mut trunks)] {
-                if ids.is_empty() {
-                    continue;
-                }
-                // With the feet: on a raft a support stands on a cone, which
-                // takes its colour instead of showing the raft's through it.
-                let Ok(mesh) = drawn.session.own_drawing_of(&ids) else {
-                    continue;
-                };
-                if mesh.faces().is_empty() {
-                    continue;
-                }
-                into.push(Arc::new(crate::support_run::overlay_of(
-                    &mesh,
-                    load_tint(share),
-                )));
-            }
-        }
-    }
-    pieces.extend(trunks);
-    pieces.into()
+/// Each support of the sets drawn once over itself (#936), with the set and
+/// the id of each piece and whether it has a tip: a step of the layer slider
+/// only picks each one's colour ([`support_tints`]). The supports on the
+/// plate come last, so where a branch meets its trunk the trunk shows over
+/// the branch's end inside it.
+pub(crate) struct SupportPieces {
+    pub(crate) pieces: Overlay,
+    pub(crate) ids: Vec<(usize, String, bool)>,
 }
 
-/// Where the thread drawing the supports' paint leaves it, with the review
-/// it was drawn for.
-type DrawingSlot = Arc<Mutex<Option<(u64, Overlay)>>>;
+/// The pieces of `sets`: what the drawing of the paint costs, once a set.
+pub(crate) fn support_pieces(sets: &[DrawnSet]) -> SupportPieces {
+    let mut others = Vec::new();
+    let mut trunks = Vec::new();
+    for (set, drawn) in sets.iter().enumerate() {
+        for piece in drawn.session.pieces() {
+            // With the foot: on a raft a support stands on a cone, which
+            // takes its colour instead of showing the raft's through it.
+            let Ok(mesh) = drawn
+                .session
+                .own_drawing_of(std::slice::from_ref(&piece.id))
+            else {
+                continue;
+            };
+            if mesh.faces().is_empty() {
+                continue;
+            }
+            let into = if drawn.session.is_trunk(&piece.id) {
+                &mut trunks
+            } else {
+                &mut others
+            };
+            into.push((
+                Arc::new(crate::support_run::overlay_of(&mesh, OverlayTint::Load0)),
+                (set, piece.id, !piece.contacts.is_empty()),
+            ));
+        }
+    }
+    let (pieces, ids): (Vec<Arc<OverlayMesh>>, Vec<_>) = others.into_iter().chain(trunks).unzip();
+    SupportPieces {
+        pieces: pieces.into(),
+        ids,
+    }
+}
+
+/// The colour of each of `pieces` for `shares`: a support with a share in
+/// the colour of its load, any other with a tip in the colour of no load
+/// (moving through the layers, a support does not come and go between
+/// painted and plain), the rest (a brace nothing pulls) left out.
+pub(crate) fn support_tints(pieces: &SupportPieces, shares: &[Vec<(String, f64)>]) -> Tints {
+    let by_set: Vec<HashMap<&str, f64>> = shares
+        .iter()
+        .map(|list| list.iter().map(|(id, u)| (id.as_str(), *u)).collect())
+        .collect();
+    pieces
+        .ids
+        .iter()
+        .map(
+            |(set, id, tip)| match by_set.get(*set).and_then(|shares| shares.get(id.as_str())) {
+                Some(share) => Some(load_tint(*share)),
+                None => tip.then_some(OverlayTint::Load0),
+            },
+        )
+        .collect()
+}
+
+/// The paint of `sets` for `shares`, each painted support a piece in its
+/// colour, as the view draws it.
+#[cfg(test)]
+pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) -> Overlay {
+    let pieces = support_pieces(sets);
+    let tints = support_tints(&pieces, shares);
+    pieces
+        .pieces
+        .iter()
+        .zip(tints.iter())
+        .filter_map(|(piece, tint)| {
+            tint.map(|tint| {
+                Arc::new(OverlayMesh {
+                    tint,
+                    ..(**piece).clone()
+                })
+            })
+        })
+        .collect()
+}
+
+/// The sets a drawing of the pieces is of: their sessions, by address.
+fn sets_key(sets: &[DrawnSet]) -> Vec<usize> {
+    sets.iter()
+        .map(|drawn| Arc::as_ptr(&drawn.session) as usize)
+        .collect()
+}
+
+/// Where the thread drawing the pieces leaves them.
+type PiecesSlot = Arc<Mutex<Option<SupportPieces>>>;
 
 /// What the view holds of the review on show.
 struct Held {
@@ -367,21 +411,20 @@ pub(crate) struct StressView {
     /// The supports picked with the Select tool: their sets' leaves and
     /// their tips.
     picked: RefCell<Vec<(NodeId, [f64; 3])>>,
-    /// Moves with each review shown: a drawing of the supports for an older
-    /// one is dropped.
+    /// Moves with each review shown: colours for an older one are dropped.
     generation: Cell<u64>,
-    drawing: RefCell<Option<DrawingSlot>>,
-    /// The supports' paint last drawn, with the review it was drawn for.
-    supports: RefCell<Option<(u64, Overlay)>>,
+    /// The supports drawn once (#936), with the sets they are of.
+    pieces: RefCell<Option<(Vec<usize>, Arc<SupportPieces>)>>,
+    /// The pieces being drawn, of those sets.
+    drawing: RefCell<Option<(Vec<usize>, PiecesSlot)>>,
+    /// Each piece's colour, with the review and the pieces it is for.
+    tints: RefCell<Option<(u64, usize, Tints)>>,
     poll: slint::Timer,
     /// Follows the layer on show, for the supports' paint.
     layer_poll: slint::Timer,
     /// The review and the layer the supports' paint was last asked for:
     /// `None` for the hardest pull over the print.
     layer_asked: Cell<Option<(u64, Option<usize>)>>,
-    /// The review and the layer seen at the last look: the paint is drawn
-    /// again once the slider rests.
-    layer_seen: Cell<Option<(u64, Option<usize>)>>,
     /// The frame check running, and what the last one found (#244).
     checking: RefCell<Option<Checking>>,
     checked: RefCell<Option<(u64, Arc<FrameShares>)>>,
@@ -413,12 +456,12 @@ impl StressView {
             paint: RefCell::new(StressPaint::default()),
             picked: RefCell::new(Vec::new()),
             generation: Cell::new(0),
+            pieces: RefCell::new(None),
             drawing: RefCell::new(None),
-            supports: RefCell::new(None),
+            tints: RefCell::new(None),
             poll: slint::Timer::default(),
             layer_poll: slint::Timer::default(),
             layer_asked: Cell::new(None),
-            layer_seen: Cell::new(None),
             checking: RefCell::new(None),
             checked: RefCell::new(None),
             check_poll: slint::Timer::default(),
@@ -439,21 +482,24 @@ impl StressView {
             }
         });
         let weak = Rc::downgrade(&view);
+        view.ctrl.on_layer_step(move || {
+            if let Some(view) = weak.upgrade() {
+                view.layer_tick();
+            }
+        });
+        let weak = Rc::downgrade(&view);
         view.ctrl.on_slice_click(move |x, y| {
             if let Some(view) = weak.upgrade() {
                 view.slice_clicked(x, y);
             }
         });
         let weak = Rc::downgrade(&view);
-        view.layer_poll.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(120),
-            move || {
+        view.layer_poll
+            .start(slint::TimerMode::Repeated, LAYER_LOOK, move || {
                 if let Some(view) = weak.upgrade() {
                     view.layer_tick();
                 }
-            },
-        );
+            });
         view
     }
 
@@ -500,6 +546,7 @@ impl StressView {
         *self.paint.borrow_mut() = StressPaint {
             bands: height_bands(share, &tops, plate).map(Arc::new),
             supports: None,
+            tints: None,
         };
         *self.held.borrow_mut() = Some(Held {
             loads,
@@ -508,7 +555,6 @@ impl StressView {
             frame,
             grown: HashMap::new(),
         });
-        self.layer_seen.set(None);
         let at = self.paint_layer(&ui);
         self.draw_supports(at);
         self.check_frame();
@@ -525,9 +571,9 @@ impl StressView {
         (layer + 1 < count).then_some(layer)
     }
 
-    /// Draws the supports' paint for layer `at` (`None`: over the print).
-    /// It takes a while on a large plate: off the UI thread, kept only if
-    /// no newer drawing was asked meanwhile.
+    /// Paints the supports for layer `at` (`None`: over the print): picks
+    /// each one's colour, at once (#936). The supports themselves are drawn
+    /// once a set, off the UI thread; until they are, nothing is painted.
     fn draw_supports(self: &Rc<Self>, at: Option<usize>) {
         let generation = self.generation.get();
         self.layer_asked.set(Some((generation, at)));
@@ -580,18 +626,50 @@ impl StressView {
             }
             (shares, held.sets.clone())
         };
-        let slot = Arc::new(Mutex::new(None));
-        *self.drawing.borrow_mut() = Some(slot.clone());
+        let key = sets_key(&sets);
+        let drawn = self
+            .pieces
+            .borrow()
+            .as_ref()
+            .filter(|(drawn_for, _)| *drawn_for == key)
+            .map(|(_, pieces)| pieces.clone());
+        let Some(pieces) = drawn else {
+            // Nothing painted over the supports until they are drawn: the
+            // pieces of their old shapes go at once.
+            self.push_paint();
+            self.draw_pieces(key, sets);
+            return;
+        };
+        let tints = support_tints(&pieces, &shares);
+        *self.tints.borrow_mut() = Some((generation, Arc::as_ptr(&pieces) as usize, tints));
+        self.push_paint();
+    }
+
+    /// Draws each support of `sets` once, off the UI thread, unless they
+    /// are being drawn already; then paints them.
+    fn draw_pieces(self: &Rc<Self>, key: Vec<usize>, sets: Vec<DrawnSet>) {
+        if self
+            .drawing
+            .borrow()
+            .as_ref()
+            .is_some_and(|(drawing_for, _)| *drawing_for == key)
+        {
+            return;
+        }
+        let slot: PiecesSlot = Arc::new(Mutex::new(None));
+        *self.drawing.borrow_mut() = Some((key, slot.clone()));
         let spawned = std::thread::Builder::new()
             .name("stress-paint".to_owned())
             .spawn(move || {
-                let overlay = support_overlay(&sets, &shares);
+                let pieces = support_pieces(&sets);
                 if let Ok(mut slot) = slot.lock() {
-                    *slot = Some((generation, overlay));
+                    *slot = Some(pieces);
                 }
             });
         if spawned.is_ok() {
             self.watch_drawing();
+        } else {
+            *self.drawing.borrow_mut() = None;
         }
     }
 
@@ -805,8 +883,8 @@ impl StressView {
         }
     }
 
-    /// Follows the layer on show: once the slider rests on another layer,
-    /// the supports are painted for it.
+    /// Follows the layer on show, as the slider moves and now and then: the
+    /// supports are painted for it at once (#936), a colour each.
     fn layer_tick(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else {
             return;
@@ -816,16 +894,9 @@ impl StressView {
         }
         self.follow_supports(&ui);
         let key = (self.generation.get(), self.paint_layer(&ui));
-        if self.layer_asked.get() == Some(key) {
-            self.layer_seen.set(None);
-            return;
+        if self.layer_asked.get() != Some(key) {
+            self.draw_supports(key.1);
         }
-        if self.layer_seen.get() != Some(key) {
-            self.layer_seen.set(Some(key));
-            return;
-        }
-        self.layer_seen.set(None);
-        self.draw_supports(key.1);
     }
 
     /// Supports edited since the review on show (a tip moved, a support
@@ -862,7 +933,7 @@ impl StressView {
             same_leaves
         };
         if !same_sets {
-            *self.supports.borrow_mut() = None;
+            *self.tints.borrow_mut() = None;
             self.push_paint();
             return;
         }
@@ -944,7 +1015,8 @@ impl StressView {
         self.set_picked(picked.into_iter().collect());
     }
 
-    /// Waits for the supports' drawing, then paints it.
+    /// Waits for the supports' pieces, then paints them for the layer on
+    /// show.
     fn watch_drawing(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.poll.start(
@@ -954,20 +1026,20 @@ impl StressView {
                 let Some(view) = weak.upgrade() else {
                     return;
                 };
-                let slot = view.drawing.borrow().clone();
-                let Some(slot) = slot else {
+                let drawing = view.drawing.borrow().clone();
+                let Some((key, slot)) = drawing else {
                     view.poll.stop();
                     return;
                 };
                 let done = slot.lock().ok().and_then(|mut s| s.take());
-                let Some((drawn_for, overlay)) = done else {
+                let Some(pieces) = done else {
                     return;
                 };
                 view.poll.stop();
                 *view.drawing.borrow_mut() = None;
-                if drawn_for == view.generation.get() {
-                    *view.supports.borrow_mut() = Some((drawn_for, overlay));
-                    view.push_paint();
+                *view.pieces.borrow_mut() = Some((key, Arc::new(pieces)));
+                if let Some(ui) = view.ui.upgrade() {
+                    view.draw_supports(view.paint_layer(&ui));
                 }
             },
         );
@@ -983,13 +1055,20 @@ impl StressView {
             return;
         }
         let mut paint = self.paint.borrow().clone();
+        // The pieces of the sets in force, with their colours for this
+        // review: an older drawing is never painted over new shapes.
         let generation = self.generation.get();
-        paint.supports = self
-            .supports
-            .borrow()
-            .as_ref()
-            .filter(|(drawn_for, _)| *drawn_for == generation)
-            .map(|(_, overlay)| overlay.clone());
+        let key = self.held.borrow().as_ref().map(|held| sets_key(&held.sets));
+        let pieces = self.pieces.borrow();
+        if let (Some((drawn_for, pieces)), Some((painted_for, of, tints))) =
+            (pieces.as_ref(), self.tints.borrow().as_ref())
+            && Some(drawn_for) == key.as_ref()
+            && *painted_for == generation
+            && *of == Arc::as_ptr(pieces) as usize
+        {
+            paint.supports = Some(pieces.pieces.clone());
+            paint.tints = Some(tints.clone());
+        }
         self.ctrl.set_stress(Some(paint));
     }
 

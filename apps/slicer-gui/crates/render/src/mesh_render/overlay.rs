@@ -9,6 +9,7 @@
 //! Pieces are in world coordinates and drawn translucent without depth, so
 //! what lies inside or behind the model shows.
 
+use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
@@ -100,8 +101,16 @@ struct UploadedPiece {
     indices: wgpu::Buffer,
     index_count: u32,
     entry_bind_group: wgpu::BindGroup,
-    _entry: wgpu::Buffer,
+    entry: wgpu::Buffer,
+    /// Its place in the overlay installed.
+    index: usize,
+    /// The colour it is drawn in; `None` leaves it out.
+    tint: Option<OverlayTint>,
 }
+
+/// Each piece's colour by its place in the overlay, `None` to leave it out:
+/// the pieces stay on the device, only their colour changes (#936).
+pub type Tints = Arc<[Option<OverlayTint>]>;
 
 /// The installed overlay and the pieces it was built from.
 #[derive(Default)]
@@ -122,7 +131,7 @@ impl OverlaySlot {
         }
         pass.set_pipeline(pipeline);
         pass.set_bind_group(MeshBindGroup::Uniforms.idx(), uniforms, &[]);
-        for piece in &self.pieces {
+        for piece in self.pieces.iter().filter(|piece| piece.tint.is_some()) {
             pass.set_bind_group(MeshBindGroup::Models.idx(), &piece.entry_bind_group, &[0]);
             pass.set_vertex_buffer(0, piece.vertices.slice(..));
             pass.set_index_buffer(piece.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -160,13 +169,19 @@ impl OverlaySlot {
             crate::breadcrumbs::note(&format!("gpu: {what} {} piece(s)", count(pieces)));
         }
         self.source = pieces.cloned();
-        let mut kept = std::mem::take(&mut self.pieces);
+        // By the piece's address: an overlay of thousands of pieces (one a
+        // support) looks each up at once.
+        let mut kept: HashMap<*const OverlayMesh, UploadedPiece> = std::mem::take(&mut self.pieces)
+            .into_iter()
+            .map(|u| (Arc::as_ptr(&u.source), u))
+            .collect();
         let Some(pieces) = pieces else {
             return;
         };
-        for piece in pieces.iter() {
-            if let Some(i) = kept.iter().position(|u| Arc::ptr_eq(&u.source, piece)) {
-                self.pieces.push(kept.swap_remove(i));
+        for (index, piece) in pieces.iter().enumerate() {
+            if let Some(mut u) = kept.remove(&Arc::as_ptr(piece)) {
+                u.index = index;
+                self.pieces.push(u);
                 continue;
             }
             if piece.indices.is_empty() || piece.positions.is_empty() {
@@ -220,8 +235,30 @@ impl OverlaySlot {
                 indices,
                 index_count: piece.indices.len() as u32,
                 entry_bind_group,
-                _entry: entry_buffer,
+                entry: entry_buffer,
+                index,
+                tint: Some(piece.tint),
             });
+        }
+    }
+
+    /// Draws each piece in its colour of `tints` (by its place in the
+    /// overlay installed; `None` leaves it out), or in its own with `None`.
+    /// Only the colours that change are written to the device.
+    pub(super) fn retint(&mut self, queue: &wgpu::Queue, tints: Option<&[Option<OverlayTint>]>) {
+        for piece in &mut self.pieces {
+            let wanted = match tints {
+                Some(tints) => tints.get(piece.index).copied().flatten(),
+                None => Some(piece.source.tint),
+            };
+            if wanted == piece.tint {
+                continue;
+            }
+            if let Some(tint) = wanted {
+                let entry = ModelEntry::overlay(tint as u32);
+                queue.write_buffer(&piece.entry, 0, bytemuck::bytes_of(&entry));
+            }
+            piece.tint = wanted;
         }
     }
 }

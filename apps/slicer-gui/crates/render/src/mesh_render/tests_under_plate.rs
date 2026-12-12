@@ -1375,6 +1375,7 @@ fn the_nearer_painted_support_shows_whatever_its_load() {
                 plate: None,
             })),
             supports: Some(pieces.into()),
+            tints: None,
         };
         renderer.set_stress(Some(&paint));
         let mut camera = OrbitCamera::new(target, 50.0);
@@ -1415,6 +1416,75 @@ fn the_nearer_painted_support_shows_whatever_its_load() {
     );
 }
 
+/// #936: a step of the layer slider changes only the colour of each painted
+/// support: the pieces installed once are drawn in the colour the tints give
+/// them, and one the tints leave out is not drawn, with nothing uploaded
+/// again.
+#[test]
+fn the_load_paint_takes_new_colours_without_new_pieces() {
+    let Some(mut renderer) = renderer() else {
+        eprintln!("skipping: no wgpu adapter available in this environment");
+        return;
+    };
+    let target = Vec3::new(0.0, 0.0, 10.0);
+    let graph = scene_of(vec![square(1.0, 0.0)]);
+    let h = 20.0;
+    let pieces: Overlay = vec![Arc::new(OverlayMesh {
+        positions: vec![[-h, -h, 12.0], [h, -h, 12.0], [h, h, 12.0], [-h, h, 12.0]],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        tint: OverlayTint::Load0,
+    })]
+    .into();
+    let mut frame = |tints: Option<Tints>| {
+        let paint = StressPaint {
+            bands: Some(Arc::new(StressBands {
+                bottom_mm: 0.0,
+                top_mm: 1.0,
+                bands: vec![0.0],
+                plate: None,
+            })),
+            supports: Some(pieces.clone()),
+            tints,
+        };
+        renderer.set_stress(Some(&paint));
+        let mut camera = OrbitCamera::new(target, 50.0);
+        camera.target = target;
+        camera.distance = 60.0;
+        camera.pitch = 0.85f32.asin();
+        camera.yaw = 0.3;
+        renderer.upload_scene(&graph).expect("upload the scene");
+        let rgba = renderer
+            .workspace_pixels_for_test(
+                SceneRender {
+                    graph: &graph,
+                    selection: &[],
+                    gizmo: None,
+                    clip_z: None,
+                },
+                BV,
+                &camera,
+                SIZE,
+                SIZE,
+            )
+            .expect("the frame is not refused")
+            .expect("a sized frame")
+            .rgba;
+        let i = ((SIZE / 2) * SIZE + SIZE / 2) as usize * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let own = frame(None);
+    let red = frame(Some(vec![Some(OverlayTint::Load7)].into()));
+    let green = frame(Some(vec![Some(OverlayTint::Load0)].into()));
+    let left_out = frame(Some(vec![None].into()));
+    assert!(red[0] > red[1] + 40, "red: {red:?}");
+    assert!(green[1] > green[0] + 40, "green again: {green:?}");
+    assert_eq!(green, own, "the same green as its own colour");
+    assert_ne!(
+        left_out, green,
+        "a piece left out is not drawn: {left_out:?}"
+    );
+}
+
 /// The load paint stops at the layer cut, as the supports under it do: a
 /// painted piece above the layer on show must not stand over the cut.
 #[test]
@@ -1440,6 +1510,7 @@ fn the_load_paint_is_cut_with_the_layer_on_show() {
                 plate: None,
             })),
             supports: pieces.map(Into::into),
+            tints: None,
         };
         renderer.set_stress(Some(&paint));
         let mut camera = OrbitCamera::new(target, 50.0);
