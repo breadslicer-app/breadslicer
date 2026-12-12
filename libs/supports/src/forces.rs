@@ -34,7 +34,9 @@
 //! as stiff as its narrowest section would be the tip's, and every long
 //! branch would buckle under nothing).
 
-use bread_structure::{Frame, Load, Loads, Material, Target, buckling_runs, member_check, solve};
+use bread_structure::{
+    Frame, Load, Loads, Material, Reuse, Target, buckling_runs_of, member_check, solve_with,
+};
 
 use std::collections::HashMap;
 
@@ -403,19 +405,36 @@ pub fn pattern(
     clear: &dyn Fn(P3, P3, f64) -> bool,
 ) {
     let standing = standing_of(set);
+    // The feet in cells as wide as the reach: a foot's neighbours stand in
+    // its cell and the 8 round it.
+    let cell = bracing.reach_mm.max(1e-6);
+    let cell_of = |p: P3| ((p[0] / cell).floor() as i64, (p[1] / cell).floor() as i64);
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (j, b) in standing.iter().enumerate() {
+        cells.entry(cell_of(b.foot)).or_default().push(j);
+    }
     let mut pairs: Vec<(usize, usize)> = Vec::new();
+    let mut paired: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
     for (i, a) in standing.iter().enumerate() {
-        let mut near: Vec<(f64, usize)> = standing
-            .iter()
-            .enumerate()
-            .filter(|(j, _)| *j != i)
-            .map(|(j, b)| (flat(a.foot, b.foot), j))
-            .filter(|(d, _)| *d <= bracing.reach_mm)
-            .collect();
+        let (cx, cy) = cell_of(a.foot);
+        let mut near: Vec<(f64, usize)> = Vec::new();
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &j in cells.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                    if j == i {
+                        continue;
+                    }
+                    let d = flat(a.foot, standing[j].foot);
+                    if d <= bracing.reach_mm {
+                        near.push((d, j));
+                    }
+                }
+            }
+        }
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
         for (_, j) in near.into_iter().take(bracing.neighbours) {
             let pair = (i.min(j), i.max(j));
-            if !pairs.contains(&pair) {
+            if paired.insert(pair) {
                 pairs.push(pair);
             }
         }
@@ -629,10 +648,8 @@ enum Owner {
 
 /// The frame of `set`: every support's path with a node wherever something
 /// joins it, its tip from the contact (held by the model, a rigid body, once
-/// printed at `layer`), and the braces. Without `tips`, the same frame
-/// without the tips' beams: a column's runs, which end at the tip's base (a
-/// tip is a short cone, held by the model, not part of the shaft's column).
-fn frame_of(set: &SupportSet, layer: f64, tips: bool) -> (Frame, Vec<Owner>, usize) {
+/// printed at `layer`), and the braces.
+fn frame_of(set: &SupportSet, layer: f64) -> (Frame, Vec<Owner>, usize) {
     let mut frame = Frame::new();
     let mut owners = Vec::new();
     let body = frame.body([0.0, 0.0, layer], false);
@@ -675,10 +692,9 @@ fn frame_of(set: &SupportSet, layer: f64, tips: bool) -> (Frame, Vec<Owner>, usi
             if c.at[2] <= layer {
                 frame.attach(tip, body);
             }
-            if tips
-                && frame
-                    .member(tip, nodes[0], s.profile.tip.diameter_mm, d, TIP_KT)
-                    .is_some()
+            if frame
+                .member(tip, nodes[0], s.profile.tip.diameter_mm, d, TIP_KT)
+                .is_some()
             {
                 owners.push(Owner::Support(s.id, true));
             }
@@ -745,18 +761,26 @@ impl Carried {
 }
 
 pub fn carried(set: &SupportSet, sections: &[Section]) -> Carried {
+    carried_with(set, sections, &mut vec![Reuse::default(); LAYERS])
+}
+
+/// [`carried`], each of the largest layers' frame solved with the ordering
+/// kept in its place in `reuse`: widening the supports changes their sizes,
+/// not the shape of the frame.
+fn carried_with(set: &SupportSet, sections: &[Section], reuse: &mut [Reuse]) -> Carried {
     let mut largest: Vec<&Section> = sections.iter().collect();
     largest.sort_by(|a, b| b.area_mm2.total_cmp(&a.area_mm2));
     let top_sections: Vec<&Section> = largest.into_iter().take(LAYERS).collect();
     let material = Material::GREEN_RESIN;
     let per_layer: Vec<Carried> = top_sections
         .par_iter()
-        .map(|section| {
+        .zip(reuse.par_iter_mut())
+        .map(|(section, reuse)| {
             let mut local = Carried {
                 braces: vec![0.0; set.braces.len()],
                 ..Carried::default()
             };
-            let (frame, owners, body) = frame_of(set, section.z, true);
+            let (frame, owners, body) = frame_of(set, section.z);
             let up = PEEL_N_PER_MM2 * section.area_mm2;
             let side = SIDEWAYS * up;
             let at = [section.middle[0], section.middle[1], section.z];
@@ -776,13 +800,17 @@ pub fn carried(set: &SupportSet, sections: &[Section]) -> Carried {
                 }]
             })
             .collect();
-            let Ok(solved) = solve(&frame, &material, &cases) else {
+            let Ok(solved) = solve_with(&frame, &material, &cases, reuse) else {
                 return local;
             };
-            let (columns, column_owners, _) = frame_of(set, section.z, false);
-            let runs = buckling_runs(&columns, &material);
+            // A column's runs end at its tip's base: a tip is a short cone,
+            // held by the model, not part of the shaft's column.
+            let shafts: Vec<bool> = owners
+                .iter()
+                .map(|owner| !matches!(owner, Owner::Support(_, true)))
+                .collect();
+            let runs = buckling_runs_of(&frame, &material, &shafts);
             let mut critical = vec![0.0; owners.len()];
-            let mut k = 0;
             for (m, owner) in owners.iter().enumerate() {
                 if let Owner::Support(_, true) = owner {
                     let beam = frame.members()[m];
@@ -792,9 +820,7 @@ pub fn carried(set: &SupportSet, sections: &[Section]) -> Carried {
                     let l = distance(a, b).max(1e-6);
                     critical[m] = std::f64::consts::PI.powi(2) * material.e_mpa * i / (l * l);
                 } else {
-                    debug_assert_eq!(column_owners.get(k), Some(owner));
-                    critical[m] = runs.get(k).copied().unwrap_or(0.0);
-                    k += 1;
+                    critical[m] = runs[m];
                 }
             }
             for case in &solved.forces {
@@ -869,8 +895,9 @@ pub fn brace(
     // most MOST_WIDENED times (a tip MOST_TIP_WIDENED, and never past
     // TIP_OF_SHAFT of its shaft).
     let mut grown: HashMap<(u32, bool), f64> = HashMap::new();
+    let mut reuse = vec![Reuse::default(); LAYERS];
     for _ in 0..3 {
-        let now = carried(set, &sections);
+        let now = carried_with(set, &sections, &mut reuse);
         let mut changed = false;
         for (works, tip) in [(&now.shafts, false), (&now.tips, true)] {
             for (&id, &work) in works {

@@ -166,6 +166,19 @@ pub(crate) fn add_generated_supports(
         outcome.triangles,
         outcome.timings.total.as_secs_f64() * 1e3,
     );
+    // Each stage, summed over the models (they run side by side).
+    let stages: Vec<String> = outcome
+        .timings
+        .entries
+        .iter()
+        .filter_map(|e| {
+            let name = e.label.strip_prefix("stage:")?;
+            Some(format!("{name} {:.0} ms", e.total.as_secs_f64() * 1e3))
+        })
+        .collect();
+    if !stages.is_empty() {
+        eprintln!("[generate-supports] stages: {}", stages.join(", "));
+    }
     if let Some(scan) = outcome.scan {
         let took = outcome
             .timings

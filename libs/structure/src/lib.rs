@@ -51,9 +51,11 @@ mod frame;
 mod solve;
 mod supports;
 
-pub use check::{MemberCheck, Sections, buckling_runs, member_check};
+pub use check::{MemberCheck, Sections, buckling_runs, buckling_runs_of, member_check};
 pub use frame::{Body, Frame, Hold, MERGE_MM, Member, Point};
-pub use solve::{Load, Loads, Material, MemberForces, SolveError, Solved, Target, solve};
+pub use solve::{
+    Load, Loads, Material, MemberForces, Reuse, SolveError, Solved, Target, solve, solve_with,
+};
 pub use supports::{
     BodyLoad, CheckOptions, GraphContact, GraphFoot, LayerCheck, NECK_KT, Part, SupportGraph,
     check_layer,
