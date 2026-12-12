@@ -210,6 +210,8 @@ pub(crate) struct ViewportController {
     /// Told the pixel of each click in the Slice tab (#245): the FORCES
     /// card goes to the layer clicked.
     slice_click: RefCell<Option<SliceClick>>,
+    /// Told each time the layer slider moves (#936).
+    layer_step: RefCell<Option<Rc<dyn Fn()>>>,
     /// What a Repair run left broken, marked over the scene (#253).
     repair_marks: crate::repair_marks::MarksLayer,
     /// The Measure tool (#652).
@@ -463,6 +465,7 @@ impl ViewportController {
             hint_marks: RefCell::new(None),
             stress: RefCell::new(None),
             slice_click: RefCell::new(None),
+            layer_step: RefCell::new(None),
             repair_marks: Default::default(),
             measure: Default::default(),
             tool_models: RefCell::new(Vec::new()),
@@ -564,6 +567,7 @@ impl ViewportController {
             hint_marks: RefCell::new(None),
             stress: RefCell::new(None),
             slice_click: RefCell::new(None),
+            layer_step: RefCell::new(None),
             repair_marks: Default::default(),
             measure: Default::default(),
             tool_models: RefCell::new(Vec::new()),
@@ -2150,6 +2154,21 @@ impl ViewportController {
     /// value.
     pub(crate) fn on_selected_layer_changed(&self) {
         self.mark_dirty();
+        let listener = self.layer_step.borrow().clone();
+        if let Some(listener) = listener {
+            listener();
+        }
+    }
+
+    /// The stress paint handed to the view last.
+    #[cfg(test)]
+    pub(crate) fn stress_for_test(&self) -> Option<crate::mesh_render::StressPaint> {
+        self.stress.borrow().clone()
+    }
+
+    /// `listener` hears each move of the layer slider (#936).
+    pub(crate) fn on_layer_step(&self, listener: impl Fn() + 'static) {
+        *self.layer_step.borrow_mut() = Some(Rc::new(listener));
     }
 
     /// Highlights the pixels of a review finding (#409) on the cut and in

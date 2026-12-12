@@ -71,7 +71,7 @@ pub fn gizmo_draw_count_for_test(frame: &GizmoFrame) -> usize {
     build_gizmo_draws(frame).len()
 }
 pub use overhang_map::OverhangMap;
-pub use overlay::{Overlay, OverlayMesh, OverlayTint};
+pub use overlay::{Overlay, OverlayMesh, OverlayTint, Tints};
 use pipelines::cap::CapPipeline;
 use pipelines::gizmo::{GizmoBindGroup, GizmoPipeline};
 use pipelines::label::LabelPipeline;

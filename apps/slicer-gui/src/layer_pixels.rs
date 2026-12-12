@@ -66,6 +66,17 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 /// edge, so a pan shows the printer's pixels at once.
 const MARGIN: f32 = 0.5;
 
+/// The rasterised layers kept, at most this many bytes of them: a step back
+/// to a layer just seen shows its pixels at once (#936).
+const KEPT_BYTES: usize = 96 << 20;
+
+/// While the pane keeps still, this many layers ahead of the last step, in
+/// its direction, are rasterised before they are asked for (#936).
+const AHEAD: u32 = 6;
+
+/// The most layers rasterised at once: the one on show, and one ahead.
+const WORKERS: usize = 2;
+
 /// The pane's background: the overlay is drawn opaque over it, so the
 /// coarse image underneath never shows through a dark pixel.
 const BACKGROUND_RGB: [u8; 3] = [0x0e, 0x0f, 0x10];
@@ -93,6 +104,11 @@ pub(crate) struct PixelLayer {
 }
 
 impl PixelLayer {
+    /// About what it takes in memory.
+    fn bytes(&self) -> usize {
+        self.runs.len() * size_of::<RleRun>() + self.row_starts.len() * size_of::<(u32, u32)>()
+    }
+
     /// `raster`, rasterised with `setup`'s projection
     /// ([`sc_sla_formats::layer_images::plate_pixel_map`]).
     pub(crate) fn new(raster: &LayerRaster, setup: &RasterSetup) -> Self {
@@ -491,7 +507,23 @@ struct Key {
     aa: AaLevel,
 }
 
-type Slot = Arc<Mutex<Option<(Key, PixelLayer)>>>;
+impl Key {
+    /// The same layer's key `layer`.
+    fn at(&self, layer: u32) -> Self {
+        Self {
+            layer,
+            ..self.clone()
+        }
+    }
+
+    /// The same slice, printer and anti-aliasing.
+    fn same_run(&self, other: &Self) -> bool {
+        self.at(0) == other.at(0)
+    }
+}
+
+/// Where the workers leave the layers they rasterised.
+type Slot = Arc<Mutex<Vec<(Key, PixelLayer)>>>;
 
 /// Drives the layer pane's real pixels in one window.
 pub(crate) struct LayerPixels {
@@ -502,10 +534,14 @@ pub(crate) struct LayerPixels {
     panel: Rc<SlicePanelBridge>,
     /// The printer of the held slice, loaded once.
     printer: RefCell<Option<(PrinterId, Arc<PrinterProfile>)>>,
-    /// The layer rasterised last.
-    layer: RefCell<Option<(Key, Arc<PixelLayer>)>>,
-    /// The layer being rasterised.
-    running: RefCell<Option<Key>>,
+    /// The layers rasterised last, the one used last at the end, up to
+    /// [`KEPT_BYTES`].
+    kept: RefCell<Vec<(Key, Arc<PixelLayer>)>>,
+    /// The layers being rasterised.
+    running: RefCell<Vec<Key>>,
+    /// The layer on show at the last look, and which way the slider went
+    /// to it: 1 up, -1 down.
+    walk: Cell<Option<(u32, i32)>>,
     slot: Slot,
     view: Cell<Option<View>>,
     generation: Cell<i32>,
@@ -556,9 +592,10 @@ impl LayerPixels {
             ctrl,
             panel,
             printer: RefCell::new(None),
-            layer: RefCell::new(None),
-            running: RefCell::new(None),
-            slot: Arc::new(Mutex::new(None)),
+            kept: RefCell::new(Vec::new()),
+            running: RefCell::new(Vec::new()),
+            walk: Cell::new(None),
+            slot: Arc::new(Mutex::new(Vec::new())),
             view: Cell::new(None),
             generation: Cell::new(0),
         });
@@ -617,7 +654,12 @@ impl LayerPixels {
     /// fires, it has settled.
     fn on_view(&self, view: View) {
         self.view.set(Some(view));
-        if !self.throttle.running() {
+        if self.stepped() {
+            // Another layer: its pixels at once, from those kept or as soon
+            // as they are rasterised (#936). The view did not move.
+            self.throttle.stop();
+            self.refresh(false);
+        } else if !self.throttle.running() {
             let me = self.me.clone();
             self.throttle
                 .start(slint::TimerMode::SingleShot, THROTTLE, move || {
@@ -633,6 +675,23 @@ impl LayerPixels {
                     pixels.refresh(true);
                 }
             });
+    }
+
+    /// Whether the slider moved to another layer since the last look; notes
+    /// which way.
+    fn stepped(&self) -> bool {
+        let Some(ui) = self.ui.upgrade() else {
+            return false;
+        };
+        let layer = ui.get_selected_layer_index().round().max(0.0) as u32;
+        let (moved, way) = match self.walk.get() {
+            Some((last, _)) if layer > last => (true, 1),
+            Some((last, _)) if layer < last => (true, -1),
+            Some((_, way)) => (false, way),
+            None => (false, -1),
+        };
+        self.walk.set(Some((layer, way)));
+        moved
     }
 
     /// Makes the overlay on show again for a new slice or anti-aliasing
@@ -707,20 +766,47 @@ impl LayerPixels {
         };
         let res = printer.hardware.pixel_resolution();
         ui.set_layer_pixel_columns(i32::try_from(res.x()).unwrap_or(i32::MAX));
-        let ready = self
-            .layer
-            .borrow()
-            .as_ref()
-            .filter(|(known, _)| *known == key)
-            .map(|(_, layer)| layer.clone());
+        let ready = self.kept_layer(&key);
         match (ready, self.view.get()) {
-            (Some(layer), Some(view)) => self.show(&ui, &layer, view, key, settled),
+            (Some(layer), Some(view)) => self.show(&ui, &layer, view, key.clone(), settled),
             (Some(_), None) => {}
             (None, _) => {
                 ui.set_layer_pixel_shown(false);
                 *self.shown.borrow_mut() = None;
-                self.start(contours, &printer, key);
+                self.start(&contours, &printer, key.clone(), WORKERS);
             }
+        }
+        self.look_ahead(&contours, &printer, &key);
+    }
+
+    /// Layer `key`, when it is kept: it becomes the one used last.
+    fn kept_layer(&self, key: &Key) -> Option<Arc<PixelLayer>> {
+        let mut kept = self.kept.borrow_mut();
+        let at = kept.iter().position(|(known, _)| known == key)?;
+        let entry = kept.remove(at);
+        let layer = entry.1.clone();
+        kept.push(entry);
+        Some(layer)
+    }
+
+    /// Rasterises the next layers the slider is going to while a worker is
+    /// free: those [`AHEAD`] of `key` the way it last went, then the one
+    /// behind. The layer on show always has a worker of its own.
+    fn look_ahead(&self, contours: &PlateContours, printer: &PrinterProfile, key: &Key) {
+        if !self.running.borrow().is_empty() {
+            return;
+        }
+        let count = contours.stack().layers().len() as i64;
+        let way = self.walk.get().map_or(-1, |(_, way)| way);
+        let here = i64::from(key.layer);
+        let next = (1..=i64::from(AHEAD))
+            .map(|k| here + k * i64::from(way))
+            .chain(std::iter::once(here - i64::from(way)))
+            .filter(|layer| (0..count).contains(layer))
+            .map(|layer| key.at(layer as u32))
+            .find(|wanted| self.kept.borrow().iter().all(|(known, _)| known != wanted));
+        if let Some(wanted) = next {
+            self.start(contours, printer, wanted, 1);
         }
     }
 
@@ -784,45 +870,62 @@ impl LayerPixels {
         ui.set_layer_pixel_shown(true);
     }
 
-    /// Rasterises layer `key` of `contours` on a worker thread, unless a
-    /// layer is being rasterised already: when it is done, the layer on show
-    /// then is rasterised.
-    fn start(&self, contours: PlateContours, printer: &PrinterProfile, key: Key) {
-        if self.running.borrow().is_some() {
-            return;
+    /// Rasterises layer `key` of `contours` on a worker thread, unless it is
+    /// being rasterised already or `workers` are busy: when one is done, the
+    /// layer on show then is rasterised.
+    fn start(&self, contours: &PlateContours, printer: &PrinterProfile, key: Key, workers: usize) {
+        {
+            let running = self.running.borrow();
+            if running.contains(&key) || running.len() >= workers {
+                return;
+            }
         }
-        let setup = sc_print_glue::export::export_raster(&contours, printer, key.aa);
+        let setup = sc_print_glue::export::export_raster(contours, printer, key.aa);
         let stack: Arc<ContourStack> = contours.shared_stack();
         let slot = self.slot.clone();
         let ui = self.ui.clone();
-        *self.running.borrow_mut() = Some(key.clone());
+        self.running.borrow_mut().push(key.clone());
+        let started = key.clone();
         let spawned = std::thread::Builder::new()
             .name("layer-pixels".into())
             .spawn(move || {
                 let raster = layer_pixels(&stack.layers()[key.layer as usize], &setup);
                 let layer = PixelLayer::new(&raster, &setup);
-                *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, layer));
+                slot.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push((key, layer));
                 let _ = ui.upgrade_in_event_loop(|ui| ui.invoke_layer_pixels_ready());
             });
         if spawned.is_err() {
-            *self.running.borrow_mut() = None;
+            self.running.borrow_mut().retain(|k| *k != started);
+        }
+    }
+
+    /// Keeps `layer`, dropping the layers of another slice and those used
+    /// longest ago past [`KEPT_BYTES`].
+    fn keep(&self, key: Key, layer: PixelLayer) {
+        let mut kept = self.kept.borrow_mut();
+        kept.retain(|(known, _)| known.same_run(&key) && *known != key);
+        kept.push((key, Arc::new(layer)));
+        let mut bytes: usize = kept.iter().map(|(_, layer)| layer.bytes()).sum();
+        while bytes > KEPT_BYTES && kept.len() > 1 {
+            bytes -= kept.remove(0).1.bytes();
         }
     }
 
     /// Takes a rasterised layer on the UI thread.
     fn finish(&self) {
-        let taken = self
-            .slot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        *self.running.borrow_mut() = None;
-        if let Some((key, layer)) = taken {
-            *self.layer.borrow_mut() = Some((key, Arc::new(layer)));
-            self.generation.set(self.generation.get().wrapping_add(1));
-            if let Some(ui) = self.ui.upgrade() {
-                ui.set_layer_pixel_generation(self.generation.get());
-            }
+        let taken = std::mem::take(&mut *self.slot.lock().unwrap_or_else(PoisonError::into_inner));
+        if taken.is_empty() {
+            return;
+        }
+        for (key, layer) in taken {
+            self.running.borrow_mut().retain(|k| *k != key);
+            self.keep(key, layer);
+        }
+        self.generation.set(self.generation.get().wrapping_add(1));
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_layer_pixel_generation(self.generation.get());
         }
         self.refresh(true);
     }
@@ -837,8 +940,8 @@ impl LayerPixels {
         let Some((_, _, key)) = self.target() else {
             return SharedString::new();
         };
-        let layer = self.layer.borrow();
-        let Some((_, layer)) = layer.as_ref().filter(|(known, _)| *known == key) else {
+        let kept = self.kept.borrow();
+        let Some((_, layer)) = kept.iter().find(|(known, _)| *known == key) else {
             return SharedString::new();
         };
         let (w, h) = layer.size();

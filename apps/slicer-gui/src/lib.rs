@@ -131,6 +131,7 @@ mod show_in_folder;
 mod single_instance;
 mod slice_panel;
 mod slice_projection;
+mod frame_trace;
 mod slice_result;
 mod print_log;
 mod profile_origin;
@@ -163,6 +164,8 @@ mod tests_groups;
 mod tests_import_timing;
 #[cfg(test)]
 mod tests_layer_view;
+#[cfg(test)]
+mod tests_layer_timing;
 #[cfg(test)]
 mod tests_mesh_loader;
 #[cfg(test)]

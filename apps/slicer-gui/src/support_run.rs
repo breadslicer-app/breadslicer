@@ -12765,6 +12765,90 @@ mod hand_edit_tests {
         });
     }
 
+    /// #936: the supports are drawn once a review; a step of the layer
+    /// slider only gives them new colours, at once, with no drawing on a
+    /// worker in between.
+    #[test]
+    fn a_layer_step_repaints_the_supports_at_once() {
+        on_fresh_slint_thread(|| {
+            let window = MainWindow::new().expect("the headless platform creates a main window");
+            let (ctrl, run, _leaves) =
+                supported_in(&window, &[[20.0, 20.0, 8.0], [50.0, 20.0, 8.0]]);
+            let sets = run.sets_in_force();
+            let frame = sc_print_glue::PlateFrame::default();
+            let tips: Vec<(usize, String, [f64; 3])> = sets
+                .iter()
+                .enumerate()
+                .flat_map(|(set, drawn)| {
+                    drawn.session.pieces().into_iter().filter_map(move |piece| {
+                        piece
+                            .contacts
+                            .first()
+                            .map(|c| (set, piece.id.clone(), c.named_at()))
+                    })
+                })
+                .collect();
+            let mut loads = bread_review::PlateLoads::default();
+            for (set, _, at) in &tips {
+                loads.tips.push(bread_review::TipLoad {
+                    at_mm: frame.point_mm(sets[*set].leaf, *at),
+                    radius_mm: 0.1,
+                    layer: 10,
+                    worst_n: 1.0,
+                    worst_layer: 1,
+                    capacity_n: bread_peel::Band::new(1.0, 1.0, 1.0),
+                });
+            }
+            // The first tip pulled past all it holds as layer 1 peels.
+            loads.curve_layers = 1;
+            loads.layer_utilization = vec![0.0, 1.0, 0.0, 0.0];
+            loads.tip_curves = vec![vec![0.0; 4]; loads.tips.len()];
+            loads.tip_curves[0][1] = 1.0;
+            window.set_stress_paint(true);
+            window.set_selected_layer_index(0.0);
+            let view = crate::stress_view::StressView::new(&window, ctrl.clone());
+            view.show(Some((Arc::new(loads), frame)), &[0.0, 1.0, 0.0, 0.0]);
+
+            // The pieces are drawn on a worker, once.
+            let started = Instant::now();
+            let tints = |ctrl: &ViewportController| {
+                ctrl.stress_for_test()
+                    .and_then(|paint| paint.tints)
+                    .map(|tints| tints.to_vec())
+            };
+            while tints(&ctrl).is_none() {
+                assert!(started.elapsed().as_secs() < 30, "never painted");
+                slint::platform::update_timers_and_animations();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let pieces = ctrl
+                .stress_for_test()
+                .and_then(|paint| paint.supports)
+                .expect("the pieces");
+            let below = tints(&ctrl).expect("colours");
+            assert!(
+                below.iter().flatten().all(|t| *t == OverlayTint::Load0),
+                "below the pull, no load: {below:?}"
+            );
+
+            // A step up over the pull: new colours at once, the same pieces.
+            window.set_selected_layer_index(1.0);
+            ctrl.on_selected_layer_changed();
+            let over = tints(&ctrl).expect("colours");
+            assert!(over.contains(&Some(OverlayTint::Load7)), "{over:?}");
+            let now = ctrl
+                .stress_for_test()
+                .and_then(|paint| paint.supports)
+                .expect("the pieces");
+            assert!(Arc::ptr_eq(&pieces, &now), "no piece drawn again");
+
+            // And back down.
+            window.set_selected_layer_index(0.0);
+            ctrl.on_selected_layer_changed();
+            assert_eq!(tints(&ctrl).expect("colours"), below);
+        });
+    }
+
     /// Loads that pull each set's cube with `force_n` on one layer just
     /// over every tip (#244), held by all its tips.
     fn one_layer_pull(
