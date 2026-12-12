@@ -486,23 +486,29 @@ fn a_layer_of_the_largest_panel_rasterises_in_time() {
     }
 }
 
-/// Waits for the layer on the worker thread, and takes it as the event loop
-/// would.
+/// Waits for the layer on show on the worker threads, taking what they
+/// rasterise as the event loop would, the layers ahead too.
 fn take_rasterised(pixels: &LayerPixels) {
     let started = Instant::now();
-    while pixels
-        .slot
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_none()
-    {
+    loop {
+        let landed = !pixels
+            .slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty();
+        if landed {
+            pixels.finish();
+        }
+        let on_show = pixels.target().map(|(_, _, key)| key);
+        if on_show.is_some_and(|key| pixels.kept.borrow().iter().any(|(k, _)| *k == key)) {
+            return;
+        }
         assert!(
             started.elapsed().as_secs() < 30,
             "the layer is never rasterised"
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    pixels.finish();
 }
 
 /// Zoomed in on the pane, a new anti-aliasing level or a new slice makes the
@@ -605,5 +611,94 @@ fn the_zoomed_pixels_follow_a_new_anti_aliasing_and_a_new_slice() {
         let again = on_show(&pixels);
         assert_ne!(again.slice, x4.slice, "the pixels are of the new slice");
         assert_eq!(again.aa, AaLevel::X4);
+    });
+}
+
+/// #936: while the pane keeps still, the layer the slider goes to next is
+/// rasterised ahead, and a step to it shows its real pixels at once, with
+/// no worker in between; a step back shows the layer kept.
+#[test]
+fn a_step_to_the_next_layer_shows_its_pixels_at_once() {
+    use crate::preferences_bus::{PreferencesBus, PreferencesSnapshot};
+    use crate::profile_catalog::ProfileCatalog;
+    use crate::slice_result::{SliceParams, SliceResult};
+    use crate::test_support::slint_thread::on_fresh_slint_thread;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    on_fresh_slint_thread(|| {
+        let printer = PrinterId::new("anycubic-photon-mono-m7-pro").expect("id");
+        let bus = PreferencesBus::new(PreferencesSnapshot::for_tests());
+        let ui = MainWindow::new().expect("the headless platform creates a main window");
+        let ctrl = Rc::new(ViewportController::new_for_test_with_ui(&ui));
+        let panel = SlicePanelBridge::install(
+            &ui,
+            Rc::new(RefCell::new(Rc::new(ProfileCatalog::from_entries(
+                Vec::new(),
+                Vec::new(),
+            )))),
+            bus,
+            ctrl.document(),
+        );
+        let pixels = LayerPixels::install(&ui, ctrl.document(), ctrl.clone(), panel);
+        let document = ctrl.document();
+        document.set_slice_result(SliceResult {
+            contours: contours(),
+            token: "layer-pixels".to_string(),
+            params: SliceParams {
+                printer,
+                resin: MaterialId::new("generic-standard").expect("id"),
+                first_layer_height: None,
+                adaptive_layers: None,
+                aa_level: AaLevel::Off,
+                geometry: document.scene_revision(),
+                plate: 0,
+                plate_key: None,
+            },
+            layers: None,
+        });
+        ui.set_slice_split(true);
+        ui.set_selected_layer_index(1.0);
+        let view = View {
+            u0: 0.4,
+            v0: 0.4,
+            u1: 0.6,
+            v1: 0.6,
+            shown_width: 2000.0,
+            shown_height: 1200.0,
+        };
+        pixels.on_view(view);
+        pixels.refresh(true);
+        take_rasterised(&pixels);
+        let on_show =
+            |pixels: &LayerPixels| pixels.shown.borrow().as_ref().map(|shown| shown.key.layer);
+        assert_eq!(on_show(&pixels), Some(1));
+
+        // The layer below is rasterised ahead, the pane keeping still.
+        let started = Instant::now();
+        while !pixels.kept.borrow().iter().any(|(key, _)| key.layer == 0) {
+            if !pixels
+                .slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_empty()
+            {
+                pixels.finish();
+            }
+            assert!(started.elapsed().as_secs() < 30, "never rasterised ahead");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        // A step down: its pixels at once.
+        ui.set_selected_layer_index(0.0);
+        pixels.on_view(view);
+        assert!(ui.get_layer_pixel_shown());
+        assert_eq!(on_show(&pixels), Some(0), "shown without a worker");
+
+        // And back up: the layer kept.
+        ui.set_selected_layer_index(1.0);
+        pixels.on_view(view);
+        assert!(ui.get_layer_pixel_shown());
+        assert_eq!(on_show(&pixels), Some(1));
     });
 }
