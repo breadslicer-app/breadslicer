@@ -12734,8 +12734,8 @@ mod hand_edit_tests {
             );
             assert!(overlay.iter().all(|piece| !piece.indices.is_empty()));
 
-            // As layer 1 peels, the second tip alone is pulled, on half of
-            // what it holds; the first, the hardest over the print, not.
+            // Up to layer 1, the second tip alone is pulled, on half of what
+            // it holds; the first, the hardest over the print, not.
             loads.curve_layers = 1;
             loads.tip_curves = vec![Vec::new(); loads.tips.len()];
             loads.tip_curves[1] = vec![0.0, 0.5, 0.0];
@@ -12751,6 +12751,12 @@ mod hand_edit_tests {
                     .all(|piece| piece.tint == half || piece.tint == OverlayTint::Load0),
                 "the supports no peel reaches on this layer stay painted, with no load"
             );
+            // Further up, nothing pulls on it any more: it keeps the colour
+            // of the hardest pull so far, and below that pull it had none.
+            let later = crate::stress_view::support_shares(&loads, &owners, sets.len(), Some(2));
+            assert_eq!(later, at, "a support keeps its colour past its pull");
+            let before = crate::stress_view::support_shares(&loads, &owners, sets.len(), Some(0));
+            assert_eq!(before.iter().map(Vec::len).sum::<usize>(), 0);
 
             // A click on a tip in the Slice tab picks its support.
             let (set, id, at) = &tips[1];

@@ -177,8 +177,9 @@ pub(crate) fn tip_owners(
 }
 
 /// The supports of each set to paint, each with the share of what its tips
-/// hold that the hardest pull on them uses: over the print, or when layer
-/// `at` peels. Only those a peel reaches.
+/// hold that the hardest pull on them uses: over the print, or over the
+/// layers up to `at`, so moving down the layers a support keeps the colour
+/// of what it has held so far. Only those a peel reaches.
 pub(crate) fn support_shares(
     loads: &PlateLoads,
     owners: &[Option<(usize, String)>],
@@ -193,7 +194,7 @@ pub(crate) fn support_shares(
         let share = match at {
             None => tip.utilization(),
             Some(layer) if tip.capacity_n.mid > 0.0 => {
-                loads.tip_load_at(k, layer) / tip.capacity_n.mid
+                loads.tip_load_up_to(k, layer) / tip.capacity_n.mid
             }
             Some(_) => 0.0,
         };
@@ -568,12 +569,13 @@ impl StressView {
                 .as_ref()
                 .filter(|(checked_for, _)| *checked_for == generation)
             {
-                let extra = match at {
-                    None => Some(&found.worst),
-                    Some(layer) => found.at(layer),
-                };
-                if let Some(extra) = extra {
-                    raise(&mut shares, extra);
+                match at {
+                    None => raise(&mut shares, &found.worst),
+                    Some(layer) => {
+                        for extra in found.up_to(layer) {
+                            raise(&mut shares, extra);
+                        }
+                    }
                 }
             }
             (shares, held.sets.clone())
@@ -1108,9 +1110,12 @@ impl StressView {
 fn supports_caption(at: Option<usize>) -> String {
     match at {
         None => ctr!("StressCard", "Supports: hardest pull over the print").to_string(),
-        Some(layer) => {
-            ctr!("StressCard", "Supports: pull as layer {} peels", layer + 1).to_string()
-        }
+        Some(layer) => ctr!(
+            "StressCard",
+            "Supports: hardest pull up to layer {}",
+            layer + 1
+        )
+        .to_string(),
     }
 }
 

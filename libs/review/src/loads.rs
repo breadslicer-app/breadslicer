@@ -226,6 +226,17 @@ impl PlateLoads {
             .map_or(0.0, |&n| f64::from(n))
     }
 
+    /// The hardest load on tip `tip` as the layers up to `layer` peel, N:
+    /// 0 when none of them reaches it.
+    pub fn tip_load_up_to(&self, tip: usize, layer: usize) -> f64 {
+        self.tip_curves.get(tip).map_or(0.0, |curve| {
+            let end = (self.curve_point(layer) + 1).min(curve.len());
+            curve[..end]
+                .iter()
+                .fold(0.0_f64, |worst, &n| worst.max(f64::from(n)))
+        })
+    }
+
     /// The suction cup closed by solid region `region` of layer `layer`,
     /// mm².
     pub fn cup_of(&self, layer: usize, region: u32) -> f64 {

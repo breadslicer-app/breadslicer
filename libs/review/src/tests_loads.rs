@@ -288,6 +288,12 @@ fn each_layer_keeps_its_most_loaded_tip_and_each_tip_its_curve() {
         );
         assert!((loads.tip_load_at(index, tip.worst_layer) - tip.worst_n).abs() < 1e-5);
         assert_eq!(loads.tip_load_at(index, 2), 0.0);
+        let last = loads.layer_utilization.len().saturating_sub(1);
+        assert!((loads.tip_load_up_to(index, last) - tip.worst_n).abs() < 1e-5);
+        assert!(
+            loads.tip_load_up_to(index, tip.worst_layer)
+                >= loads.tip_load_at(index, tip.worst_layer)
+        );
     }
 }
 
