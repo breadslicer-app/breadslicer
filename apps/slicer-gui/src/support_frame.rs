@@ -89,6 +89,7 @@ impl FrameShares {
     }
 
     /// What layer `layer` does to the supports, when it is one checked.
+    #[cfg(test)]
     pub(crate) fn at(&self, layer: usize) -> Option<&Shares> {
         self.layers
             .iter()
