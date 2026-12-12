@@ -215,11 +215,20 @@ pub(crate) fn support_shares(
 
 /// Each set's supports drawn over themselves, one piece per colour: the
 /// supports on the plate last, so where a branch meets its trunk the trunk
-/// shows over the branch's end inside it.
+/// shows over the branch's end inside it. Every support with a tip is
+/// painted, those nothing pulls in the colour of no load: moving through
+/// the layers, a support does not come and go between painted and plain.
 pub(crate) fn support_overlay(sets: &[DrawnSet], shares: &[Vec<(String, f64)>]) -> Overlay {
     let mut pieces: Vec<Arc<OverlayMesh>> = Vec::new();
     let mut trunks: Vec<Arc<OverlayMesh>> = Vec::new();
     for (drawn, shares) in sets.iter().zip(shares) {
+        let mut shares = shares.clone();
+        for piece in drawn.session.pieces() {
+            if !piece.contacts.is_empty() && !shares.iter().any(|(id, _)| *id == piece.id) {
+                shares.push((piece.id, 0.0));
+            }
+        }
+        let shares = &shares;
         let mut by_level: HashMap<u32, Vec<String>> = HashMap::new();
         for (id, share) in shares {
             by_level

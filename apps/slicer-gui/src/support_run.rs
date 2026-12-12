@@ -12717,13 +12717,22 @@ mod hand_edit_tests {
             let others: usize = shares.iter().map(Vec::len).sum();
             assert_eq!(others, 1, "the tips no peel reaches stay plain");
             let overlay = crate::stress_view::support_overlay(&sets, &shares);
-            assert_eq!(overlay.len(), 1, "one support pulled on, one colour");
-            assert_eq!(
-                overlay[0].tint,
-                OverlayTint::Load7,
-                "past all it holds: red"
+            let red = overlay
+                .iter()
+                .filter(|piece| piece.tint == OverlayTint::Load7)
+                .count();
+            assert_eq!(red, 1, "the support pulled past all it holds is red");
+            assert!(
+                overlay.iter().any(|piece| piece.tint == OverlayTint::Load0),
+                "the support no peel reaches is painted too"
             );
-            assert!(!overlay[0].indices.is_empty());
+            assert!(
+                overlay
+                    .iter()
+                    .all(|piece| matches!(piece.tint, OverlayTint::Load0 | OverlayTint::Load7)),
+                "the others are painted with no load"
+            );
+            assert!(overlay.iter().all(|piece| !piece.indices.is_empty()));
 
             // As layer 1 peels, the second tip alone is pulled, on half of
             // what it holds; the first, the hardest over the print, not.
@@ -12734,7 +12743,14 @@ mod hand_edit_tests {
             assert_eq!(at[tips[1].0], vec![(tips[1].1.clone(), 0.5)]);
             assert_eq!(at.iter().map(Vec::len).sum::<usize>(), 1);
             let overlay = crate::stress_view::support_overlay(&sets, &at);
-            assert_eq!(overlay[0].tint, crate::mesh_render::load_tint(0.5));
+            let half = crate::mesh_render::load_tint(0.5);
+            assert_eq!(overlay.iter().filter(|piece| piece.tint == half).count(), 1);
+            assert!(
+                overlay
+                    .iter()
+                    .all(|piece| piece.tint == half || piece.tint == OverlayTint::Load0),
+                "the supports no peel reaches on this layer stay painted, with no load"
+            );
 
             // A click on a tip in the Slice tab picks its support.
             let (set, id, at) = &tips[1];
