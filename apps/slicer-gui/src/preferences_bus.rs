@@ -80,6 +80,11 @@ pub(crate) struct PreferencesSnapshot {
     /// Whether a Fix All press repeats until the review is clean (#163), the
     /// Review card's box. Shared by every open window.
     pub fix_all_repeat: bool,
+    /// Whether a Reinforce press presses again by itself while a support is
+    /// still weak (#940), and the most presses it makes, the first one
+    /// included: Settings > Slicing. Shared by every open window.
+    pub reinforce_repeat: bool,
+    pub reinforce_presses: u32,
     /// The mouse of the 3D view, as another 3D program has it (#609).
     pub controls_layout: crate::controls_layout::ControlsLayout,
     /// Whether the rafts fade out with the plate when the camera goes under
@@ -209,6 +214,8 @@ impl PreferencesSnapshot {
             lift_models_on_plate: false,
             overhang_map: false,
             fix_all_repeat: true,
+            reinforce_repeat: true,
+            reinforce_presses: crate::app_settings::DEFAULT_REINFORCE_PRESSES,
             controls_layout: crate::controls_layout::ControlsLayout::Breadslicer,
             hide_rafts_under_plate: true,
             support_lines_under_plate: false,
@@ -273,6 +280,9 @@ pub(crate) enum PreferencesChange {
     OverhangMap,
     /// The Review card's "Repeat until clean" (#163).
     FixAllRepeat,
+    /// Settings > Slicing's "Reinforce until nothing is weak" and its most
+    /// presses (#940).
+    ReinforceRepeat,
     /// The mouse layout (#609).
     Controls,
     /// The Supports tab's "Hide the raft from under the plate" (#492).

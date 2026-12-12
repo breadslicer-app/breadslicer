@@ -575,6 +575,7 @@ impl PanelUpdate {
             | PreferencesChange::LiftModelsOnPlate
             | PreferencesChange::OverhangMap
             | PreferencesChange::FixAllRepeat
+            | PreferencesChange::ReinforceRepeat
             | PreferencesChange::Controls
             | PreferencesChange::HideRaftsUnderPlate
             | PreferencesChange::SupportLinesUnderPlate

@@ -2172,6 +2172,26 @@ msgctxt "SlicingPreferences"
 msgid "Prepare supports in the background"
 msgstr ""
 
+#: ui/preferences/preferences-layer.slint
+msgctxt "SlicingPreferences"
+msgid "Reinforce until nothing is weak"
+msgstr ""
+
+#: ui/preferences/preferences-layer.slint
+msgctxt "PreferencesLayer"
+msgid "Reinforce presses again by itself, after the forces are measured again, while a support still pulls past what it holds. One step to undo."
+msgstr ""
+
+#: ui/preferences/preferences-layer.slint
+msgctxt "SlicingPreferences"
+msgid "Most presses"
+msgstr ""
+
+#: ui/preferences/preferences-layer.slint
+msgctxt "PreferencesLayer"
+msgid "Reinforce stops here even if something is still weak."
+msgstr ""
+
 #: ui/preferences/preferences-layer.slint:884
 msgctxt "PreferencesLayer"
 msgid "While the scene sits still, so Generate starts sooner."

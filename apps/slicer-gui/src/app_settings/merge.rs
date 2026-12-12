@@ -36,6 +36,8 @@ pub(super) fn merge(base: &AppSettings, ours: &AppSettings, theirs: AppSettings)
         lift_models_on_plate,
         overhang_map,
         fix_all_repeat,
+        reinforce_repeat,
+        reinforce_presses,
         controls_layout,
         hide_rafts_under_plate,
         support_lines_under_plate,
@@ -102,6 +104,16 @@ pub(super) fn merge(base: &AppSettings, ours: &AppSettings, theirs: AppSettings)
         ),
         overhang_map: pick(&base.overhang_map, &ours.overhang_map, overhang_map),
         fix_all_repeat: pick(&base.fix_all_repeat, &ours.fix_all_repeat, fix_all_repeat),
+        reinforce_repeat: pick(
+            &base.reinforce_repeat,
+            &ours.reinforce_repeat,
+            reinforce_repeat,
+        ),
+        reinforce_presses: pick(
+            &base.reinforce_presses,
+            &ours.reinforce_presses,
+            reinforce_presses,
+        ),
         controls_layout: pick(
             &base.controls_layout,
             &ours.controls_layout,

@@ -2063,6 +2063,11 @@ msgctxt "SlicingPreferences"
 msgid "Prepare supports in the background"
 msgstr ""
 
+#: src/preferences_window/mod.rs
+msgctxt "SlicingPreferences"
+msgid "Reinforce until nothing is weak"
+msgstr ""
+
 #: src/preferences_window/mod.rs:641
 msgctxt "PrivacyPreferences"
 msgid "Save a diagnostic log until Breadslicer closes"

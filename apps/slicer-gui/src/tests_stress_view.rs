@@ -75,3 +75,55 @@ fn the_bands_follow_each_layer_s_height() {
     assert_eq!(band(0.299), 0.9);
     assert!(height_bands(&share, &[], None).is_none());
 }
+
+/// Reinforce pressing again by itself (#940): while a support is weak and
+/// presses are left, another press; each landed press after the first one
+/// joins those before it; one that made nothing, or an edit in between,
+/// stops the presses.
+#[test]
+fn reinforce_presses_again_while_something_is_weak() {
+    let landed = |left, made, undo_before| Presses {
+        left,
+        made,
+        undo_before: Some(undo_before),
+        landed: true,
+    };
+    // The first press landed, two still weak: another press, nothing joined.
+    let AfterCheck::Again { join, next } = landed(4, 1, 7).after_check(false, 8, 2) else {
+        panic!("another press");
+    };
+    assert!(!join);
+    assert_eq!((next.left, next.made, next.landed), (3, 2, false));
+    // The second one landed: it joins the first, and goes on.
+    assert!(matches!(
+        landed(3, 2, 8).after_check(false, 9, 1),
+        AfterCheck::Again { join: true, .. }
+    ));
+    // Nothing weak: it stops, joined.
+    assert_eq!(
+        landed(3, 2, 8).after_check(false, 9, 0),
+        AfterCheck::Stop { join: true }
+    );
+    // No presses left: it stops though something is weak.
+    assert_eq!(
+        landed(0, 5, 8).after_check(false, 9, 3),
+        AfterCheck::Stop { join: true }
+    );
+    // An edit in between: it stops, and nothing is joined.
+    assert_eq!(
+        landed(3, 2, 8).after_check(false, 10, 3),
+        AfterCheck::Stop { join: false }
+    );
+    // A press being planned waits; one that made nothing stops.
+    let planning = Presses {
+        left: 3,
+        made: 2,
+        undo_before: Some(8),
+        landed: false,
+    };
+    assert_eq!(planning.after_check(true, 8, 3), AfterCheck::Wait(planning));
+    assert_eq!(
+        planning.after_check(false, 8, 3),
+        AfterCheck::Stop { join: false }
+    );
+}

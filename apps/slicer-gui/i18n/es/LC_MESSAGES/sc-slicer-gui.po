@@ -2450,6 +2450,22 @@ msgctxt "SlicingPreferences"
 msgid "Prepare supports in the background"
 msgstr "Preparar soportes en segundo plano"
 
+msgctxt "SlicingPreferences"
+msgid "Reinforce until nothing is weak"
+msgstr "Reforzar hasta que nada quede débil"
+
+msgctxt "PreferencesLayer"
+msgid "Reinforce presses again by itself, after the forces are measured again, while a support still pulls past what it holds. One step to undo."
+msgstr "Reforzar vuelve a apretarse solo, después de medir otra vez las fuerzas, mientras un soporte siga tirando más de lo que aguanta. Un solo paso para deshacer."
+
+msgctxt "SlicingPreferences"
+msgid "Most presses"
+msgstr "Máximo de pasadas"
+
+msgctxt "PreferencesLayer"
+msgid "Reinforce stops here even if something is still weak."
+msgstr "Reforzar se detiene aquí aunque algo siga débil."
+
 #: ui/preferences/appearance.slint
 msgctxt "AppearancePreferences"
 msgid "Smooth shading on models"

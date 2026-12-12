@@ -40,7 +40,7 @@ use crate::i18n::ctr;
 use crate::mesh_render::{
     Overlay, OverlayMesh, OverlayTint, STRESS_BANDS, StressBands, StressPaint, Tints, load_tint,
 };
-use crate::support_frame::{FrameShares, Shares, frame_shares};
+use crate::support_frame::{FrameShares, Shares, frame_shares, tip_radii};
 use crate::support_persist::{DrawnSet, sets_in_force};
 use crate::viewport::ViewportController;
 
@@ -351,32 +351,9 @@ impl Held {
     fn weak(&self, found: &FrameShares) -> Vec<Vec<crate::support_frame::WeakSpot>> {
         let mut weak = found.weak();
         weak.resize(self.sets.len(), Vec::new());
-        for (list, tips) in weak.iter_mut().zip(self.tip_shares(None)) {
-            for (id, u) in tips {
-                if u < crate::support_frame::WEAK_FROM {
-                    continue;
-                }
-                match list.iter_mut().find(|(own, _, _)| *own == id) {
-                    Some(spot) if spot.1 < u => *spot = (id, u, bread_structure::Part::Tip),
-                    Some(_) => {}
-                    None => list.push((id, u, bread_structure::Part::Tip)),
-                }
-            }
-        }
+        crate::support_frame::with_tip_pull(&mut weak, &self.tip_shares(None));
         weak
     }
-}
-
-/// Each support's widest tip in `session`, by id, mm.
-fn tip_radii(session: &sc_geom::supports::SupportSession) -> HashMap<String, f64> {
-    let mut radii: HashMap<String, f64> = HashMap::new();
-    for piece in session.pieces() {
-        for contact in &piece.contacts {
-            let slot = radii.entry(piece.id.clone()).or_insert(0.0);
-            *slot = slot.max(contact.tip_radius_mm);
-        }
-    }
-    radii
 }
 
 /// The frame check running (#244): the review it is for, its cancel flag,
@@ -439,6 +416,72 @@ pub(crate) struct StressView {
     /// scene, the frame is checked again on them, so their colours show
     /// what they hold now.
     check_when_followed: Cell<bool>,
+    /// A Reinforce press that presses again by itself while something is
+    /// weak (#940), and how a press is made.
+    presses: RefCell<Option<Presses>>,
+    press: RefCell<Option<Rc<dyn Fn() -> bool>>>,
+}
+
+/// Reinforce pressing again by itself (#940): after each press lands and
+/// the forces are measured again on it, another press while a support is
+/// still weak, up to the most presses Settings allows. The presses are one
+/// step to undo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Presses {
+    /// The presses still allowed after the one being made.
+    left: u32,
+    /// The presses made so far, the one being made included.
+    made: u32,
+    /// How many steps of history there were when the press being made
+    /// started: it lands as one more.
+    undo_before: Option<usize>,
+    /// Whether its supports are in the scene.
+    landed: bool,
+}
+
+/// What follows a measure of the forces while Reinforce presses (#940).
+#[derive(Debug, PartialEq)]
+enum AfterCheck {
+    /// The press being made is not in yet: the presses go on.
+    Wait(Presses),
+    /// The presses end; `join` the press that landed to those before it.
+    Stop { join: bool },
+    /// Another press, after `join`ing as for [`AfterCheck::Stop`].
+    Again { join: bool, next: Presses },
+}
+
+impl Presses {
+    /// What follows a measure of the forces that finds `weak` supports to
+    /// reinforce, with `undo_len` steps of history, while a press is being
+    /// `planning` or its edit made.
+    fn after_check(self, planning: bool, undo_len: usize, weak: usize) -> AfterCheck {
+        if !self.landed {
+            return if planning {
+                AfterCheck::Wait(self)
+            } else {
+                // It made nothing.
+                AfterCheck::Stop { join: false }
+            };
+        }
+        // Anything but this press in history since it started: an edit in
+        // between stops the presses, and is not joined to them.
+        if self.undo_before.map(|before| before + 1) != Some(undo_len) {
+            return AfterCheck::Stop { join: false };
+        }
+        let join = self.made > 1;
+        if weak == 0 || self.left == 0 {
+            return AfterCheck::Stop { join };
+        }
+        AfterCheck::Again {
+            join,
+            next: Presses {
+                left: self.left - 1,
+                made: self.made + 1,
+                undo_before: None,
+                landed: false,
+            },
+        }
+    }
 }
 
 impl std::fmt::Debug for StressView {
@@ -468,6 +511,8 @@ impl StressView {
             no_help: Rc::default(),
             followed: Cell::new(None),
             check_when_followed: Cell::new(false),
+            presses: RefCell::new(None),
+            press: RefCell::new(None),
         });
         let weak = Rc::downgrade(&view);
         ui.on_stress_frame_toggled(move |_| {
@@ -798,11 +843,17 @@ impl StressView {
         let waiting_for_forces_slice = ui.get_workspace_section()
             == crate::WorkspaceSection::Supports
             && !ui.get_slice_layers_current();
-        if !ui.get_slicing_in_progress() && !waiting_for_forces_slice {
+        let measured = !ui.get_slicing_in_progress() && !waiting_for_forces_slice;
+        // A press of Reinforce planned, or its edit being made (#940).
+        let pressing = ui.get_stress_reinforcing() || ui.get_stress_recalculating();
+        if measured {
             ui.set_stress_recalculating(false);
         }
         self.layer_asked.set(None);
         self.draw_supports(self.paint_layer(&ui));
+        if measured {
+            self.press_again(pressing);
+        }
     }
 
     /// How many weak supports Reinforce can widen: braces are left out.
@@ -847,6 +898,7 @@ impl StressView {
                 frame: held.frame.clone(),
                 sets: held.sets.clone(),
                 weak,
+                tips: held.tip_shares(None),
                 skip: self.no_help.borrow().clone(),
             })
     }
@@ -957,6 +1009,9 @@ impl StressView {
             held.sets = now;
         }
         if self.check_when_followed.take() {
+            if let Some(presses) = self.presses.borrow_mut().as_mut() {
+                presses.landed = true;
+            }
             // The frame found before was checked on the supports as they
             // were: check it again on the ones Reinforce made.
             *self.checked.borrow_mut() = None;
@@ -971,6 +1026,69 @@ impl StressView {
     /// they are painted with what they hold then.
     pub(crate) fn reinforcing(&self) {
         self.check_when_followed.set(true);
+        if let Some(presses) = self.presses.borrow_mut().as_mut() {
+            presses.undo_before = Some(self.ctrl.document().undo_len());
+            presses.landed = false;
+        }
+    }
+
+    /// How a press of Reinforce is made, `false` when there is nothing to
+    /// press on: what [`Self::press_again`] calls.
+    pub(crate) fn set_press(&self, press: Rc<dyn Fn() -> bool>) {
+        *self.press.borrow_mut() = Some(press);
+    }
+
+    /// A press of Reinforce starts (#940): it presses again by itself up to
+    /// `most` times in all, 1 for this press alone.
+    pub(crate) fn start_presses(&self, most: u32) {
+        *self.presses.borrow_mut() = (most > 1).then_some(Presses {
+            left: most - 1,
+            made: 1,
+            undo_before: None,
+            landed: false,
+        });
+    }
+
+    /// Once the forces are measured on a press that landed: joins it to the
+    /// presses before it in one step to undo, and presses again while a
+    /// support is weak and presses are left (#940). Anything else stops
+    /// the presses: one that made nothing, an edit in between.
+    fn press_again(&self, pressing: bool) {
+        let Some(presses) = self.presses.borrow_mut().take() else {
+            return;
+        };
+        let document = self.ctrl.document();
+        let weak = self.weak_count();
+        let after = presses.after_check(pressing, document.undo_len(), weak);
+        if presses.landed {
+            crate::breadcrumbs::note(&format!(
+                "supports: reinforce press {} landed, {weak} weak: {after:?}",
+                presses.made
+            ));
+        }
+        let next = match after {
+            AfterCheck::Wait(presses) => {
+                *self.presses.borrow_mut() = Some(presses);
+                return;
+            }
+            AfterCheck::Stop { join } => {
+                if join {
+                    document.join_last_steps(2);
+                }
+                return;
+            }
+            AfterCheck::Again { join, next } => {
+                if join {
+                    document.join_last_steps(2);
+                }
+                next
+            }
+        };
+        *self.presses.borrow_mut() = Some(next);
+        let press = self.press.borrow().clone();
+        if !press.is_some_and(|press| press()) {
+            *self.presses.borrow_mut() = None;
+        }
     }
 
     /// A click on the scene in the Slice tab (#245): the layer it lands on

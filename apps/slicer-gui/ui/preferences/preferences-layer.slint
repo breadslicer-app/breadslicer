@@ -110,6 +110,10 @@ export global Prefs {
     // Slicing.
     in-out property <int> current-aa-index: 0;
     in-out property <bool> prescan-supports: false;
+    // Reinforce presses again by itself while a support is weak (#940), and
+    // which of 2, 3, 5 and 10 presses at most.
+    in-out property <bool> reinforce-repeat: true;
+    in-out property <int> current-reinforce-presses-index: 2;
 
     // Privacy (#74).
     in-out property <bool> diagnostic-log: false;
@@ -156,6 +160,8 @@ export global Prefs {
 
     callback aa-level-changed(int);
     callback prescan-supports-changed(bool);
+    callback reinforce-repeat-changed(bool);
+    callback reinforce-presses-changed(int);
 
     callback diagnostic-log-changed(bool);
     callback log-question-answered(MessageAnswer);
@@ -889,6 +895,32 @@ component SlicingPage inherits VerticalLayout {
             toggled => {
                 Prefs.prescan-supports = self.checked;
                 Prefs.prescan-supports-changed(self.checked);
+            }
+        }
+    }
+    PrefRow {
+        title: @tr("SlicingPreferences" => "Reinforce until nothing is weak");
+        hint: @tr("PreferencesLayer" => "Reinforce presses again by itself, after the forces are measured again, while a support still pulls past what it holds. One step to undo.");
+        ScCheckBox {
+            text: "";
+            checked: Prefs.reinforce-repeat;
+            accessible-label: @tr("SlicingPreferences" => "Reinforce until nothing is weak");
+            toggled => {
+                Prefs.reinforce-repeat = self.checked;
+                Prefs.reinforce-repeat-changed(self.checked);
+            }
+        }
+    }
+    if Prefs.reinforce-repeat: PrefRow {
+        title: @tr("SlicingPreferences" => "Most presses");
+        hint: @tr("PreferencesLayer" => "Reinforce stops here even if something is still weak.");
+        Segmented {
+            width: 220px;
+            options: ["2", "3", "5", "10"];
+            current: Prefs.current-reinforce-presses-index;
+            picked(i) => {
+                Prefs.current-reinforce-presses-index = i;
+                Prefs.reinforce-presses-changed(i);
             }
         }
     }

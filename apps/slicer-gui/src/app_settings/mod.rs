@@ -379,6 +379,31 @@ fn is_default_fix_all_repeat(on: &bool) -> bool {
     *on
 }
 
+/// Reinforce presses again by itself while something is weak by default
+/// (#940): one press finishes the job.
+fn default_reinforce_repeat() -> bool {
+    true
+}
+
+fn is_default_reinforce_repeat(on: &bool) -> bool {
+    *on
+}
+
+/// The most presses Reinforce makes by itself (#940), the first one
+/// included.
+pub(crate) const DEFAULT_REINFORCE_PRESSES: u32 = 5;
+
+/// The press counts Settings offers for Reinforce (#940).
+pub(crate) const REINFORCE_PRESS_CHOICES: [u32; 4] = [2, 3, 5, 10];
+
+fn default_reinforce_presses() -> u32 {
+    DEFAULT_REINFORCE_PRESSES
+}
+
+fn is_default_reinforce_presses(presses: &u32) -> bool {
+    *presses == DEFAULT_REINFORCE_PRESSES
+}
+
 fn is_default_controls(layout: &crate::controls_layout::ControlsLayout) -> bool {
     *layout == crate::controls_layout::ControlsLayout::default()
 }
@@ -556,6 +581,21 @@ pub(crate) struct AppSettings {
         skip_serializing_if = "is_default_fix_all_repeat"
     )]
     fix_all_repeat: bool,
+    /// Whether a Reinforce press presses again by itself while a support is
+    /// still weak (#940), at most [`Self::reinforce_presses`] times.
+    /// Omitted in TOML while on (the default).
+    #[serde(
+        default = "default_reinforce_repeat",
+        skip_serializing_if = "is_default_reinforce_repeat"
+    )]
+    reinforce_repeat: bool,
+    /// The most presses that makes, the first one included (#940). Omitted
+    /// in TOML while it holds the default (5).
+    #[serde(
+        default = "default_reinforce_presses",
+        skip_serializing_if = "is_default_reinforce_presses"
+    )]
+    reinforce_presses: u32,
     /// The mouse of the 3D view, as another 3D program has it (#609).
     /// Omitted in TOML while Breadslicer's own.
     #[serde(default, skip_serializing_if = "is_default_controls")]
@@ -671,6 +711,8 @@ impl Default for AppSettings {
             lift_models_on_plate: default_lift_models_on_plate(),
             overhang_map: false,
             fix_all_repeat: default_fix_all_repeat(),
+            reinforce_repeat: default_reinforce_repeat(),
+            reinforce_presses: DEFAULT_REINFORCE_PRESSES,
             controls_layout: crate::controls_layout::ControlsLayout::default(),
             hide_rafts_under_plate: default_hide_rafts_under_plate(),
             support_lines_under_plate: false,
@@ -875,6 +917,23 @@ impl AppSettings {
 
     pub(crate) fn set_fix_all_repeat(&mut self, on: bool) {
         self.fix_all_repeat = on;
+    }
+
+    pub(crate) fn reinforce_repeat(&self) -> bool {
+        self.reinforce_repeat
+    }
+
+    pub(crate) fn set_reinforce_repeat(&mut self, on: bool) {
+        self.reinforce_repeat = on;
+    }
+
+    /// The most presses a Reinforce press makes by itself, at least 2.
+    pub(crate) fn reinforce_presses(&self) -> u32 {
+        self.reinforce_presses.clamp(2, 20)
+    }
+
+    pub(crate) fn set_reinforce_presses(&mut self, presses: u32) {
+        self.reinforce_presses = presses.clamp(2, 20);
     }
 
     pub(crate) fn hide_rafts_under_plate(&self) -> bool {

@@ -1013,6 +1013,34 @@ gizmo_size = 400
     }
 
     #[test]
+    fn the_repeat_of_reinforce_round_trips_and_is_omitted_while_default() {
+        let tmp = TempDir::new().unwrap();
+        let file = settings_file_in(&tmp);
+        let mut s = AppSettings::default();
+        assert!(s.reinforce_repeat(), "on by default (#940)");
+        assert_eq!(s.reinforce_presses(), 5);
+        file.save(&s).unwrap();
+        let written = fs::read_to_string(&file.path).unwrap();
+        assert!(!written.contains("reinforce"), "got:\n{written}");
+
+        s.set_reinforce_repeat(false);
+        s.set_reinforce_presses(10);
+        file.save(&s).unwrap();
+        let written = fs::read_to_string(&file.path).unwrap();
+        assert!(
+            written.contains("reinforce_repeat = false"),
+            "got:\n{written}"
+        );
+        assert!(
+            written.contains("reinforce_presses = 10"),
+            "got:\n{written}"
+        );
+        let back = file.load().settings();
+        assert!(!back.reinforce_repeat());
+        assert_eq!(back.reinforce_presses(), 10);
+    }
+
+    #[test]
     fn the_lift_of_models_on_the_plate_round_trips_and_is_omitted_while_on() {
         let tmp = TempDir::new().unwrap();
         let file = settings_file_in(&tmp);

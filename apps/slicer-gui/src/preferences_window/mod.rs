@@ -168,6 +168,8 @@ pub(crate) fn apply_preferences(prefs: &Prefs, snap: &PreferencesSnapshot) {
     prefs.set_current_language_index(snap.language.combo_index());
     prefs.set_current_aa_index(aa_combo_index(snap.aa_level));
     prefs.set_prescan_supports(snap.prescan_supports);
+    prefs.set_reinforce_repeat(snap.reinforce_repeat);
+    prefs.set_current_reinforce_presses_index(reinforce_presses_index(snap.reinforce_presses));
     prefs.set_smooth_models(snap.smooth_models);
     prefs.set_controls_options(ModelRc::new(VecModel::from(
         crate::controls_layout::ControlsLayout::ALL
@@ -427,6 +429,25 @@ fn wire_slicing_and_privacy(
             });
         }
     });
+    prefs.on_reinforce_repeat_changed({
+        let bus = bus.clone();
+        move |on| {
+            bus.update(move |snap| {
+                snap.reinforce_repeat = on;
+                PreferencesChange::ReinforceRepeat
+            });
+        }
+    });
+    prefs.on_reinforce_presses_changed({
+        let bus = bus.clone();
+        move |index| {
+            let presses = reinforce_presses_from_index(index);
+            bus.update(move |snap| {
+                snap.reinforce_presses = presses;
+                PreferencesChange::ReinforceRepeat
+            });
+        }
+    });
     prefs.on_diagnostic_log_changed({
         let bus = bus.clone();
         let weak = weak.clone();
@@ -455,6 +476,19 @@ fn wire_slicing_and_privacy(
 /// The diagnostic log was ticked (`on`) or unticked in Privacy. Ticking only
 /// asks: the box stays clear and the log off until the person confirms (#74).
 /// Unticking stops it at once.
+/// Which of Settings' press counts for Reinforce (#940) `presses` is: the
+/// nearest one not past it.
+fn reinforce_presses_index(presses: u32) -> i32 {
+    let choices = crate::app_settings::REINFORCE_PRESS_CHOICES;
+    choices.iter().rposition(|&c| c <= presses).unwrap_or(0) as i32
+}
+
+/// The press count of Settings' choice `index` for Reinforce (#940).
+fn reinforce_presses_from_index(index: i32) -> u32 {
+    let choices = crate::app_settings::REINFORCE_PRESS_CHOICES;
+    choices[usize::try_from(index).unwrap_or(0).min(choices.len() - 1)]
+}
+
 fn diagnostic_log_toggled(prefs: &Prefs, bus: &PreferencesBus, on: bool) {
     prefs.set_diagnostic_log_error(SharedString::new());
     if on {
@@ -588,6 +622,15 @@ fn restore_defaults(bus: &PreferencesBus, page: i32) {
                     PreferencesChange::PrescanSupports
                 });
             }
+            if now.reinforce_repeat != shipped().reinforce_repeat()
+                || now.reinforce_presses != shipped().reinforce_presses()
+            {
+                bus.update(move |snap| {
+                    snap.reinforce_repeat = shipped().reinforce_repeat();
+                    snap.reinforce_presses = shipped().reinforce_presses();
+                    PreferencesChange::ReinforceRepeat
+                });
+            }
         }
         _ => {}
     }
@@ -633,6 +676,10 @@ fn searchable() -> Vec<(SharedString, i32)> {
         (ctr!("SlicingPreferences", "Anti-aliasing"), SLICING),
         (
             ctr!("SlicingPreferences", "Prepare supports in the background"),
+            SLICING,
+        ),
+        (
+            ctr!("SlicingPreferences", "Reinforce until nothing is weak"),
             SLICING,
         ),
         (

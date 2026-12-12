@@ -380,6 +380,8 @@ fn apply_snapshot_to_settings(settings: &mut AppSettings, snap: &PreferencesSnap
     settings.set_lift_models_on_plate(snap.lift_models_on_plate);
     settings.set_overhang_map(snap.overhang_map);
     settings.set_fix_all_repeat(snap.fix_all_repeat);
+    settings.set_reinforce_repeat(snap.reinforce_repeat);
+    settings.set_reinforce_presses(snap.reinforce_presses);
     settings.set_controls_layout(snap.controls_layout);
     settings.set_hide_rafts_under_plate(snap.hide_rafts_under_plate);
     settings.set_support_lines_under_plate(snap.support_lines_under_plate);
@@ -558,6 +560,8 @@ impl AppState {
             lift_models_on_plate: settings.lift_models_on_plate(),
             overhang_map: settings.overhang_map(),
             fix_all_repeat: settings.fix_all_repeat(),
+            reinforce_repeat: settings.reinforce_repeat(),
+            reinforce_presses: settings.reinforce_presses(),
             controls_layout: settings.controls_layout(),
             hide_rafts_under_plate: settings.hide_rafts_under_plate(),
             support_lines_under_plate: settings.support_lines_under_plate(),
@@ -922,19 +926,38 @@ impl AppState {
                 }
             });
             // Reinforce weak spots (#247): what the frame found, widened.
-            let stress = Rc::downgrade(layer_timeline.stress());
-            let supports = Rc::downgrade(&support_run);
-            let window = ui.as_weak();
-            ui.on_stress_reinforce(move || {
-                let (Some(stress), Some(supports), Some(ui)) =
-                    (stress.upgrade(), supports.upgrade(), window.upgrade())
-                else {
-                    return;
-                };
-                if let Some(job) = stress.reinforce_job() {
+            let press: Rc<dyn Fn() -> bool> = {
+                let stress = Rc::downgrade(layer_timeline.stress());
+                let supports = Rc::downgrade(&support_run);
+                let window = ui.as_weak();
+                Rc::new(move || {
+                    let (Some(stress), Some(supports), Some(ui)) =
+                        (stress.upgrade(), supports.upgrade(), window.upgrade())
+                    else {
+                        return false;
+                    };
+                    let Some(job) = stress.reinforce_job() else {
+                        return false;
+                    };
                     stress.reinforcing();
                     supports.reinforce(&ui, job, stress.no_help());
+                    true
+                })
+            };
+            // Pressed again by itself while something is weak (#940).
+            layer_timeline.stress().set_press(press.clone());
+            let stress = Rc::downgrade(layer_timeline.stress());
+            let prefs = self.prefs.clone();
+            ui.on_stress_reinforce(move || {
+                if let Some(stress) = stress.upgrade() {
+                    let snap = prefs.snapshot();
+                    stress.start_presses(if snap.reinforce_repeat {
+                        snap.reinforce_presses
+                    } else {
+                        1
+                    });
                 }
+                press();
             });
         }
         WindowDrivers {
@@ -2966,6 +2989,7 @@ mod subscribe_window_preferences_tests {
             PreferencesChange::LiftModelsOnPlate,
             PreferencesChange::OverhangMap,
             PreferencesChange::FixAllRepeat,
+            PreferencesChange::ReinforceRepeat,
             PreferencesChange::Controls,
             PreferencesChange::HideRaftsUnderPlate,
             PreferencesChange::SupportLinesUnderPlate,

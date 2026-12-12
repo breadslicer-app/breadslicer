@@ -40,6 +40,10 @@ pub(crate) struct ReinforceJob {
     pub(crate) frame: PlateFrame,
     pub(crate) sets: Vec<DrawnSet>,
     pub(crate) weak: Vec<Vec<WeakSpot>>,
+    /// Each support's share of what its tips hold under their own pull, per
+    /// set, on the sets as they are (#940): a press checks it again on
+    /// every round, as the card does.
+    pub(crate) tips: Shares,
     /// Supports a widening was found not to help: left as they are.
     pub(crate) skip: std::collections::HashSet<(sc_scene::NodeId, String)>,
 }
@@ -47,6 +51,59 @@ pub(crate) struct ReinforceJob {
 /// Each support's utilisation, per set, by id: as [`crate::stress_view`]
 /// paints them.
 pub(crate) type Shares = Vec<Vec<(String, f64)>>;
+
+/// `weak`, one list per set, with the tips whose own pull in `tips` reaches
+/// [`WEAK_FROM`] (#247, #812): a support in both keeps the worse of the two.
+pub(crate) fn with_tip_pull(weak: &mut Vec<Vec<WeakSpot>>, tips: &Shares) {
+    if weak.len() < tips.len() {
+        weak.resize(tips.len(), Vec::new());
+    }
+    for (list, tips) in weak.iter_mut().zip(tips) {
+        for (id, u) in tips {
+            if *u < WEAK_FROM {
+                continue;
+            }
+            match list.iter_mut().find(|(own, _, _)| own == id) {
+                Some(spot) if spot.1 < *u => *spot = (id.clone(), *u, Part::Tip),
+                Some(_) => {}
+                None => list.push((id.clone(), *u, Part::Tip)),
+            }
+        }
+    }
+}
+
+/// Each support's widest tip in `session`, by id, mm.
+pub(crate) fn tip_radii(
+    session: &sc_geom::supports::SupportSession,
+) -> std::collections::HashMap<String, f64> {
+    let mut radii = std::collections::HashMap::new();
+    for piece in session.pieces() {
+        for contact in &piece.contacts {
+            let slot: &mut f64 = radii.entry(piece.id.clone()).or_insert(0.0);
+            *slot = slot.max(contact.tip_radius_mm);
+        }
+    }
+    radii
+}
+
+/// `tips` measured on supports whose widest tips were `was` and are now in
+/// `session`: a tip made wider holds more with the same pull, by its area.
+pub(crate) fn tips_grown(
+    tips: &[(String, f64)],
+    was: &std::collections::HashMap<String, f64>,
+    session: &sc_geom::supports::SupportSession,
+) -> Vec<(String, f64)> {
+    let now = tip_radii(session);
+    tips.iter()
+        .map(|(id, u)| {
+            let grown = match (was.get(id), now.get(id)) {
+                (Some(&old), Some(&new)) if old > 0.0 => (new / old).powi(2),
+                _ => 1.0,
+            };
+            (id.clone(), u / grown)
+        })
+        .collect()
+}
 
 /// What the frame found.
 #[derive(Clone, Debug, Default)]

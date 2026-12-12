@@ -889,12 +889,30 @@ pub(crate) fn plan_reinforcement(
         frame,
         mut sets,
         mut weak,
+        tips,
         skip,
     } = job;
     let mut plans: Vec<Vec<(String, Reinforcement)>> = vec![Vec::new(); sets.len()];
     // The sessions as they came: no support grows past [`REINFORCE_PRESS_MOST`]
     // of what it was, however many rounds.
     let originals: Vec<Arc<SupportSession>> = sets.iter().map(|d| d.session.clone()).collect();
+    // Each tip's own pull (#940), as it falls with the tips made wider: the
+    // card counts it, so every round checks it again too.
+    let radii: Vec<_> = originals
+        .iter()
+        .map(|s| crate::support_frame::tip_radii(s))
+        .collect();
+    let tips_now = |sets: &[DrawnSet]| -> crate::support_frame::Shares {
+        sets.iter()
+            .enumerate()
+            .map(|(k, drawn)| match (tips.get(k), radii.get(k)) {
+                (Some(tips), Some(was)) => {
+                    crate::support_frame::tips_grown(tips, was, &drawn.session)
+                }
+                _ => Vec::new(),
+            })
+            .collect()
+    };
     let mut out = ReinforcePlan::default();
     let left_out = |leaf: NodeId, id: &str, out: &ReinforcePlan| {
         skip.contains(&(leaf, id.to_owned()))
@@ -942,11 +960,13 @@ pub(crate) fn plan_reinforcement(
         let mut found = crate::support_frame::frame_shares(&loads, &frame, &sets, cancel)?;
         out.rounds += 1;
         let mut undone = false;
+        let pulls = tips_now(&sets);
         for (k, id, was) in &widened {
-            let now = found.worst[*k]
-                .iter()
-                .find(|(i, _)| i == id)
-                .map_or(0.0, |(_, u)| *u);
+            let pulled = |list: Option<&Vec<(String, f64)>>| {
+                list.and_then(|list| list.iter().find(|(i, _)| i == id))
+                    .map_or(0.0, |(_, u)| *u)
+            };
+            let now = pulled(found.worst.get(*k)).max(pulled(pulls.get(*k)));
             if now > was * REINFORCE_UNLOADS {
                 plans[*k].retain(|(planned, _)| planned != id);
                 out.no_help.push((sets[*k].leaf, id.clone()));
@@ -960,6 +980,8 @@ pub(crate) fn plan_reinforcement(
             found = crate::support_frame::frame_shares(&loads, &frame, &sets, cancel)?;
         }
         weak = found.weak();
+        weak.resize(sets.len(), Vec::new());
+        crate::support_frame::with_tip_pull(&mut weak, &tips_now(&sets));
         if weak.iter().all(Vec::is_empty) {
             break;
         }
@@ -12926,6 +12948,54 @@ mod hand_edit_tests {
         });
     }
 
+    /// A tip pulling three times what it holds (#940): one widening takes it
+    /// to about twice its area, still red, so the press checks its own pull
+    /// again on every round and widens it until it holds; one press ends it.
+    #[test]
+    fn one_press_widens_a_tip_until_its_own_pull_holds() {
+        use AtomicBool;
+        on_fresh_slint_thread(|| {
+            let window = MainWindow::new().expect("the headless platform creates a main window");
+            let (_document, run, _leaves) = supported(&window, &[[20.0, 20.0, 8.0]]);
+            let sets = run.sets_in_force();
+            let frame = sc_print_glue::PlateFrame::default();
+            // Next to nothing on the frame: only the tips' own pull is weak.
+            let loads = one_layer_pull(&sets, &frame, 0.001);
+            let id = sets[0]
+                .session
+                .pieces()
+                .iter()
+                .find(|p| !p.contacts.is_empty() && sets[0].session.parts_of(&p.id).is_some())
+                .map(|p| p.id.clone())
+                .expect("a support with a tip");
+            let tips: crate::support_frame::Shares = vec![vec![(id.clone(), 3.0)]];
+            let mut weak = vec![Vec::new()];
+            crate::support_frame::with_tip_pull(&mut weak, &tips);
+            assert_eq!(weak[0].len(), 1);
+            let plan = plan_reinforcement(
+                crate::support_frame::ReinforceJob {
+                    loads: Arc::new(loads),
+                    frame,
+                    sets: sets.clone(),
+                    weak,
+                    tips: tips.clone(),
+                    skip: Default::default(),
+                },
+                &AtomicBool::new(false),
+            )
+            .expect("planned");
+            assert_eq!(plan.left, 0, "nothing left weak: {plan:?}");
+            assert!(plan.rounds > 1, "more than one widening: {plan:?}");
+            let made = replayed(&sets[0].session, &plan.sets[0].1);
+            let was = crate::support_frame::tip_radii(&sets[0].session);
+            let now = crate::support_frame::tips_grown(&tips[0], &was, &made);
+            assert!(
+                now[0].1 < crate::support_frame::WEAK_FROM,
+                "holds after one press: {now:?}"
+            );
+        });
+    }
+
     /// Reinforce weak spots (#247): every support the frame finds past what
     /// it holds gets its part worst off made wider, in place, as one step
     /// to undo; checked again, it is less loaded.
@@ -12974,6 +13044,7 @@ mod hand_edit_tests {
                     frame: frame.clone(),
                     sets: sets.clone(),
                     weak: weak.clone(),
+                    tips: Vec::new(),
                     skip: Default::default(),
                 },
                 Rc::default(),
