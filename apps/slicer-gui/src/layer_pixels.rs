@@ -39,7 +39,8 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
 use crate::MainWindow;
 use crate::i18n::ctr;
-use crate::scene_document::SceneDocument;
+use crate::preferences_bus::{PreferencesChange, Subscription};
+use crate::scene_document::{SceneDocument, SceneEvent, SceneSubscription};
 use crate::slice_panel::SlicePanelBridge;
 use crate::viewport::ViewportController;
 
@@ -481,6 +482,9 @@ fn highlight_pixels(rects: &[[f64; 4]], plate_mm: (f64, f64), size: (u32, u32)) 
 /// printer and anti-aliasing its file is written with.
 #[derive(Clone, Debug, PartialEq)]
 struct Key {
+    /// The document's count of slices held: a slice's contours may be
+    /// stored where an earlier one's were.
+    slice: u64,
     stack: usize,
     layer: u32,
     printer: PrinterId,
@@ -514,6 +518,11 @@ pub(crate) struct LayerPixels {
     /// What the overlay on show was made of: the layer, its view's pixels
     /// and scale, the greys and the highlight.
     shown: RefCell<Option<Shown>>,
+    /// Makes the overlay again once a slice or an anti-aliasing level lands:
+    /// the pixels on show change with them, the view does not.
+    again: slint::Timer,
+    scene_sub: RefCell<Option<SceneSubscription>>,
+    prefs_sub: RefCell<Option<Subscription>>,
     me: std::rc::Weak<Self>,
 }
 
@@ -539,6 +548,9 @@ impl LayerPixels {
             throttle: slint::Timer::default(),
             settle: slint::Timer::default(),
             shown: RefCell::new(None),
+            again: slint::Timer::default(),
+            scene_sub: RefCell::new(None),
+            prefs_sub: RefCell::new(None),
             ui: ui.as_weak(),
             document,
             ctrl,
@@ -571,6 +583,30 @@ impl LayerPixels {
             let pixels = pixels.clone();
             ui.on_layer_pixel_readout(move |u, v, _generation| pixels.readout(u, v));
         }
+        {
+            let me = Rc::downgrade(&pixels);
+            let sub = pixels.document.subscribe(move |event| {
+                if matches!(event, SceneEvent::SliceChanged)
+                    && let Some(pixels) = me.upgrade()
+                {
+                    pixels.follow();
+                }
+            });
+            *pixels.scene_sub.borrow_mut() = Some(sub);
+        }
+        {
+            let me = Rc::downgrade(&pixels);
+            let sub = pixels.panel.bus().subscribe(move |_snap, change| {
+                if matches!(
+                    change,
+                    PreferencesChange::AaLevel | PreferencesChange::OutputFormat
+                ) && let Some(pixels) = me.upgrade()
+                {
+                    pixels.follow();
+                }
+            });
+            *pixels.prefs_sub.borrow_mut() = Some(sub);
+        }
         pixels
     }
 
@@ -599,6 +635,29 @@ impl LayerPixels {
             });
     }
 
+    /// Makes the overlay on show again for a new slice or anti-aliasing
+    /// level, without waiting for the view to move. It waits for the turn of
+    /// the event loop: the held slice takes the level in force from the
+    /// slice panel, which hears of it too.
+    fn follow(&self) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if !ui.get_slice_split() || self.view.get().is_none() {
+            return;
+        }
+        let me = self.me.clone();
+        self.again.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::ZERO,
+            move || {
+                if let Some(pixels) = me.upgrade() {
+                    pixels.refresh(true);
+                }
+            },
+        );
+    }
+
     /// The held slice's contours, printer and anti-aliasing, and the layer on
     /// show.
     fn target(&self) -> Option<(PlateContours, Arc<PrinterProfile>, Key)> {
@@ -611,6 +670,7 @@ impl LayerPixels {
         }
         let printer = self.printer_profile(&held.params.printer)?;
         let key = Key {
+            slice: self.document.slice_generation(),
             stack: Arc::as_ptr(&held.contours.shared_stack()) as usize,
             layer,
             printer: held.params.printer.clone(),

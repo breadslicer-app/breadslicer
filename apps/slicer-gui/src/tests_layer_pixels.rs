@@ -485,3 +485,125 @@ fn a_layer_of_the_largest_panel_rasterises_in_time() {
         );
     }
 }
+
+/// Waits for the layer on the worker thread, and takes it as the event loop
+/// would.
+fn take_rasterised(pixels: &LayerPixels) {
+    let started = Instant::now();
+    while pixels
+        .slot
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_none()
+    {
+        assert!(
+            started.elapsed().as_secs() < 30,
+            "the layer is never rasterised"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    pixels.finish();
+}
+
+/// Zoomed in on the pane, a new anti-aliasing level or a new slice makes the
+/// real pixels on show again at once: the view does not have to move.
+#[test]
+fn the_zoomed_pixels_follow_a_new_anti_aliasing_and_a_new_slice() {
+    use crate::preferences_bus::{PreferencesBus, PreferencesSnapshot};
+    use crate::profile_catalog::ProfileCatalog;
+    use crate::slice_result::{SliceParams, SliceResult};
+    use crate::test_support::slint_thread::{on_fresh_slint_thread, render_frames};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    on_fresh_slint_thread(|| {
+        let printer = PrinterId::new("anycubic-photon-mono-m7-pro").expect("id");
+        let bus = PreferencesBus::new(PreferencesSnapshot::for_tests());
+        let ui = MainWindow::new().expect("the headless platform creates a main window");
+        let ctrl = Rc::new(ViewportController::new_for_test_with_ui(&ui));
+        let panel = SlicePanelBridge::install(
+            &ui,
+            Rc::new(RefCell::new(Rc::new(ProfileCatalog::from_entries(
+                Vec::new(),
+                Vec::new(),
+            )))),
+            bus.clone(),
+            ctrl.document(),
+        );
+        let pixels = LayerPixels::install(&ui, ctrl.document(), ctrl.clone(), panel);
+        let document = ctrl.document();
+        let slice = |contours: PlateContours| SliceResult {
+            contours,
+            token: "layer-pixels".to_string(),
+            params: SliceParams {
+                printer: printer.clone(),
+                resin: MaterialId::new("generic-standard").expect("id"),
+                first_layer_height: None,
+                adaptive_layers: None,
+                aa_level: AaLevel::Off,
+                geometry: document.scene_revision(),
+                plate: 0,
+                plate_key: None,
+            },
+            layers: None,
+        };
+        document.set_slice_result(slice(contours()));
+        ui.set_slice_split(true);
+        ui.set_selected_layer_index(1.0);
+        let (profile, _) = profiles(
+            "anycubic-photon-mono-m7-pro",
+            "anycubic-abs-like-resin-plus-50um",
+        );
+        let res = profile.hardware.pixel_resolution();
+        // Zoomed in round the disc: one screen pixel to a printer pixel.
+        pixels.on_view(View {
+            u0: 0.52,
+            v0: 0.40,
+            u1: 0.56,
+            v1: 0.48,
+            shown_width: res.x() as f32,
+            shown_height: res.y() as f32,
+        });
+        pixels.refresh(true);
+        take_rasterised(&pixels);
+        let on_show = |pixels: &LayerPixels| {
+            pixels
+                .shown
+                .borrow()
+                .as_ref()
+                .map(|shown| shown.key.clone())
+                .expect("the real pixels are on show")
+        };
+        let tile = |ui: &MainWindow| {
+            ui.get_layer_pixel_tile()
+                .to_rgba8()
+                .expect("the tile holds pixels")
+                .as_bytes()
+                .to_vec()
+        };
+        let off = on_show(&pixels);
+        assert_eq!(off.aa, AaLevel::Off);
+        assert!(ui.get_layer_pixel_shown());
+        let plain = tile(&ui);
+
+        // The level changes, with the view as it was.
+        bus.update(|snap| {
+            snap.aa_level = AaLevel::X4;
+            PreferencesChange::AaLevel
+        });
+        render_frames();
+        take_rasterised(&pixels);
+        let x4 = on_show(&pixels);
+        assert_eq!(x4.aa, AaLevel::X4, "the pixels take the new level");
+        assert!(ui.get_layer_pixel_shown());
+        assert_ne!(tile(&ui), plain, "and show its greys");
+
+        // A new slice lands, with the view as it was.
+        document.set_slice_result(slice(contours()));
+        render_frames();
+        take_rasterised(&pixels);
+        let again = on_show(&pixels);
+        assert_ne!(again.slice, x4.slice, "the pixels are of the new slice");
+        assert_eq!(again.aa, AaLevel::X4);
+    });
+}
