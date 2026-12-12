@@ -541,15 +541,20 @@ pub fn run(ctx: &ReviewContext<'_>, options: &IslandOptions, sweep: &SweepOption
     for part in &debris {
         wants.extend(part.members.iter().map(|m| wanted(m, debris_asker)));
     }
+    // Then each growth, for what it gained and what stood under it: one
+    // read rasterises each layer once for all of them.
+    let (jumps, lineages) = growth_jumps(regions, options, &parts);
     let askers = islands.len() + 1;
-    let pixels = read_layers(
+    wants.extend(gained_wants(regions, &lineages, askers));
+    let mut pixels = read_layers(
         input,
         sweep,
         LayerRead::Solid,
         wants,
-        askers,
+        askers + 2 * lineages.len(),
         |pixels, regions| runs_in(&pixels.solid, &pixels.solid_labels, regions),
     );
+    let surfaces = gained_of(pixels.split_off(askers));
     let mut findings = Vec::new();
     let mut reported = Vec::with_capacity(islands.len());
     for (part, runs) in islands.iter().zip(pixels.iter()) {
@@ -563,7 +568,7 @@ pub fn run(ctx: &ReviewContext<'_>, options: &IslandOptions, sweep: &SweepOption
         ));
         findings.push(finding);
     }
-    let (growth_found, growths) = growth_findings(ctx, options, sweep, &parts, &tips);
+    let (growth_found, growths) = growth_findings(ctx, options, &jumps, &lineages, surfaces, &tips);
     findings.extend(growth_found);
     let debris_runs = pixels.last().cloned().unwrap_or_default();
     findings.extend(debris_note(input, regions, &debris));
@@ -764,14 +769,11 @@ fn island_pixels(input: &ReviewInput<'_>, layers: &[(usize, Vec<Run>)]) -> Islan
 /// One finding per region at least `growth_factor` times what stood under
 /// it, leaving out what the list already tells: debris, which leaves the
 /// layers, and the first pixels of an island.
-fn growth_findings(
-    ctx: &ReviewContext<'_>,
+fn growth_jumps(
+    regions: &PlateRegions,
     options: &IslandOptions,
-    sweep: &SweepOptions,
     parts: &[Part],
-    tips: &TipIndex,
-) -> (Vec<Finding>, Vec<Growth>) {
-    let (input, regions) = (ctx.input, ctx.regions);
+) -> (Vec<Jump>, Vec<Vec<RegionRef>>) {
     let mut left_out: Vec<RegionRef> = parts
         .iter()
         .filter(|part| is_debris(part, options))
@@ -824,13 +826,26 @@ fn growth_findings(
         .iter()
         .map(|jump| lineage(regions, jump.layer, jump.index))
         .collect();
-    let surfaces = gained_surfaces(input, regions, sweep, &lineages);
+    (jumps, lineages)
+}
+
+/// The growths `jumps` makes, with their `lineages` and the `surfaces` each
+/// gained, that fewer tips hold than it wants.
+fn growth_findings(
+    ctx: &ReviewContext<'_>,
+    options: &IslandOptions,
+    jumps: &[Jump],
+    lineages: &[Vec<RegionRef>],
+    surfaces: Vec<Vec<GainedLayer>>,
+    tips: &TipIndex,
+) -> (Vec<Finding>, Vec<Growth>) {
+    let (input, regions) = (ctx.input, ctx.regions);
     let pixel_mm2 = input.pixel_area_mm2();
     let grid = TipGrid::of(input);
     let reach_px = tip_reach_px(input, options);
     let mut findings = Vec::new();
     let mut growths = Vec::new();
-    for ((jump, lineage), gained) in jumps.iter().zip(&lineages).zip(surfaces) {
+    for ((jump, lineage), gained) in jumps.iter().zip(lineages).zip(surfaces) {
         let region = &regions.layer(jump.layer).solid[jump.index as usize];
         let wanted = wanted_tips(regions, lineage, options);
         let start = IslandStart {
@@ -966,36 +981,33 @@ fn run_box(runs: &[Run]) -> Option<PixelBox> {
     })
 }
 
-/// What each of `lineages` gained on each of its layers: its pixels and what
-/// stood under them, read in one go.
-fn gained_surfaces(
-    input: &ReviewInput<'_>,
+/// What each of `lineages` asks to read, as askers from `first`: twice
+/// each, for its regions and for what stood under them.
+fn gained_wants(
     regions: &PlateRegions,
-    sweep: &SweepOptions,
     lineages: &[Vec<RegionRef>],
-) -> Vec<Vec<GainedLayer>> {
-    // Each lineage asks twice: for its regions, and for what stood under them.
+    first: usize,
+) -> Vec<WantedRegions> {
     let mut wants: Vec<WantedRegions> = Vec::new();
     for (i, line) in lineages.iter().enumerate() {
+        let asker = first + 2 * i;
         for member in line {
-            wants.push(wanted(member, 2 * i));
+            wants.push(wanted(member, asker));
             for link in regions.solid_links(member.layer) {
                 if link.upper == member.index {
-                    wants.push((member.layer - 1, 2 * i + 1, link.lower));
+                    wants.push((member.layer - 1, asker + 1, link.lower));
                 }
             }
         }
     }
-    let read = read_layers(
-        input,
-        sweep,
-        LayerRead::Solid,
-        wants,
-        2 * lineages.len(),
-        |pixels, regions| runs_in(&pixels.solid, &pixels.solid_labels, regions),
-    );
+    wants
+}
+
+/// What each lineage gained on each of its layers, from what
+/// [`gained_wants`] read: its pixels and what stood under them.
+fn gained_of(read: Vec<Vec<(usize, Vec<Run>)>>) -> Vec<Vec<GainedLayer>> {
     let mut read = read.into_iter();
-    let mut gained = Vec::with_capacity(lineages.len());
+    let mut gained = Vec::with_capacity(read.len() / 2);
     while let (Some(own), Some(under)) = (read.next(), read.next()) {
         gained.push(
             own.into_iter()

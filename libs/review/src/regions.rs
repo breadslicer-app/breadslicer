@@ -1464,11 +1464,12 @@ pub(crate) fn read_layers<T: Send>(
 }
 
 /// The runs among `runs`, labelled by `labels`, of the regions `wanted`
-/// names.
+/// names, in order of their index (as [`read_layers`] hands them over).
 pub(crate) fn runs_in(runs: &[Run], labels: &[u32], wanted: &[WantedRegions]) -> Vec<Run> {
+    debug_assert!(wanted.is_sorted_by_key(|w| w.2));
     runs.iter()
         .zip(labels)
-        .filter(|(_, label)| wanted.iter().any(|w| w.2 == **label))
+        .filter(|(_, label)| wanted.binary_search_by_key(*label, |w| w.2).is_ok())
         .map(|(run, _)| *run)
         .collect()
 }
