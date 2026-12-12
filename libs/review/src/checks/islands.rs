@@ -308,6 +308,7 @@ fn walk_parts(
                     _ => TipContact {
                         px: 0,
                         holds: false,
+                        under: 0,
                     },
                 };
                 let held = if layer < PLATE_LAYERS {
@@ -438,6 +439,18 @@ pub struct Growth {
     pub start: Arc<IslandStart>,
 }
 
+/// How tips hold an island ([`IslandStart::holding`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holding {
+    /// They do not.
+    No,
+    /// They do, but none stands right under its first pixels: one beside
+    /// them, close enough.
+    Beside,
+    /// One stands right under its first pixels.
+    Under,
+}
+
 /// An island's first pixels as the review judged them, kept so a tip can be
 /// judged the same way once the review is over, before anything is sliced
 /// again (#433): nothing here is another rule.
@@ -478,13 +491,26 @@ impl IslandStart {
     /// Whether `tips`, in plate millimetres, hold the island: what the next
     /// review of the plate says of a plate with them on it.
     pub fn held_by(&self, tips: &[TipCone]) -> bool {
+        self.holding(tips) != Holding::No
+    }
+
+    /// How `tips` hold the island, if they do: one placing a tip takes one
+    /// under the island's first pixels over one that holds it from beside.
+    pub fn holding(&self, tips: &[TipCone]) -> Holding {
         let index = TipIndex::new(tips);
-        self.surfaces.iter().any(|surface| {
+        let mut holding = Holding::No;
+        for surface in &self.surfaces {
             let target = surface.target();
-            index
-                .contact(&self.grid, surface.z_mm, &target, self.reach_px, self.share)
-                .holds
-        })
+            let contact =
+                index.contact(&self.grid, surface.z_mm, &target, self.reach_px, self.share);
+            if contact.holds {
+                if contact.under > 0 {
+                    return Holding::Under;
+                }
+                holding = Holding::Beside;
+            }
+        }
+        holding
     }
 
     /// The ends of the tips of `index` that touch what this judges, each tip

@@ -166,13 +166,13 @@ pub(crate) struct TipHold {
 impl TipHold {
     /// Whether a tip of the set on `leaf` touching the model at `contacts`
     /// holds the island: what the next review will say of it.
-    pub(crate) fn by(&self, leaf: NodeId, contacts: &[SupportContact]) -> bool {
+    pub(crate) fn by(&self, leaf: NodeId, contacts: &[SupportContact]) -> bread_review::Holding {
         let at = |point| self.frame.point_mm(leaf, point);
         let cones: Vec<TipCone> = contacts
             .iter()
             .flat_map(|contact| contact_cones(contact, at))
             .collect();
-        self.start.held_by(&cones)
+        self.start.holding(&cones)
     }
 }
 

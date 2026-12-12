@@ -57,7 +57,8 @@ pub mod tips;
 pub mod union_find;
 
 pub use checks::islands::{
-    Growth, Held, Island, IslandStart, Part, REMOVABLE_LAYERS, REMOVABLE_MM2, deleted_island_note,
+    Growth, Held, Holding, Island, IslandStart, Part, REMOVABLE_LAYERS, REMOVABLE_MM2,
+    deleted_island_note,
 };
 pub use fill::{CavityFill, FillSlab, PlateRect, erase_stack, fill_stack};
 pub use finding::{

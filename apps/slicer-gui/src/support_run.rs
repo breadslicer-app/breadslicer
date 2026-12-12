@@ -1545,7 +1545,9 @@ fn compute_job(
                                 let size = plan.and_then(|plan| plan.size.as_deref());
                                 edited
                                     .add_tip_among(p, &others, size, &|contacts| {
-                                        hold.is_none_or(|hold| hold.by(leaf, contacts))
+                                        hold.map_or(bread_review::Holding::Under, |hold| {
+                                            hold.by(leaf, contacts)
+                                        })
                                     })
                                     .map(|_| ())
                             }

@@ -274,7 +274,7 @@ fn scan_set(
             let world =
                 |p: &bread_review::PlatePoint| [p.x_mm + origin[0], p.y_mm + origin[1], p.z_mm];
             let others: Vec<[f64; 3]> = tip.others.iter().map(world).collect();
-            let holds = |contacts: &[SupportContact]| start.held_by(&cones(contacts, origin));
+            let holds = |contacts: &[SupportContact]| start.holding(&cones(contacts, origin));
             let size = tip.small.then_some(smallest.id.as_str());
             match session.add_tip_among(world(&tip.at), &others, size, &holds) {
                 Ok(_) => added += 1,

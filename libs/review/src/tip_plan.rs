@@ -549,7 +549,7 @@ impl<'i> Placing<'i> {
             let near = self.nearest_first(spot, picked);
             others.extend(near.into_iter().map(|(x, y)| pixels.aim(layer, x, y)));
         };
-        add(0, sampled(&rim, OTHERS_ON_THE_RIM));
+        add(0, strided(&rim, OTHERS_ON_THE_RIM));
         add(0, sampled(&inside, OTHERS_PER_LAYER));
         let reach = (at + OTHERS_LAYERS).min(pixels.layers.len() - 1);
         for layer in 1..=reach {
@@ -613,6 +613,27 @@ fn sampled(room: &[Run], most: u64) -> Vec<(u32, u32)> {
             }
             seen += len;
         }
+    }
+    out
+}
+
+/// About `most` pixels of `room`, every so many along its runs: a rim a
+/// pixel or two wide is sampled along its whole length, where a grid
+/// leaves out a wall that runs between its lines.
+fn strided(room: &[Run], most: u64) -> Vec<(u32, u32)> {
+    let area: u64 = room.iter().map(|run| u64::from(run.len())).sum();
+    let stride = (area / most.max(1)).max(1);
+    let mut out = Vec::new();
+    let mut seen = 0u64;
+    for run in room {
+        let len = u64::from(run.len());
+        let rem = seen % stride;
+        let mut off = if rem == 0 { 0 } else { stride - rem };
+        while off < len {
+            out.push((run.x0 + off as u32, run.row));
+            off += stride;
+        }
+        seen += len;
     }
     out
 }
