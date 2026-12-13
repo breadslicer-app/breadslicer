@@ -20,8 +20,8 @@
 //! Several files with supports that come in together get one question for
 //! all of them (#527): the answer is for every one, in one undo entry.
 //!
-//! A project is not looked at again when it opens: its objects are as the
-//! person left them. Each mesh is looked at once while the window is open,
+//! A project is not looked at again when it opens, nor when it is added to
+//! a scene (`--add`): its objects are as the person left them. Each mesh is looked at once while the window is open,
 //! and an object left as is is not asked about again, even once Repair
 //! gives it a new mesh.
 //!
@@ -345,7 +345,11 @@ impl PresupportedImport {
         let new: Vec<(NodeId, Arc<IndexedMesh>)> = self
             .models()
             .into_iter()
-            .filter(|(id, mesh)| !self.is_seen(mesh) && !self.declined.borrow().contains(id))
+            .filter(|(id, mesh)| {
+                !self.is_seen(mesh)
+                    && !self.document.is_settled(mesh)
+                    && !self.declined.borrow().contains(id)
+            })
             .collect();
         for (_, mesh) in &new {
             self.mark_seen(mesh);

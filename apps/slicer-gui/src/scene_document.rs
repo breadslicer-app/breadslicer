@@ -337,6 +337,9 @@ pub(crate) struct SceneDocument {
     /// is installed or cleared: a new scene has its own object indices, so a
     /// prior selection is no longer meaningful.
     selection: SelectionState,
+    /// The meshes of projects added to this scene (`--add`), held weakly:
+    /// their models are as the person left them, as an opened project's.
+    settled_meshes: RefCell<Vec<std::sync::Weak<IndexedMesh>>>,
     /// Registered listeners. Cloned out of the cell before dispatch so a
     /// listener can re-enter `subscribe` without re-borrowing.
     listeners: RefCell<Vec<(u64, Listener)>>,
@@ -586,6 +589,7 @@ impl SceneDocument {
             print_selection: RefCell::new(PrintSelection::default()),
             embedded_profiles: RefCell::new(Vec::new()),
             selection: SelectionState::new(),
+            settled_meshes: RefCell::new(Vec::new()),
             listeners: RefCell::new(Vec::new()),
             next_listener_id: Cell::new(0),
             undo_stack: RefCell::new(VecDeque::new()),
@@ -674,6 +678,27 @@ impl SceneDocument {
     /// Repair run left on it.
     pub(crate) fn mesh_check(&self) -> &MeshCheck {
         &self.mesh_check
+    }
+
+    /// Takes `meshes` as a project's: the models that show them came in as
+    /// the person left them (`--add`), and no one asks about them again.
+    pub(crate) fn settle_meshes<'a>(&self, meshes: impl IntoIterator<Item = &'a Arc<IndexedMesh>>) {
+        let mut settled = self.settled_meshes.borrow_mut();
+        settled.retain(|w| w.strong_count() > 0);
+        for mesh in meshes {
+            if !settled.iter().any(|w| w.as_ptr() == Arc::as_ptr(mesh)) {
+                settled.push(Arc::downgrade(mesh));
+            }
+        }
+    }
+
+    /// Whether `mesh` came in as a project's ([`Self::settle_meshes`]).
+    pub(crate) fn is_settled(&self, mesh: &Arc<IndexedMesh>) -> bool {
+        let ptr = Arc::as_ptr(mesh);
+        self.settled_meshes
+            .borrow()
+            .iter()
+            .any(|w| w.as_ptr() == ptr)
     }
 
     pub(crate) fn hollows(&self) -> Rc<RefCell<Vec<Hollowed>>> {

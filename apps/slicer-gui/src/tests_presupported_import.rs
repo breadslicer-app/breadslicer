@@ -175,6 +175,30 @@ fn open() -> Opened {
     }
 }
 
+/// `--add`: a model with supports that came in as a project's is as the
+/// person left it, and nothing is asked.
+#[test]
+fn a_model_added_from_a_project_is_not_asked_about() {
+    on_fresh_slint_thread(|| {
+        let window = MainWindow::new().expect("the headless platform creates a window");
+        let bus = PreferencesBus::new(PreferencesSnapshot::for_tests());
+        let dialogs = DialogManager::new(&bus);
+        dialogs.attach(&window);
+        let document = SceneDocument::new();
+        let run = PresupportedImport::install(&window, document.clone(), dialogs);
+        let file = Arc::new(presupported_mesh().0);
+        document.settle_meshes([&file]);
+        let mut graph = Scene::new();
+        let leaf = graph
+            .add_leaf(None, Transform3D::Identity, LeafPayload::Mesh(file.clone()))
+            .expect("leaf");
+        graph.add_root(leaf).expect("root");
+        document.install_graph(graph, PathBuf::from("/tmp/added.bread"));
+        run.settle_for_test();
+        assert!(!window.get_message_open(), "nothing is asked");
+    });
+}
+
 /// The scene's leaves, in list order, with their meshes.
 fn scene_leaves(document: &SceneDocument) -> Vec<(NodeId, Arc<IndexedMesh>)> {
     document

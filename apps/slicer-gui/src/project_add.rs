@@ -177,6 +177,18 @@ fn place(
         (plate.min[0] + plate.max[0]) / 2.0,
         (plate.min[1] + plate.max[1]) / 2.0,
     ];
+    // As the person left them, as an opened project's: no question about
+    // supports that came in the file.
+    for (_, models) in &boards {
+        for board in models {
+            let scene = board.fragment().scene();
+            let meshes: Vec<_> = scene
+                .mesh_resources_iter()
+                .filter_map(|(rid, _)| scene.mesh_resource_arc(rid).cloned())
+                .collect();
+            document.settle_meshes(&meshes);
+        }
+    }
     let before = document.undo_len();
     let mut added: Vec<NodeId> = Vec::new();
     'boards: for (wanted, models) in &boards {
