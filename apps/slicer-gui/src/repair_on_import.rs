@@ -7,7 +7,7 @@
 //! from a file and does not slice is repaired as soon as it lands, by the
 //! same run as the Repair button (through Caliper when it is installed,
 //! #279), in an Undo step of its own. Models that slice are left alone, and
-//! a project's models stay as they were saved.
+//! a project's models stay as they were saved, opened or added (`--add`).
 //!
 //! A file that could not be imported as it came, because some of its
 //! triangles have no coordinates (the reader leaves them out), is repaired
@@ -158,7 +158,9 @@ impl RepairOnImport {
         let new: Vec<(NodeId, Arc<IndexedMesh>, Option<usize>)> = self
             .models()
             .into_iter()
-            .filter(|(_, mesh)| !self.is_seen(mesh))
+            // A project's models added to the scene (`--add`) stay as they
+            // were saved, as when it opens.
+            .filter(|(_, mesh)| !self.is_seen(mesh) && !self.document.is_settled(mesh))
             .map(|(id, mesh)| {
                 self.mark_seen(&mesh);
                 let left_out = take_left_out(&mesh);
@@ -345,10 +347,21 @@ mod tests {
         Option<String>,
     );
 
+    /// How the models come into the window.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Came {
+        /// From a model file.
+        File,
+        /// As a project opens.
+        Project,
+        /// As a project's, added to the scene (`--add`).
+        Added,
+    }
+
     /// Opens `graph` as a model file in a window with the setting `on`, and
     /// runs the window until nothing is left to check or repair. Returns the
     /// models before and after, and the Undo steps.
-    fn import(graph: Scene, on: bool, project: bool, left_out: Option<usize>) -> Imported {
+    fn import(graph: Scene, on: bool, came: Came, left_out: Option<usize>) -> Imported {
         let window = MainWindow::new().expect("the headless platform creates a main window");
         let bus = PreferencesBus::new(PreferencesSnapshot {
             repair_on_import: on,
@@ -370,7 +383,15 @@ mod tests {
                 .expect("the broken model");
             LEFT_OUT.with_borrow_mut(|left| left.push((Arc::downgrade(&broken), count)));
         }
-        if project {
+        if came == Came::Added {
+            let meshes: Vec<Arc<IndexedMesh>> = graph
+                .roots()
+                .iter()
+                .filter_map(|&id| graph.leaf_mesh_arc(id).cloned())
+                .collect();
+            document.settle_meshes(&meshes);
+        }
+        if came == Came::Project {
             document.install_project_graph(graph, PathBuf::from("mini.bread"), Default::default());
         } else {
             document.install_graph(graph, PathBuf::from("mini.stl"));
@@ -404,7 +425,7 @@ mod tests {
     #[test]
     fn a_model_that_comes_in_broken_is_repaired_and_a_clean_one_left_alone() {
         let (before, after, undo, _card) =
-            on_fresh_slint_thread(|| import(broken_and_clean(), true, false, None));
+            on_fresh_slint_thread(|| import(broken_and_clean(), true, Came::File, None));
         assert_eq!(
             before.iter().map(|m| m.0).collect::<Vec<_>>(),
             [false, true]
@@ -420,7 +441,7 @@ mod tests {
     #[test]
     fn with_the_setting_off_nothing_is_repaired() {
         let (before, after, undo, _card) =
-            on_fresh_slint_thread(|| import(broken_and_clean(), false, false, None));
+            on_fresh_slint_thread(|| import(broken_and_clean(), false, Came::File, None));
         assert!(Arc::ptr_eq(&before[0].1, &after[0].1));
         assert_eq!(undo, 0);
     }
@@ -428,7 +449,15 @@ mod tests {
     #[test]
     fn a_project_stays_as_it_was_saved() {
         let (before, after, undo, _card) =
-            on_fresh_slint_thread(|| import(broken_and_clean(), true, true, None));
+            on_fresh_slint_thread(|| import(broken_and_clean(), true, Came::Project, None));
+        assert!(Arc::ptr_eq(&before[0].1, &after[0].1));
+        assert_eq!(undo, 0);
+    }
+
+    #[test]
+    fn a_project_added_stays_as_it_was_saved() {
+        let (before, after, undo, _card) =
+            on_fresh_slint_thread(|| import(broken_and_clean(), true, Came::Added, None));
         assert!(Arc::ptr_eq(&before[0].1, &after[0].1));
         assert_eq!(undo, 0);
     }
@@ -438,7 +467,7 @@ mod tests {
     #[test]
     fn a_file_that_could_not_come_in_as_it_was_is_repaired_whatever_the_setting() {
         let (before, after, undo, card) =
-            on_fresh_slint_thread(|| import(broken_and_clean(), false, false, Some(2912)));
+            on_fresh_slint_thread(|| import(broken_and_clean(), false, Came::File, Some(2912)));
         assert!(!before[0].0);
         assert!(after[0].0, "repaired");
         assert!(Arc::ptr_eq(&before[1].1, &after[1].1));
