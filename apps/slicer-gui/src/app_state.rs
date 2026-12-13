@@ -311,7 +311,7 @@ pub(crate) struct AppState {
     focused_window: Cell<Option<u64>>,
     /// Files later launches handed over, by what opens together, waiting
     /// for their window to be free (#418).
-    handoffs: RefCell<VecDeque<Vec<PathBuf>>>,
+    handoffs: RefCell<VecDeque<crate::launch_files::LaunchGroup>>,
     /// Whether a timer will try `handoffs` again.
     handoff_retry: Cell<bool>,
     // Bus subscription owned by AppState. It runs on every `bus.update`;
@@ -4604,6 +4604,87 @@ mod window_wiring_tests {
         assert_eq!(waited, 1, "the 2nd handover waits for the 1st import");
         assert_eq!(joined, 3);
         assert_eq!(undone, 2, "each handover is its own undo step");
+    }
+
+    /// The models and the support meshes of `controller`'s scene.
+    fn models_and_supports(controller: &ViewportController) -> (usize, usize) {
+        controller
+            .document()
+            .with_scene(|spatial| {
+                let graph = spatial.graph();
+                let supports = (0..)
+                    .map_while(|i| spatial.leaf_id_at_index(i))
+                    .filter(|&id| {
+                        graph
+                            .leaf_mesh_arc(id)
+                            .is_some_and(|m| sc_geom::supports::is_any_support_mesh(m))
+                    })
+                    .count();
+                (crate::raft_clash::model_bottoms(spatial).len(), supports)
+            })
+            .unwrap_or((0, 0))
+    }
+
+    /// Runs the event loop until `done` holds, 60 s at most.
+    fn pump_until(mut done: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "it ends within 60 s");
+            thread::sleep(std::time::Duration::from_millis(20));
+            crate::test_support::slint_thread::render_frames();
+        }
+    }
+
+    /// `--add`: projects handed over join the scene with their supports, a
+    /// file named twice twice, clear of each other and of what stood there,
+    /// as one undo step.
+    #[test]
+    fn projects_handed_over_with_add_join_the_scene_with_their_supports() {
+        let (before, joined, undone) = on_fresh_slint_thread(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let mini = dir.path().join("mini.bread");
+            crate::tests_mesh_loader::write_bread_with_supports(&mini, [20.0, 20.0, 8.0]);
+            let app = test_app(PreferencesSnapshot::for_tests());
+            let id = add_window(&app);
+            let controller = controller_of(&app, id);
+            load_cube(&controller);
+            let before = models_and_supports(&controller);
+            let add = std::path::Path::new(crate::launch_files::ADD_OPTION);
+            app.receive_handoff(command_line(&[add, &mini, &mini]));
+            pump_until(|| models_and_supports(&controller) != before);
+            let joined = models_and_supports(&controller);
+            let selected = controller.document().selection_node_ids();
+            let (closest, gap) = closest_and_gap(&controller, &selected);
+            assert!(closest >= gap - 1e-3, "{closest} < {gap}");
+            assert!(controller.document().is_dirty());
+            controller.on_undo_requested();
+            (before, joined, models_and_supports(&controller))
+        });
+        assert_eq!(before, (1, 0));
+        assert_eq!(joined, (3, 2), "2 copies, each with its supports");
+        assert_eq!(undone, before, "one undo step takes them away");
+    }
+
+    /// `--add` on a window without a scene opens one, which is no project:
+    /// Save never writes over the file added.
+    #[test]
+    fn projects_added_to_an_empty_window_open_a_scene_that_is_no_project() {
+        let (joined, project) = on_fresh_slint_thread(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let mini = dir.path().join("mini.bread");
+            crate::tests_mesh_loader::write_bread_with_supports(&mini, [20.0, 20.0, 8.0]);
+            let app = test_app(PreferencesSnapshot::for_tests());
+            let id = add_window(&app);
+            let controller = controller_of(&app, id);
+            crate::project_add::add_files(controller.clone(), vec![mini.clone(), mini]);
+            pump_until(|| models_and_supports(&controller).0 > 0);
+            (
+                models_and_supports(&controller),
+                controller.document().is_project(),
+            )
+        });
+        assert_eq!(joined, (2, 2));
+        assert!(!project);
     }
 
     /// The smallest distance from above between any two of `leaves` of

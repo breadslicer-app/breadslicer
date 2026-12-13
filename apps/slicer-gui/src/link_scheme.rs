@@ -15,6 +15,9 @@
 //! - `breadslicer://diagnostics`: the Export diagnostics card, to report a
 //!   problem.
 //! - `breadslicer://preferences`: the Preferences window.
+//! - `breadslicer://add`: the files of the same launch join the open scene,
+//!   projects too, each model with its supports (`--add` on the command
+//!   line travels as this link).
 //!
 //! A link never downloads anything and never changes a file: the most it
 //! does is open one, as the person could from File > Open. Anything else
@@ -31,6 +34,9 @@ use std::path::PathBuf;
 /// The scheme, without the colon.
 pub(crate) const SCHEME: &str = "breadslicer";
 
+/// The link `--add` travels as, with the files, to the running app.
+pub(crate) const ADD_LINK: &str = "breadslicer://add";
+
 /// What a link asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkAction {
@@ -42,6 +48,9 @@ pub(crate) enum LinkAction {
     Diagnostics,
     /// The Preferences window.
     Preferences,
+    /// The files of the same launch join the scene of the window they go
+    /// to, projects too (`--add`).
+    Add,
     /// A link this version does not know: the app is only shown.
     Unknown(String),
 }
@@ -84,6 +93,7 @@ pub(crate) fn parse(link: &str) -> LinkAction {
         }
         "diagnostics" => LinkAction::Diagnostics,
         "preferences" | "settings" => LinkAction::Preferences,
+        "add" => LinkAction::Add,
         _ => unknown(),
     }
 }

@@ -540,7 +540,7 @@ fn a_loaded_project_keeps_its_placement() {
 /// A `.bread` of a lifted cube and its supports, the supports kept
 /// as data; `support_offset` moves the cube after the supports were made, so
 /// the supports no longer fit it.
-fn write_bread_with_supports(path: &Path, support_offset: [f64; 3]) -> usize {
+pub(crate) fn write_bread_with_supports(path: &Path, support_offset: [f64; 3]) -> usize {
     use sc_geom::supports::{
         SUPPORT_DOCUMENT_VERSION, SUPPORT_GENERATOR, SupportRequest, start_supports,
     };

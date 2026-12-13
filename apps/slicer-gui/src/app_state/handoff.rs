@@ -15,6 +15,10 @@
 //! empty, and in a new one otherwise, so a handover never asks to replace a
 //! scene. A window still loading or importing is waited for: the files wait
 //! their turn, and nothing already running is touched.
+//!
+//! With `--add` every file joins the scene of that window, projects too
+//! ([`crate::project_add`]); a launch with no app running opens one window
+//! for them.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -50,7 +54,7 @@ impl AppState {
         paths: Vec<PathBuf>,
     ) -> Result<Option<u64>, Box<dyn std::error::Error>> {
         let (paths, links) = launch_files::split_links(paths);
-        let groups = launch_files::groups(paths);
+        let groups = launch_files::groups(paths, links.contains(&LinkAction::Add));
         if groups.is_empty() {
             let window_id = self.spawn_main_window()?;
             self.follow_links(window_id, links);
@@ -62,7 +66,7 @@ impl AppState {
             // The paths wait on the window's `PendingLoad` slot until
             // `RenderingSetup` publishes its GPU device.
             let window_id = self.spawn_main_window()?;
-            self.open_paths_in_window(window_id, group);
+            self.open_group_in_window(window_id, group);
             last = Some(window_id);
         }
         if let Some(window_id) = last {
@@ -79,6 +83,7 @@ impl AppState {
                 LinkAction::Show | LinkAction::OpenFile(_) => "show",
                 LinkAction::Diagnostics => "diagnostics",
                 LinkAction::Preferences => "preferences",
+                LinkAction::Add => "add",
                 // The link itself may hold a path: never logged.
                 LinkAction::Unknown(_) => "not known",
             };
@@ -102,7 +107,10 @@ impl AppState {
                         window.invoke_show_preferences_requested();
                     });
                 }
-                LinkAction::Show | LinkAction::OpenFile(_) | LinkAction::Unknown(_) => {}
+                LinkAction::Show
+                | LinkAction::OpenFile(_)
+                | LinkAction::Add
+                | LinkAction::Unknown(_) => {}
             }
         }
     }
@@ -117,9 +125,10 @@ impl AppState {
     pub(crate) fn receive_handoff(self: &Rc<Self>, paths: Vec<PathBuf>) {
         let (paths, links) = launch_files::split_links(paths);
         crate::breadcrumbs::note(&format!("launch: {} file(s) handed over", paths.len()));
+        let add = links.contains(&LinkAction::Add);
         self.handoffs
             .borrow_mut()
-            .extend(launch_files::groups(paths));
+            .extend(launch_files::groups(paths, add));
         if let Some(id) = self.handoff_window() {
             self.raise_window(id);
             self.follow_links(id, links);
@@ -156,7 +165,8 @@ impl AppState {
             let Some(group) = self.handoffs.borrow().front().cloned() else {
                 return;
             };
-            let project = matches!(group.as_slice(), [path] if is_project(path));
+            let project =
+                !group.add && matches!(group.paths.as_slice(), [path] if is_project(path));
             let target = self
                 .handoff_window()
                 .filter(|&id| !project || !self.shows_any(id));
@@ -177,9 +187,27 @@ impl AppState {
                 },
             };
             self.handoffs.borrow_mut().pop_front();
-            self.open_paths_in_window(window_id, group);
+            self.open_group_in_window(window_id, group);
             self.raise_window(window_id);
         }
+    }
+
+    /// Opens `group` in window `window_id`: joining its scene with `--add`
+    /// ([`crate::project_add`]), as any open does otherwise.
+    fn open_group_in_window(self: &Rc<Self>, window_id: u64, group: launch_files::LaunchGroup) {
+        if !group.add {
+            self.open_paths_in_window(window_id, group.paths);
+            return;
+        }
+        let Some(controller) = self
+            .main_windows
+            .borrow()
+            .get(&window_id)
+            .map(|wired| wired.controller.clone())
+        else {
+            return;
+        };
+        crate::project_add::add_files(controller, group.paths);
     }
 
     /// Whether window `id` has a scene open (a project replaces it).

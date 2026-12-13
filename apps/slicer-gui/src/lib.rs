@@ -107,6 +107,7 @@ mod print_selection;
 pub mod profile_catalog;
 mod profile_forking;
 mod profile_transfer;
+mod project_add;
 mod project_profiles;
 mod project_versions;
 mod raft_clash;

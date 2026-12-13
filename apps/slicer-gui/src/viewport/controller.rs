@@ -1819,7 +1819,7 @@ impl ViewportController {
         }
     }
 
-    fn mark_dirty(&self) {
+    pub(crate) fn mark_dirty(&self) {
         self.render.mark_dirty();
     }
 
@@ -2797,7 +2797,7 @@ impl ViewportController {
     }
 
     /// Says which files of an import could not be read, and why.
-    fn report_import_failures(&self, failures: &[(PathBuf, String)]) {
+    pub(crate) fn report_import_failures(&self, failures: &[(PathBuf, String)]) {
         match failures {
             [] => {}
             [(path, why)] => {
@@ -2829,6 +2829,25 @@ impl ViewportController {
                 });
             }
         }
+    }
+
+    /// Opens an empty scene named after `named_after`, for projects added
+    /// to a window that shows none (`--add`): no project, so Save asks
+    /// where and never writes over that file. The scene uploads with the
+    /// first frame that can, and the camera frames the plate.
+    pub(crate) fn open_empty_scene(&self, named_after: PathBuf) {
+        let document = self.session.document();
+        document.install_spatial(
+            sc_mesh_spatial::SceneSpatial::from_graph(sc_scene::Scene::new()),
+            named_after,
+            None,
+        );
+        install_sets(document, Vec::new());
+        self.follow_support_caches();
+        install_hollows(document, Vec::new());
+        document.mesh_check().forget_all();
+        self.set_section(WorkspaceSection::Transform);
+        self.render.update_frame(FrameState::with_upload_owed);
     }
 
     pub(crate) fn on_scene_load_finished(&self) {
@@ -3171,7 +3190,7 @@ impl ViewportController {
     /// Shows a scene-rejected edit in the error dialog. The GUI builds its
     /// edits against the live scene, so a rejection indicates a programming
     /// bug, which the dialog makes visible.
-    fn show_edit_rejected(&self, error: SceneError) {
+    pub(crate) fn show_edit_rejected(&self, error: SceneError) {
         self.session.dialogs().show_error(move || ErrorTexts {
             heading: ctr!("ErrorDialog", "Edit failed"),
             context: None,

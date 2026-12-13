@@ -10,7 +10,9 @@
 //! Every model (STL, OBJ, 3MF) opens in one window, together, as Import
 //! model places them (#384): `breadslicer a.stl b.stl c.stl` is one scene.
 //! A project (`.bread`) is a whole scene, so each opens in a window of its
-//! own, as before. A file of another type goes with the models, and the
+//! own, as before; with `--add`, every file joins the scene of one window
+//! instead, projects too, each model with its supports and as many times
+//! as it is named. A file of another type goes with the models, and the
 //! window says once that it cannot open it; a file that is missing or
 //! cannot be read is reported by the import, which adds the others.
 //!
@@ -24,13 +26,20 @@ use std::path::PathBuf;
 use crate::link_scheme::LinkAction;
 use crate::mesh_loader::is_project;
 
+/// The option that makes every file of a launch join one window's scene.
+pub(crate) const ADD_OPTION: &str = "--add";
+
 /// The paths of `args` (the command line without the program), in order.
-/// Options (`-x`, `--x`) are skipped, as the app takes none; so is an empty
-/// argument.
+/// [`ADD_OPTION`] becomes the `breadslicer://add` link, which travels with
+/// them; other options (`-x`, `--x`) are skipped; so is an empty argument.
 pub(crate) fn paths_of(args: impl IntoIterator<Item = OsString>) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for raw in args {
         if raw.is_empty() {
+            continue;
+        }
+        if raw.to_str() == Some(ADD_OPTION) {
+            paths.push(PathBuf::from(crate::link_scheme::ADD_LINK));
             continue;
         }
         // A leading dash is far more likely a mistake than a real file name
@@ -73,10 +82,26 @@ pub(crate) fn split_links(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<LinkAction>
     (files, actions)
 }
 
+/// Files that open together, in one window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LaunchGroup {
+    pub(crate) paths: Vec<PathBuf>,
+    /// They join the window's scene, projects too (`--add`): never in place
+    /// of it.
+    pub(crate) add: bool,
+}
+
 /// Splits `paths` into what opens together: every model in one group, each
 /// project in a group of its own. The groups keep the order in which they
-/// first appear; the models keep theirs.
-pub(crate) fn groups(paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
+/// first appear; the models keep theirs. With `add` (`--add`), every file
+/// is one group that joins a window's scene.
+pub(crate) fn groups(paths: Vec<PathBuf>, add: bool) -> Vec<LaunchGroup> {
+    if add {
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        return vec![LaunchGroup { paths, add }];
+    }
     let mut groups: Vec<Vec<PathBuf>> = Vec::new();
     let mut models = None;
     for path in paths {
@@ -91,6 +116,9 @@ pub(crate) fn groups(paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
         groups[slot].push(path);
     }
     groups
+        .into_iter()
+        .map(|paths| LaunchGroup { paths, add })
+        .collect()
 }
 
 #[cfg(test)]
@@ -128,16 +156,26 @@ mod tests {
         assert_eq!(paths_of(args(&[raw])), vec![PathBuf::from(raw)]);
     }
 
+    fn opened(paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
+        groups(paths, false)
+            .into_iter()
+            .map(|group| {
+                assert!(!group.add);
+                group.paths
+            })
+            .collect()
+    }
+
     #[test]
     fn every_model_opens_in_one_group() {
         let paths = ["/m/a.stl", "/m/b.OBJ", "/m/c.3mf", "/m/notes.txt"].map(PathBuf::from);
-        assert_eq!(groups(paths.to_vec()), vec![paths.to_vec()]);
+        assert_eq!(opened(paths.to_vec()), vec![paths.to_vec()]);
     }
 
     #[test]
     fn each_project_opens_alone_and_the_models_together() {
         let p = |s: &str| PathBuf::from(s);
-        let grouped = groups(vec![p("/a.bread"), p("/x.stl"), p("/b.BREAD"), p("/y.stl")]);
+        let grouped = opened(vec![p("/a.bread"), p("/x.stl"), p("/b.BREAD"), p("/y.stl")]);
         assert_eq!(
             grouped,
             vec![
@@ -149,8 +187,27 @@ mod tests {
     }
 
     #[test]
+    fn with_add_every_file_joins_one_scene_as_often_as_it_is_named() {
+        let raw = args(&[
+            "--add",
+            "/m/a.bread",
+            "/m/a.bread",
+            "/m/x.stl",
+            "/m/b.bread",
+        ]);
+        let (files, links) = split_links(paths_of(raw));
+        assert_eq!(links, vec![LinkAction::Add]);
+        let grouped = groups(files.clone(), true);
+        assert_eq!(grouped.len(), 1);
+        assert!(grouped[0].add);
+        assert_eq!(grouped[0].paths, files);
+        assert_eq!(files.len(), 4, "a path named twice is two copies");
+    }
+
+    #[test]
     fn nothing_named_is_no_group() {
-        assert!(groups(Vec::new()).is_empty());
+        assert!(groups(Vec::new(), false).is_empty());
+        assert!(groups(Vec::new(), true).is_empty());
         assert!(paths_of(Vec::<OsString>::new()).is_empty());
     }
 

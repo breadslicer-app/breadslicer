@@ -339,6 +339,27 @@ pub(crate) fn opened_scene(
     })
 }
 
+impl OpenedScene {
+    /// The scene, with its spatial index; the project data it carried; and
+    /// its supports and hollows as they came back: what a project added to
+    /// another scene brings (`--add`).
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        SceneSpatial,
+        Option<ProjectPayload>,
+        RestoredSupports,
+        RestoredHollows,
+    ) {
+        (
+            SceneSpatial::from_graph(self.scene),
+            self.project_payload,
+            self.restored_supports,
+            self.restored_hollows,
+        )
+    }
+}
+
 #[cfg(test)]
 impl OpenedScene {
     /// What the scene's supports and hollows came back as, and its notes.
