@@ -1093,6 +1093,12 @@ impl ViewportController {
         }
     }
 
+    /// Works the held slice's estimate out again: a preference that changes
+    /// what the file does, not its layers, changed (#692).
+    pub(crate) fn refresh_slice_estimate(&self) {
+        self.mirror_slice_estimate_to_ui();
+    }
+
     /// Pushes the held slice's print time, resin and weight to the Slice tab,
     /// or why there is no estimate.
     fn mirror_slice_estimate_to_ui(&self) {

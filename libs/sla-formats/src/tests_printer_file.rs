@@ -261,3 +261,23 @@ fn ctb_v5_writes_layers_that_vary_their_height() {
     write_printer_file(&stack(4), &out, format, &varied_program(4), None).unwrap();
     assert!(out.exists());
 }
+
+#[test]
+fn a_format_not_tried_with_mixing_layers_refuses_them_and_writes_nothing() {
+    // #692: only the Anycubic ZIP family writes the layers that mix the
+    // resin before the first one, until a print shows another keeps the
+    // model where it starts.
+    let dir = tempdir().unwrap();
+    for format in [GOO_V3_0, CTB_V5] {
+        let out = dir.path().join(format!("{format}.out"));
+        let mut mixing = program(3);
+        mixing.raster = mixing.raster.clone().with_lead_layers(1);
+        let err = write_printer_file(&stack(2), &out, format, &mixing, None).unwrap_err();
+
+        assert!(
+            matches!(&err, WriterError::PrinterFileUnencodable { reason } if reason.contains("mix the resin")),
+            "{format}: {err}",
+        );
+        assert!(!out.exists(), "{format}");
+    }
+}

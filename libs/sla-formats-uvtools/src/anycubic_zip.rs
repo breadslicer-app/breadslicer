@@ -555,6 +555,18 @@ fn stages(stage: &StageSettings) -> (MultiStateParas, MultiStateParas) {
     }
 }
 
+/// The one-stage retract speed the file keeps. This container keeps no
+/// retract speed per layer, so a file that mixes the resin (#692) slows it to
+/// the mixing's: should the machine drop the two-stage travel while it reads
+/// the per-layer list, the long mixing strokes still come down gently.
+fn zdown_mm_min(program: &PrintProgram, normal: &StageSettings) -> f32 {
+    program.layers[..program.mixing_layer_count()]
+        .iter()
+        .filter_map(|layer| layer.retract)
+        .map(|retract| retract.speed_mm_min.value() as f32)
+        .fold(normal.retract_mm_min, f32::min)
+}
+
 /// The print's own resin: the bottom and normal settings and both stages.
 fn user_resin(program: &PrintProgram) -> Resin {
     let summary = ProgramSummary::of(program);
@@ -594,7 +606,7 @@ fn user_resin(program: &PrintProgram) -> Resin {
                     .map_or(0.0, |(height, _, _)| round_away(height, 2)),
         )),
         zup_speed: Num(mm_per_sec(round_away(normal.lift_mm_min, 2))),
-        zdown_speed: Num(mm_per_sec(round_away(normal.retract_mm_min, 2))),
+        zdown_speed: Num(mm_per_sec(round_away(zdown_mm_min(program, normal), 2))),
         bott_wait_after_lift: Num(round_away(bottom.wait_after_lift_sec, 2)),
         wait_after_lift: Num(round_away(normal.wait_after_lift_sec, 2)),
     };
@@ -982,8 +994,12 @@ fn scene_file(program: &PrintProgram, display: &Display, layers: &[LayerFigures]
 }
 
 /// The material per slab of about 0.2 mm, scaled so that the slabs add up to
-/// the print's own volume estimate, as UVtools computes it.
+/// the print's own volume estimate, as UVtools computes it. The layers that mix
+/// the resin (#692) hold none: the slabs start at the first printed layer, and
+/// name it by its place in the file.
 fn calc_layer_volumes_file(program: &PrintProgram, layers: &[LayerFigures]) -> Vec<u8> {
+    let lead = program.mixing_layer_count().min(layers.len());
+    let layers = &layers[lead..];
     let mut out = Vec::new();
     write_u32(&mut out, CALC_LAYER_VOLUMES_MAGIC);
     write_f32(&mut out, CALC_LAYER_VOLUMES_BASE_STEP);
@@ -1017,7 +1033,7 @@ fn calc_layer_volumes_file(program: &PrintProgram, layers: &[LayerFigures]) -> V
             thickness += layer.thickness_mm;
             raw += layer.area_mm2 * layer.thickness_mm;
         }
-        let layer_ref = if start == 0 { 0 } else { start - 1 } as u32;
+        let layer_ref = (lead + if start == 0 { 0 } else { start - 1 }) as u32;
         entries.push((layer_ref, round_height(z), round_height(thickness), raw));
         z += thickness;
         start += take;
@@ -1110,7 +1126,7 @@ pub fn write_file(
         &json_bytes(&software_info_manifest(program))?,
     )?;
 
-    let mut figures = Vec::with_capacity(stack.layers().len());
+    let mut figures = Vec::with_capacity(program.layers.len());
     write_layer_images(
         stack,
         &program.raster,
@@ -1122,7 +1138,12 @@ pub fn write_file(
         |index, (image, stats): (io::Result<Deflated>, LayerStats)| -> Result<(), WriteFailure> {
             zip.add_deflated(&layer_entry(index), &image?)?;
             let (thickness_mm, top_mm) = slab_heights.get(index).copied().unwrap_or_default();
-            let contours = contour_stats.get(index).copied().unwrap_or_default();
+            // The layers that mix the resin (#692) have no contours.
+            let contours = index
+                .checked_sub(program.mixing_layer_count())
+                .and_then(|layer| contour_stats.get(layer))
+                .copied()
+                .unwrap_or_default();
             figures.push(LayerFigures {
                 top_mm: round_height(top_mm),
                 thickness_mm: round_height(thickness_mm),

@@ -811,6 +811,10 @@ export component MainWindow inherits Window {
     in-out property <bool> slice-adaptive-on;
     in-out property <int> slice-aa-index;
     in-out property <bool> slice-z-aa;
+    // Mixing the resin before the first layer (#692): on or off, and whether
+    // the format picked writes it.
+    in-out property <bool> slice-mix-resin;
+    in property <bool> slice-mix-resin-shown;
     in property <float> slice-adaptive-min;
     in property <float> slice-adaptive-max;
     in property <string> slice-adaptive-note;
@@ -1058,6 +1062,7 @@ export component MainWindow inherits Window {
     callback slice-adaptive-layers-changed(bool, float, float);
     callback slice-aa-picked(int);
     callback slice-z-aa-toggled(bool);
+    callback slice-mix-resin-toggled(bool);
     // The Slice panel's export action: write the held slice as the
     // selected printer file.
     callback slice-export-requested();
@@ -3399,6 +3404,11 @@ export component MainWindow inherits Window {
                                 z-aa-on <=> root.slice-z-aa;
                                 z-aa-toggled(on) => {
                                     root.slice-z-aa-toggled(on);
+                                }
+                                mix-resin-on <=> root.slice-mix-resin;
+                                mix-resin-shown: root.slice-mix-resin-shown;
+                                mix-resin-toggled(on) => {
+                                    root.slice-mix-resin-toggled(on);
                                 }
                                 slicing: root.slicing-in-progress;
                                 up-to-date: root.slice-up-to-date;

@@ -335,7 +335,8 @@ impl PlateContours {
             .clone()
             .with_panel_rotation(PanelRotation::None)
             .with_aa(AaLevel::Off)
-            .with_z_layers(None);
+            .with_z_layers(None)
+            .with_lead_layers(0);
         let mut lit = self.lit.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = lit
             .as_ref()

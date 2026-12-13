@@ -57,6 +57,8 @@ pub(crate) struct PreferencesSnapshot {
     pub aa_level: AaLevel,
     /// Whether the surfaces that face up are smoothed on export (#814).
     pub z_aa: bool,
+    /// Whether a printer file opens by mixing the resin (#692).
+    pub mix_resin: bool,
     /// Whether the support scans run in the background (`SupportRun`).
     pub prescan_supports: bool,
     /// Whether models shade smooth in the viewport; supports always do.
@@ -200,6 +202,7 @@ impl PreferencesSnapshot {
             output_format_by_printer: BTreeMap::new(),
             aa_level: AaLevel::Off,
             z_aa: false,
+            mix_resin: false,
             prescan_supports: false,
             smooth_models: false,
             frame_rate: FrameRateCap::Automatic,
@@ -261,6 +264,8 @@ pub(crate) enum PreferencesChange {
     DefaultResin,
     OutputFormat,
     AaLevel,
+    /// Mixing the resin before the first layer, on or off (#692).
+    MixResin,
     PrescanSupports,
     SmoothModels,
     FrameRate,

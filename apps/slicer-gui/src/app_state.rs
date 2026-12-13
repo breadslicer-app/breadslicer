@@ -371,6 +371,7 @@ fn apply_snapshot_to_settings(settings: &mut AppSettings, snap: &PreferencesSnap
     settings.set_output_format_by_printer(snap.output_format_by_printer.clone());
     settings.set_aa_level(snap.aa_level);
     settings.set_z_aa(snap.z_aa);
+    settings.set_mix_resin(snap.mix_resin);
     settings.set_prescan_supports(snap.prescan_supports);
     settings.set_smooth_models(snap.smooth_models);
     settings.set_frame_rate(snap.frame_rate);
@@ -519,6 +520,11 @@ fn subscribe_window_preferences(
         if matches!(change, PreferencesChange::Gizmo) {
             controller.set_gizmo_prefs(snap.gizmo_style, snap.gizmo_size);
         }
+        // Mixing the resin (#692) adds its strokes to the print time.
+        if matches!(change, PreferencesChange::MixResin) {
+            controller.document().follow_mix_resin(snap.mix_resin);
+            controller.refresh_slice_estimate();
+        }
     })
 }
 
@@ -549,6 +555,7 @@ impl AppState {
             output_format_by_printer: settings.output_format_by_printer(),
             aa_level: settings.aa_level(),
             z_aa: settings.z_aa(),
+            mix_resin: settings.mix_resin(),
             prescan_supports: settings.prescan_supports(),
             smooth_models: settings.smooth_models(),
             frame_rate: settings.frame_rate(),
@@ -2958,6 +2965,7 @@ mod subscribe_window_preferences_tests {
             PreferencesChange::DefaultResin,
             PreferencesChange::OutputFormat,
             PreferencesChange::AaLevel,
+            PreferencesChange::MixResin,
             PreferencesChange::PrescanSupports,
             PreferencesChange::SmoothModels,
             PreferencesChange::FrameRate,

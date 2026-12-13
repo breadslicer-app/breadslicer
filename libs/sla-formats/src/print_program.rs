@@ -85,11 +85,25 @@ pub struct PrintProgram {
 }
 
 impl PrintProgram {
-    /// Whether a layer above the first is not [`Self::layer_height_mm`]
-    /// high, to a tenth of a micrometre (#60).
+    /// How many layers the file opens with to mix the resin (#692): at the
+    /// first layer's height, before it, each dark but for a placeholder
+    /// pixel. They count among [`Self::bottom_layer_count`].
+    pub fn mixing_layer_count(&self) -> usize {
+        self.raster.lead_layers().min(self.layers.len())
+    }
+
+    /// The layers that print: the ones after those that mix the resin.
+    pub fn printed_layers(&self) -> &[LayerProgram] {
+        &self.layers[self.mixing_layer_count()..]
+    }
+
+    /// Whether a printed layer above the first is not
+    /// [`Self::layer_height_mm`] high, to a tenth of a micrometre (#60).
+    /// The layers that mix the resin repeat the first layer's height and
+    /// do not count (#692).
     pub fn varies_layer_height(&self) -> bool {
         let nominal = self.layer_height_mm.value();
-        self.layers.windows(2).any(|pair| {
+        self.printed_layers().windows(2).any(|pair| {
             ((pair[1].slab_top_mm.value() - pair[0].slab_top_mm.value()) - nominal).abs() > 1e-4
         })
     }

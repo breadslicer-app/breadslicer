@@ -363,3 +363,114 @@ fn a_layer_without_contours_is_written_with_one_placeholder_pixel() {
         );
     }
 }
+
+/// The fixture's program of `layers` layers opened by 2 strokes and a slow
+/// one that mix the resin (#692), as the export writes them: at the first
+/// layer's height, a tenth of a second of light, 30 mm lifts at 2 mm/s and the
+/// last at 0.5 mm/s, among the bottom layers.
+fn mixing_program(layers: usize) -> PrintProgram {
+    use sc_print_primitives::{NonNegativeFiniteSec, PositiveFiniteMm, PositiveFiniteMmPerMin};
+    use sc_sla_formats::{LayerProgram, MotionStage};
+
+    let raster = raster(AaLevel::Off, Mirror::default()).with_lead_layers(3);
+    let mut program = program("Photon Mono M7 Pro", raster, layers);
+    let first = program.layers[0];
+    let stroke = |mm_min: f64| {
+        Some(MotionStage {
+            distance_mm: PositiveFiniteMm::new(30.0).unwrap(),
+            speed_mm_min: PositiveFiniteMmPerMin::new(mm_min).unwrap(),
+        })
+    };
+    let mixing = |lift_mm_min: f64| LayerProgram {
+        exposure_sec: PositiveFiniteSec::new(0.1).unwrap(),
+        wait_before_cure_sec: NonNegativeFiniteSec::ZERO,
+        wait_after_cure_sec: NonNegativeFiniteSec::ZERO,
+        wait_after_lift_sec: NonNegativeFiniteSec::ZERO,
+        lift: stroke(lift_mm_min),
+        retract: stroke(120.0),
+        ..first
+    };
+    program
+        .layers
+        .splice(0..0, [mixing(120.0), mixing(120.0), mixing(30.0)]);
+    program.bottom_layer_count += 3;
+    program
+}
+
+#[test]
+fn layers_that_mix_the_resin_open_the_file_at_the_first_layers_height() {
+    let program = mixing_program(6);
+    let stack = stack(6);
+    let mut out = Cursor::new(Vec::new());
+    write_file(AnycubicZipVariant::Pwsz, &program, None, &stack, &mut out).unwrap();
+    let file = read_anycubic_zip(Cursor::new(out.into_inner())).unwrap();
+
+    // The list: the strokes first, each with its own lift, all at the first
+    // layer's height; the model's first layer stays there too (thickness 0
+    // after the first, as the height is the running sum of the thicknesses).
+    let paras = file.layers_manifest["paras"].as_array().unwrap();
+    assert_eq!(file.layers_manifest["count"], 9);
+    let field = |name: &str| -> Vec<f64> {
+        paras
+            .iter()
+            .map(|layer| layer[name].as_f64().unwrap())
+            .collect()
+    };
+    assert_eq!(
+        field("layer_thickness"),
+        [0.05, 0.0, 0.0, 0.0, 0.05, 0.05, 0.05, 0.05, 0.05]
+    );
+    let tops: Vec<f64> = paras
+        .iter()
+        .map(|layer| {
+            let top = layer["layer_minheight"].as_f64().unwrap()
+                + layer["layer_thickness"].as_f64().unwrap();
+            (top * 1000.0).round() / 1000.0
+        })
+        .collect();
+    assert_eq!(tops, [0.05, 0.05, 0.05, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3]);
+    assert_eq!(
+        field("exposure_time"),
+        [0.1, 0.1, 0.1, 35.0, 35.0, 2.5, 2.5, 2.5, 2.5]
+    );
+    assert_eq!(&field("zup_height")[..4], [30.0, 30.0, 30.0, 7.0]);
+    assert_eq!(&field("zup_speed")[..4], [2.0, 2.0, 0.5, 1.0]);
+
+    // The groups: the strokes join the bottom one, whose settings stay the
+    // real bottom layers'; the machine reads the list; the one-stage retract
+    // slows to the strokes' own.
+    let resin = &file.settings["machine_extern"]["user_resins"][0];
+    let slice = &resin["slicepara"];
+    assert_eq!(slice["bott_layers"], 5);
+    assert_eq!(slice["bott_time"], 35);
+    assert_eq!(slice["bott_off_time"], 3);
+    assert_eq!(slice["exposure_time"], 2.5);
+    assert_eq!(slice["use_indivi_layerpara"], 1);
+    assert_eq!(slice["zdown_speed"], 2);
+    let stages = &resin["slice_extpara"]["multi_state_paras"];
+    assert_eq!(stages["bott_0"]["height"], 3);
+    assert_eq!(stages["bott_1"]["height"], 4);
+
+    // The images: each stroke dark but for the placeholder pixel, on a pixel
+    // the first layer lights fully; the model's as the slicer rasterised it.
+    let placeholder = (PLACEHOLDER_GREY >> 4) * 17;
+    let first = &file.layers[3];
+    for (index, image) in file.layers[..3].iter().enumerate() {
+        let lit: Vec<usize> = (0..image.len()).filter(|&at| image[at] > 0).collect();
+        assert_eq!(lit.len(), 1, "stroke {index}");
+        assert_eq!(image[lit[0]], placeholder, "stroke {index}");
+        assert_eq!(first[lit[0]], u8::MAX, "stroke {index}");
+    }
+    let quantised: Vec<Vec<u8>> = expected_images(&stack, &raster(AaLevel::Off, Mirror::default()))
+        .into_iter()
+        .map(|image| image.into_iter().map(|grey| (grey >> 4) * 17).collect())
+        .collect();
+    assert_eq!(file.layers[3..], quantised[..]);
+    assert_eq!(file.scene_layers.len(), 9);
+    assert!(
+        file.scene_layers[..4]
+            .iter()
+            .all(|layer| (layer.top_mm - 0.05).abs() < 1e-6)
+    );
+    assert_eq!(file.scene_layers[3].outline_count, 2);
+}

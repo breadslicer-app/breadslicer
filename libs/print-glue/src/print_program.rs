@@ -11,7 +11,7 @@ use std::fmt;
 use chrono::Local;
 use sc_print_primitives::{
     LightPwm, MassOutOfRange, NegativeDuration, NonEmptyString, NonNegativeFiniteSec,
-    PositiveFiniteMm, PositiveFiniteSec, VolumeMm3, VolumeOutOfRange,
+    PositiveFiniteMm, PositiveFiniteMmPerMin, PositiveFiniteSec, VolumeMm3, VolumeOutOfRange,
 };
 use sc_print_profiles::{MaterialResolved, PrinterCapabilities, ResolvedPrintConfig};
 use sc_sl1cer::profile::SliceProfile;
@@ -170,6 +170,113 @@ pub(crate) fn project_to_print_program(
         created_at,
         slicer_version,
     })
+}
+
+/// How the build plate mixes the resin before the first layer (#692): settled
+/// pigment and fillers lifted off the vat's floor, inside the print file
+/// itself. Each stroke is a layer of its own at the first layer's height, so
+/// the model starts where it would without them: the plate rises
+/// `stroke_mm` and comes back, `strokes` times, then once more slowly so it
+/// drips and the surface settles before the first layer.
+///
+/// A few long strokes that take the plate out of the resin, not many short
+/// ones: at these speeds the resin flows like syrup, and what goes down and
+/// back up the same way mostly puts it back where it was. Leaving the resin
+/// and dripping back is what stirs it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResinMix {
+    /// The strokes before the slow one.
+    pub strokes: u32,
+    /// How far each stroke lifts the plate from the first layer's height.
+    pub stroke: PositiveFiniteMm,
+    /// The speed of each stroke, up and down: near the film, no faster than
+    /// the machine's own bottom layers move the whole plate.
+    pub speed: PositiveFiniteMmPerMin,
+    /// The slow last stroke's lift.
+    pub drain_speed: PositiveFiniteMmPerMin,
+}
+
+impl ResinMix {
+    /// The mixing proposed for the first prints (#692): 6 strokes of 30 mm at
+    /// 2 mm/s, then one at 0.5 mm/s, about 4.5 minutes.
+    pub fn proposed() -> Self {
+        let speed =
+            |mm_s: f64| PositiveFiniteMmPerMin::new(mm_s * SEC_PER_MIN).expect("a positive speed");
+        Self {
+            strokes: 6,
+            stroke: PositiveFiniteMm::new(30.0).expect("a positive length"),
+            speed: speed(2.0),
+            drain_speed: speed(0.5),
+        }
+    }
+
+    /// The layers the mixing takes: one per stroke and the slow one.
+    pub fn layer_count(&self) -> usize {
+        self.strokes as usize + 1
+    }
+}
+
+/// The light on a layer that mixes the resin, on its one placeholder pixel at
+/// half grey: well under what cures resin, and on a pixel the first layer
+/// cures anyway (#692). Not 0.01 s, in case a firmware rounds a time that
+/// short away.
+const MIX_EXPOSURE_SEC: f64 = 0.1;
+
+/// `program` opening with the layers of `mix` (#692): at the first layer's
+/// height, before it, among the bottom layers so the real ones keep their
+/// settings. Their images are dark but for a placeholder pixel
+/// ([`sc_sla_formats::RasterSetup::lead_layers`]), and the print time counts
+/// them under the printer's `calibration`. A program without layers stays
+/// as it is.
+pub(crate) fn with_resin_mix(
+    mut program: PrintProgram,
+    mix: ResinMix,
+    calibration: &sc_print_profiles::PrinterTimeCalibration,
+) -> PrintProgram {
+    let Some(first) = program.printed_layers().first().copied() else {
+        return program;
+    };
+    let exposure_sec = PositiveFiniteSec::new(MIX_EXPOSURE_SEC).expect("a positive time");
+    let stroke = |speed| {
+        Some(MotionStage {
+            distance_mm: mix.stroke,
+            speed_mm_min: speed,
+        })
+    };
+    let mixing = (0..mix.layer_count()).map(|index| LayerProgram {
+        slab_top_mm: first.slab_top_mm,
+        exposure_sec,
+        wait_before_cure_sec: NonNegativeFiniteSec::ZERO,
+        wait_after_cure_sec: NonNegativeFiniteSec::ZERO,
+        wait_after_lift_sec: NonNegativeFiniteSec::ZERO,
+        lift: stroke(if index + 1 < mix.layer_count() {
+            mix.speed
+        } else {
+            mix.drain_speed
+        }),
+        retract: stroke(mix.speed),
+        second_lift: None,
+        second_retract: None,
+        light_pwm: first.light_pwm,
+    });
+    // A program that mixes already gets this mixing in place of its own.
+    let had = u32::try_from(program.mixing_layer_count()).unwrap_or(u32::MAX);
+    let printed = program.printed_layers().to_vec();
+    let lead = mix.layer_count();
+    let ours = u32::try_from(printed.len()).unwrap_or(u32::MAX);
+    program.layers = mixing.chain(printed).collect();
+    program.bottom_layer_count = program
+        .bottom_layer_count
+        .saturating_sub(had)
+        .min(ours)
+        .saturating_add(u32::try_from(lead).unwrap_or(u32::MAX));
+    program.raster = program.raster.clone().with_lead_layers(lead);
+    let corrected =
+        calibration.corrected_sec(schedule_duration_sec(&program.layers), program.layers.len());
+    if let Ok(time) = NonNegativeFiniteSec::new(corrected) {
+        program.print_time_sec = time;
+    }
+    program
 }
 
 /// Add up what the layer records ask for: light, pauses and travel, second

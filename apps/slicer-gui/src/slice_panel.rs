@@ -136,6 +136,16 @@ impl SlicePanelBridge {
             });
         }
         {
+            // Mixing the resin before the first layer (#692).
+            let bus = bridge.bus.clone();
+            ui.on_slice_mix_resin_toggled(move |on| {
+                bus.update(move |snap| {
+                    snap.mix_resin = on;
+                    PreferencesChange::MixResin
+                });
+            });
+        }
+        {
             let weak = Rc::downgrade(&bridge);
             let sub = bridge.document.subscribe(move |event| {
                 let Some(bridge) = weak.upgrade() else {
@@ -236,6 +246,8 @@ impl SlicePanelBridge {
         ui.set_slice_adaptive_min(shown.min_mm.value() as f32);
         ui.set_slice_adaptive_max(shown.max_mm.value() as f32);
         ui.set_slice_adaptive_note(adaptive_note(selected_format).into());
+        // Mixing the resin (#692) shows for a format that writes it.
+        ui.set_slice_mix_resin_shown(selected_format.is_some_and(PrinterFileFormat::mixes_resin));
         // A slice takes the adaptive layers only for a format that keeps
         // them (#60): the runs read the format shown here.
         self.document.set_print_format(selected_format);
@@ -264,6 +276,8 @@ impl SlicePanelBridge {
         self.document.follow_aa_level(snapshot.aa_level);
         ui.set_slice_z_aa(snapshot.z_aa);
         self.document.follow_z_aa(snapshot.z_aa);
+        ui.set_slice_mix_resin(snapshot.mix_resin);
+        self.document.follow_mix_resin(snapshot.mix_resin);
         let selection = self
             .document
             .print_selection()
@@ -547,6 +561,8 @@ impl PanelUpdate {
             // The held slice takes the new level (#19) in the export gate's
             // refresh: its contours stay.
             PreferencesChange::AaLevel => Some(Self::ExportGate),
+            // The box follows a change made elsewhere (#692).
+            PreferencesChange::MixResin => Some(Self::ExportGate),
             PreferencesChange::Profiles => Some(Self::Profiles),
             // A format pick calls the bus while it borrows `shown_printer`,
             // which a refresh writes.

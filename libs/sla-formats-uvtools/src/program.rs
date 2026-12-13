@@ -8,8 +8,9 @@
 //! A [`PrintProgram`] records every layer in full, while CXDLP keeps one set of
 //! settings for the bottom layers and one for the rest, and the Anycubic ZIP
 //! family keeps those 2 sets beside a short per-layer list. The bottom set is
-//! the first layer's, and the normal set is the first layer past the bottom and
-//! transition layers (the last layer when the print ends sooner).
+//! the first printed layer's (past the ones that mix the resin, #692), and
+//! the normal set is the first layer past the bottom and transition layers
+//! (the last layer when the print ends sooner).
 
 use sc_print_primitives::LightPwm;
 use sc_sla_formats::{LayerProgram, PrintProgram};
@@ -90,8 +91,12 @@ impl ProgramSummary {
             .bottom_layer_count
             .saturating_add(program.transition_layer_count) as usize;
         let normal = layers.get(first_normal).or_else(|| layers.last());
+        // The layers that mix the resin (#692) are not the bottom's.
+        let bottom = layers
+            .get(program.mixing_layer_count())
+            .or_else(|| layers.first());
         Self {
-            bottom: StageSettings::of(layers.first()),
+            bottom: StageSettings::of(bottom),
             normal: StageSettings::of(normal),
         }
     }

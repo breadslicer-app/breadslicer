@@ -660,3 +660,101 @@ fn z_anti_aliasing_greys_the_faces_of_a_tilted_cube_that_face_up() {
         }
     }
 }
+
+#[test]
+fn mixing_the_resin_opens_the_program_with_strokes_at_the_first_layers_height() {
+    use sc_sl1cer::raster::rle::RleRun;
+    use sc_sla_formats::layer_images::{PLACEHOLDER_GREY, write_layer_images};
+
+    use super::print_program::ResinMix;
+
+    let contours = contours_of(&trio_as_roots(), &resin_defaults());
+    let plain = export(contours.clone(), &calibrated(), &SceneOverrides::default())
+        .expect("the export prepares");
+    let mix = ResinMix::proposed();
+    let mixed = export(contours, &calibrated(), &SceneOverrides::default())
+        .expect("the export prepares")
+        .with_resin_mix(mix);
+    let (before, after) = (&plain.program, &mixed.program.clone());
+    let lead = mix.layer_count();
+    assert_eq!(lead, 7);
+
+    // The strokes come first; the layers that print are untouched.
+    assert_eq!(after.mixing_layer_count(), lead);
+    assert_eq!(after.layers.len(), before.layers.len() + lead);
+    assert_eq!(after.printed_layers(), &before.layers[..]);
+    assert_eq!(
+        after.bottom_layer_count,
+        before.bottom_layer_count + lead as u32
+    );
+    assert!(!after.varies_layer_height());
+    let first = before.layers[0];
+    for (index, stroke) in after.layers[..lead].iter().enumerate() {
+        assert_eq!(stroke.slab_top_mm, first.slab_top_mm, "stroke {index}");
+        assert!(stroke.exposure_sec.value() <= 0.1, "stroke {index}");
+        let lift = stroke.lift.expect("a stroke lifts");
+        assert_eq!(lift.distance_mm, mix.stroke);
+        let speed = if index + 1 < lead {
+            mix.speed
+        } else {
+            mix.drain_speed
+        };
+        assert_eq!(lift.speed_mm_min, speed, "stroke {index}");
+        assert_eq!(
+            stroke.retract.expect("and comes back").distance_mm,
+            mix.stroke
+        );
+    }
+
+    // The time counts the strokes: 6 × (15 s up + 15 s down), then 60 s up
+    // and 15 s down, with their light.
+    let added = after.print_time_sec.value() - before.print_time_sec.value();
+    assert!((added - (6.0 * 30.0 + 75.0 + 0.7)).abs() < 1e-6, "{added}");
+
+    // Mixing twice is mixing once.
+    let again = mixed.with_resin_mix(mix);
+    assert_eq!(&again.program, after);
+
+    // The images: a dark frame with the placeholder pixel for each stroke,
+    // on a pixel the first layer lights fully; then the layers as they were.
+    let mut frames: Vec<Vec<RleRun>> = Vec::new();
+    write_layer_images(
+        again.contours.stack(),
+        &again.program.raster,
+        1,
+        |index, rows: &[RleRun]| {
+            if index <= lead {
+                rows.to_vec()
+            } else {
+                Vec::new()
+            }
+        },
+        |index, rows| -> Result<(), ()> {
+            assert_eq!(index, frames.len());
+            frames.push(rows);
+            Ok(())
+        },
+    )
+    .expect("the frames are made");
+    assert_eq!(frames.len(), again.program.layers.len());
+    let value_at = |rows: &[RleRun], at: u64| {
+        let mut start = 0_u64;
+        rows.iter()
+            .find(|run| {
+                start += u64::from(run.length);
+                at < start
+            })
+            .map_or(0, |run| run.value)
+    };
+    for (index, rows) in frames[..lead].iter().enumerate() {
+        let lit: Vec<&RleRun> = rows.iter().filter(|run| run.value > 0).collect();
+        assert_eq!(lit.len(), 1, "stroke {index}");
+        assert_eq!((lit[0].value, lit[0].length), (PLACEHOLDER_GREY, 1));
+        let at: u64 = rows
+            .iter()
+            .take_while(|run| run.value == 0)
+            .map(|run| u64::from(run.length))
+            .sum();
+        assert_eq!(value_at(&frames[lead], at), u8::MAX, "stroke {index}");
+    }
+}

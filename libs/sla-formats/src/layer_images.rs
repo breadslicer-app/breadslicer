@@ -67,6 +67,12 @@ const PLACEHOLDER_CANDIDATES: usize = 16;
 /// sits on a fully lit pixel of the nearest lit layer below (above,
 /// under the first lit layer), where it only adds to resin cured
 /// there; on the panel's centre when no lit layer is near.
+///
+/// The file opens with [`RasterSetup::lead_layers`] layers before the
+/// stack's first (the ones that mix the resin, #692): each is a dark
+/// frame with the placeholder pixel on the first lit layer's, where the
+/// first layer cures anyway. The indices `encode` and `write` get count
+/// those layers: they are the file's, not the stack's.
 pub fn write_layer_images<T: Send, E>(
     stack: &ContourStack,
     raster: &RasterSetup,
@@ -77,18 +83,24 @@ pub fn write_layer_images<T: Send, E>(
     let layers = stack.layers();
     let frames = Frames::new(layers, raster, dimmest_stored);
     let batch = rayon::current_num_threads().max(1) * LAYERS_PER_CORE;
+    let lead = raster.lead_layers();
+    let lead_frame = (lead > 0).then(|| frames.lead_placeholder());
+    let total = lead + layers.len();
 
     let mut start = 0;
-    while start < layers.len() {
-        let end = (start + batch).min(layers.len());
+    while start < total {
+        let end = (start + batch).min(total);
         let images: Vec<T> = (start..end)
             .into_par_iter()
             .map(|index| {
-                frames.with_rows(index, |rows| {
+                let Some(layer) = index.checked_sub(lead) else {
+                    return encode(index, lead_frame.as_deref().unwrap_or_default());
+                };
+                frames.with_rows(layer, |rows| {
                     if frames.lit_pixel(rows).is_some() {
                         encode(index, rows)
                     } else {
-                        encode(index, &frames.placeholder(index))
+                        encode(index, &frames.placeholder(layer))
                     }
                 })
             })
@@ -354,18 +366,33 @@ impl<'a> Frames<'a> {
 
     /// The frame dark layer `index` is written as.
     fn placeholder(&self, index: usize) -> Vec<RleRun> {
+        let at = self
+            .nearest_lit(&mut (0..index).rev())
+            .or_else(|| self.nearest_lit(&mut (index + 1..self.layers.len())));
+        self.placeholder_on(at)
+    }
+
+    /// The frame a layer the file opens with before the stack's first is
+    /// written as (#692): its pixel on the first lit layer's.
+    fn lead_placeholder(&self) -> Vec<RleRun> {
+        self.placeholder_on(self.nearest_lit(&mut (0..self.layers.len())))
+    }
+
+    /// The first lit pixel of the first of `candidates` with one, trying the
+    /// first [`PLACEHOLDER_CANDIDATES`] with contours.
+    fn nearest_lit(&self, candidates: &mut dyn Iterator<Item = usize>) -> Option<u64> {
+        candidates
+            .filter(|&layer| !self.layers[layer].polygons().is_empty())
+            .take(PLACEHOLDER_CANDIDATES)
+            .find_map(|layer| self.with_rows(layer, |rows| self.lit_pixel(rows)))
+    }
+
+    /// A dark frame with the placeholder pixel at `at`, or on the panel's
+    /// centre without one.
+    fn placeholder_on(&self, at: Option<u64>) -> Vec<RleRun> {
         let pixels = u64::from(self.width) * u64::from(self.height);
-        let nearest = |candidates: &mut dyn Iterator<Item = usize>| {
-            candidates
-                .filter(|&layer| !self.layers[layer].polygons().is_empty())
-                .take(PLACEHOLDER_CANDIDATES)
-                .find_map(|layer| self.with_rows(layer, |rows| self.lit_pixel(rows)))
-        };
         let centre = u64::from(self.height / 2) * u64::from(self.width) + u64::from(self.width / 2);
-        let at = nearest(&mut (0..index).rev())
-            .or_else(|| nearest(&mut (index + 1..self.layers.len())))
-            .unwrap_or(centre);
-        placeholder_frame(pixels, at.min(pixels.saturating_sub(1)))
+        placeholder_frame(pixels, at.unwrap_or(centre).min(pixels.saturating_sub(1)))
     }
 }
 

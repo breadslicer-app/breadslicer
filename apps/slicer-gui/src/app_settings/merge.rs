@@ -27,6 +27,7 @@ pub(super) fn merge(base: &AppSettings, ours: &AppSettings, theirs: AppSettings)
         output_format_by_printer,
         aa_level,
         z_aa,
+        mix_resin,
         prescan_supports,
         smooth_models,
         frame_rate,
@@ -81,6 +82,7 @@ pub(super) fn merge(base: &AppSettings, ours: &AppSettings, theirs: AppSettings)
         ),
         aa_level: pick(&base.aa_level, &ours.aa_level, aa_level),
         z_aa: pick(&base.z_aa, &ours.z_aa, z_aa),
+        mix_resin: pick(&base.mix_resin, &ours.mix_resin, mix_resin),
         prescan_supports: pick(
             &base.prescan_supports,
             &ours.prescan_supports,

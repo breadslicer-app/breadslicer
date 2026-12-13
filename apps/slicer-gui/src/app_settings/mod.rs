@@ -502,6 +502,10 @@ pub(crate) struct AppSettings {
     /// on export (#814). Omitted in TOML while off (the default).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     z_aa: bool,
+    /// Whether a printer file opens by mixing the resin with the plate
+    /// (#692), on a format that can. Omitted in TOML while off (the default).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mix_resin: bool,
     /// Whether the support scans run in the background while the scene sits
     /// still, so Generate Supports starts from them. Omitted in TOML while off
     /// (the default).
@@ -662,6 +666,7 @@ impl Default for AppSettings {
             output_format_by_printer: BTreeMap::new(),
             aa_level: default_aa_level(),
             z_aa: false,
+            mix_resin: false,
             prescan_supports: default_prescan_supports(),
             smooth_models: default_smooth_models(),
             frame_rate: FrameRateCap::default(),
@@ -794,6 +799,14 @@ impl AppSettings {
 
     pub(crate) fn set_z_aa(&mut self, on: bool) {
         self.z_aa = on;
+    }
+
+    pub(crate) fn mix_resin(&self) -> bool {
+        self.mix_resin
+    }
+
+    pub(crate) fn set_mix_resin(&mut self, on: bool) {
+        self.mix_resin = on;
     }
 
     pub(crate) fn prescan_supports(&self) -> bool {

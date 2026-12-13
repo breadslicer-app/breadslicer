@@ -4492,6 +4492,16 @@ msgctxt "SlicePanel"
 msgid "Adaptive layers"
 msgstr ""
 
+#: ui/workspace/inspectors.slint
+msgctxt "SlicePanel"
+msgid "Mix the resin before printing (in testing)"
+msgstr ""
+
+#: ui/workspace/inspectors.slint
+msgctxt "SlicePanel"
+msgid "Before the first layer the plate rises 30 mm and comes back 6 times, then once slowly so the resin drips back: about 4.5 minutes more. The model starts where it would without it."
+msgstr ""
+
 #: ui/workspace/inspectors.slint:3889
 msgctxt "SlicePanel"
 msgid "Thinnest layer"

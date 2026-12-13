@@ -254,6 +254,7 @@ mod default_envelope_tests {
             PreferencesChange::DefaultResin,
             PreferencesChange::OutputFormat,
             PreferencesChange::AaLevel,
+            PreferencesChange::MixResin,
             PreferencesChange::PrescanSupports,
             PreferencesChange::SmoothModels,
             PreferencesChange::FrameRate,

@@ -9285,6 +9285,16 @@ msgstr "Capas adaptativas"
 
 #: ui/workspace/inspectors.slint
 msgctxt "SlicePanel"
+msgid "Mix the resin before printing (in testing)"
+msgstr "Mezclar la resina antes de imprimir (en prueba)"
+
+#: ui/workspace/inspectors.slint
+msgctxt "SlicePanel"
+msgid "Before the first layer the plate rises 30 mm and comes back 6 times, then once slowly so the resin drips back: about 4.5 minutes more. The model starts where it would without it."
+msgstr "Antes de la primera capa la placa sube 30 mm y vuelve 6 veces, y una vez más despacio para que la resina escurra: unos 4,5 minutos más. El modelo arranca donde arrancaría sin mezclar."
+
+#: ui/workspace/inspectors.slint
+msgctxt "SlicePanel"
 msgid "Smooth the surfaces facing up (Z anti-aliasing)"
 msgstr "Suavizar las caras que miran hacia arriba (antialiasing en Z)"
 

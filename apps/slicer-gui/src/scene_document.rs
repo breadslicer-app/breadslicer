@@ -385,6 +385,9 @@ pub(crate) struct SceneDocument {
     /// Whether the held slice exports with the surfaces that face up
     /// smoothed (#814), as Preferences has it.
     z_aa: Cell<bool>,
+    /// Whether the held slice exports opening with strokes that mix the
+    /// resin (#692), as Preferences has it.
+    mix_resin: Cell<bool>,
     /// Set when the undo-stack cap evicts an applied edit since the held slice
     /// result was recorded. Mirrors [`Self::evicted_since_save`] for the slice
     /// point, so the empty-stack comparison in [`Self::slice_geometry_changed`]
@@ -598,6 +601,7 @@ impl SceneDocument {
             unsaved_project_state: Cell::new(false),
             slice_result: RefCell::new(None),
             z_aa: Cell::new(false),
+            mix_resin: Cell::new(false),
             evicted_since_slice: Cell::new(false),
             slice_generation: Cell::new(0),
             print_format: Cell::new(None),
@@ -1350,6 +1354,19 @@ impl SceneDocument {
     /// (#814).
     pub(crate) fn z_aa(&self) -> bool {
         self.z_aa.get()
+    }
+
+    /// Makes the held slice export opening with strokes that mix the resin
+    /// (#692), or not. It only changes what an export writes, so the slice
+    /// stays current.
+    pub(crate) fn follow_mix_resin(&self, on: bool) {
+        self.mix_resin.set(on);
+    }
+
+    /// Whether an export of the held slice opens by mixing the resin (#692),
+    /// on a format that writes it.
+    pub(crate) fn mix_resin(&self) -> bool {
+        self.mix_resin.get()
     }
 
     /// Returns the held slice, or `None` when the current scene has not been

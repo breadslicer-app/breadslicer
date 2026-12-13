@@ -3664,6 +3664,10 @@ export component SliceInspector inherits VerticalLayout {
     in-out property <int> aa-index;
     // Z anti-aliasing on the surfaces that face up (#814).
     in-out property <bool> z-aa-on;
+    // Mixing the resin with the plate before the first layer (#692), for a
+    // format that writes it.
+    in-out property <bool> mix-resin-on;
+    in property <bool> mix-resin-shown;
     in property <float> adaptive-min;
     in property <float> adaptive-max;
     in property <string> adaptive-note;
@@ -3710,6 +3714,7 @@ export component SliceInspector inherits VerticalLayout {
     callback adaptive-layers-changed(bool, float, float);
     callback aa-picked(int);
     callback z-aa-toggled(bool);
+    callback mix-resin-toggled(bool);
     callback slice-requested();
 
     // The LineEdit's text binding breaks the first time the user types, so
@@ -3830,6 +3835,16 @@ export component SliceInspector inherits VerticalLayout {
         }
         if root.adaptive-on && root.adaptive-note != "": Note {
             text: root.adaptive-note;
+        }
+        if root.mix-resin-shown: CheckBox {
+            text: @tr("SlicePanel" => "Mix the resin before printing (in testing)");
+            checked <=> root.mix-resin-on;
+            toggled => {
+                root.mix-resin-toggled(self.checked);
+            }
+        }
+        if root.mix-resin-shown && root.mix-resin-on: Note {
+            text: @tr("SlicePanel" => "Before the first layer the plate rises 30 mm and comes back 6 times, then once slowly so the resin drips back: about 4.5 minutes more. The model starts where it would without it.");
         }
     }
 

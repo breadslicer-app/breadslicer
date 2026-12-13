@@ -34,6 +34,9 @@ pub struct RasterSetup {
     min_alpha_pct: f32,
     /// The models cut inside each layer, for Z anti-aliasing (#814).
     z_layers: Option<SharedZLayers>,
+    /// Layers the file opens with before the stack's first: the ones that
+    /// mix the resin (#692), each written dark but for a placeholder pixel.
+    lead_layers: usize,
 }
 
 impl RasterSetup {
@@ -52,7 +55,22 @@ impl RasterSetup {
             aa: profile.aa_level(),
             min_alpha_pct: 0.0,
             z_layers: None,
+            lead_layers: 0,
         }
+    }
+
+    /// Open the file with `count` layers before the stack's first, each
+    /// dark but for a placeholder pixel (#692).
+    #[must_use]
+    pub fn with_lead_layers(mut self, count: usize) -> Self {
+        self.lead_layers = count;
+        self
+    }
+
+    /// The layers the file opens with before the stack's first (#692).
+    #[inline]
+    pub fn lead_layers(&self) -> usize {
+        self.lead_layers
     }
 
     /// Smooth the surfaces that face up with `z_layers` (#814), or drop

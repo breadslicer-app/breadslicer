@@ -90,6 +90,20 @@ impl ExportJob {
         self
     }
 
+    /// The same job opening with the layers of `mix` (#692): the plate
+    /// stirs the resin before the first layer. The print time counts them.
+    /// Only a format that [mixes the resin](PrinterFileFormat::mixes_resin)
+    /// writes such a job.
+    #[must_use]
+    pub fn with_resin_mix(mut self, mix: crate::ResinMix) -> Self {
+        self.program = crate::print_program::with_resin_mix(
+            self.program,
+            mix,
+            &self.config.printer.time_calibration,
+        );
+        self
+    }
+
     /// Write the job to `output` as a printer file of `format`.
     pub fn write(
         &self,

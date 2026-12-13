@@ -1013,6 +1013,24 @@ gizmo_size = 400
     }
 
     #[test]
+    fn mixing_the_resin_round_trips_and_is_omitted_while_off() {
+        let tmp = TempDir::new().unwrap();
+        let file = settings_file_in(&tmp);
+        let mut s = AppSettings::default();
+        assert!(!s.mix_resin(), "off by default (#692)");
+        file.save(&s).unwrap();
+        let written = fs::read_to_string(&file.path).unwrap();
+        assert!(!written.contains("mix_resin"), "got:\n{written}");
+        assert!(!file.load().settings().mix_resin());
+
+        s.set_mix_resin(true);
+        file.save(&s).unwrap();
+        let written = fs::read_to_string(&file.path).unwrap();
+        assert!(written.contains("mix_resin = true"), "got:\n{written}");
+        assert!(file.load().settings().mix_resin());
+    }
+
+    #[test]
     fn the_lift_of_models_on_the_plate_round_trips_and_is_omitted_while_on() {
         let tmp = TempDir::new().unwrap();
         let file = settings_file_in(&tmp);

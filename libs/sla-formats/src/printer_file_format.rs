@@ -561,6 +561,15 @@ impl PrinterFileFormat {
         )
     }
 
+    /// Whether a file of this format can open with layers that mix the
+    /// resin with the plate before the first one (#692): layers at the
+    /// first layer's height, each with its own lift. Only the Anycubic ZIP
+    /// family for now, the one being tried on a printer; the others turn
+    /// it on once a print shows the model still starts where it should.
+    pub fn mixes_resin(self) -> bool {
+        matches!(self, Self::AnycubicZip(_))
+    }
+
     /// Identifies the printer file a profile's declared binding names.
     ///
     /// Both halves are required: revisions within a family produce different

@@ -101,7 +101,8 @@ pub fn write_slice(
 /// when the program and the stack disagree on the layer count,
 /// [`WriterError::PreviewSizeMismatch`] when a preview is the wrong
 /// size, [`WriterError::PrinterFileUnencodable`] when the layers vary
-/// their height and the format keeps one (#60), and
+/// their height and the format keeps one (#60) or when they open by
+/// mixing the resin and the format cannot (#692), and
 /// [`WriterError::OutputPathInvalid`] when `output` is a directory.
 pub fn write_printer_file(
     stack: &ContourStack,
@@ -113,10 +114,19 @@ pub fn write_printer_file(
     if !format.has_writer() {
         return Err(WriterError::PrinterFormatNotImplemented { format });
     }
-    if program.layers.len() != stack.layers().len() {
+    // The layers that mix the resin (#692) have no contours.
+    let lead = program.raster.lead_layers();
+    if program.layers.len() != lead + stack.layers().len() {
         return Err(WriterError::ProgramLayerCountMismatch {
             program_layers: program.layers.len(),
-            stack_layers: stack.layers().len(),
+            stack_layers: lead + stack.layers().len(),
+        });
+    }
+    if lead > 0 && !format.mixes_resin() {
+        return Err(WriterError::PrinterFileUnencodable {
+            reason: format!(
+                "a {format} file cannot mix the resin before the first layer yet; turn the mixing off"
+            ),
         });
     }
     if !format.keeps_layer_heights() && program.varies_layer_height() {

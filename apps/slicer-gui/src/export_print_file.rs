@@ -156,7 +156,11 @@ pub(crate) fn estimate_held_slice(
     document: &SceneDocument,
     scene: Option<Scene>,
 ) -> Result<PrintEstimate, String> {
-    let job = prepare_export_of(document, scene).map_err(|err| err.to_string())?;
+    let job = mixing(
+        document,
+        prepare_export_of(document, scene).map_err(|err| err.to_string())?,
+        document.print_format(),
+    );
     let program = job.program();
     let calibration = job.config().printer.time_calibration;
     let volume_ml = program.volume_mm3.value() / 1000.0;
@@ -239,15 +243,33 @@ fn prepare_export_of(
     export_job(held, &scene, &printer, &material)
 }
 
-/// [`prepare_export_of`] for a file to write: with the surfaces that face up
-/// smoothed when Preferences asks for Z anti-aliasing (#814), the models
-/// cut on the writer's thread. An estimate reads [`prepare_export_of`].
+/// `job` opening with the strokes that mix the resin (#692) when they are
+/// asked for and `format` writes them; as it is otherwise. The layers the
+/// slice view shows stay the slice's own.
+fn mixing(
+    document: &SceneDocument,
+    job: ExportJob,
+    format: Option<PrinterFileFormat>,
+) -> ExportJob {
+    if document.mix_resin() && format.is_some_and(PrinterFileFormat::mixes_resin) {
+        job.with_resin_mix(sc_print_glue::ResinMix::proposed())
+    } else {
+        job
+    }
+}
+
+/// [`prepare_export_of`] for a file of `format` to write: opening with the
+/// strokes that mix the resin when asked for and `format` writes them (#692),
+/// and with the surfaces that face up smoothed when Preferences asks for Z
+/// anti-aliasing (#814), the models cut on the writer's thread. An estimate
+/// reads [`prepare_export_of`].
 fn prepare_write_of(
     document: &SceneDocument,
     scene: Option<Scene>,
+    format: PrinterFileFormat,
 ) -> Result<ExportJob, ExportFailure> {
     let cut = scene.clone();
-    let job = prepare_export_of(document, scene)?;
+    let job = mixing(document, prepare_export_of(document, scene)?, Some(format));
     if !document.z_aa() {
         return Ok(job);
     }
@@ -384,7 +406,7 @@ async fn run_export_flow(
 ) {
     // Before the dialog: asking for a filename and refusing afterwards is the
     // ordering to avoid.
-    let job = match prepare_write_of(&document, scene) {
+    let job = match prepare_write_of(&document, scene, format) {
         Ok(job) => job,
         Err(err) => {
             show_export_failure(&dialogs, None, err);
@@ -508,7 +530,7 @@ pub(crate) async fn write_for_sending(
         .slice_params()
         .and_then(|params| ctrl.scene_of_plate(params.plate))
         .map(|(scene, _)| scene);
-    let job = match prepare_write_of(&document, scene) {
+    let job = match prepare_write_of(&document, scene, format) {
         Ok(job) => job,
         Err(err) => {
             show_export_failure(&dialogs, None, err);
@@ -688,7 +710,7 @@ async fn run_export_every_plate(
             break;
         }
         let scene = ctrl.scene_of_plate(plate).map(|(scene, _)| scene);
-        let job = match prepare_write_of(&document, scene) {
+        let job = match prepare_write_of(&document, scene, format) {
             Ok(job) => job,
             Err(err) => {
                 show_export_failure(&dialogs, None, err);
