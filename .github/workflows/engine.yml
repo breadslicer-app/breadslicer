@@ -1,0 +1,82 @@
+# Checks every change to the engine (#942, #943): the crates keep clear of the
+# desktop application, their tests pass on Windows and Linux, and a pull
+# request that touches them is timed against its base branch.
+name: Engine
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  boundaries:
+    name: Boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 scripts/check_engine_boundaries.py
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - run: cargo test-engine --profile quick-release --no-fail-fast
+
+  timings:
+    name: Timings against the base branch
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Does it touch the engine?
+        id: touched
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ] || ! git diff --quiet "$BASE"...HEAD -- libs apps/engine-bench Cargo.toml Cargo.lock; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.touched.outputs.engine
+      - uses: Swatinem/rust-cache@v2
+        if: steps.touched.outputs.engine
+      - name: Build this branch and its base
+        if: steps.touched.outputs.engine
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/builds"
+          # Each build in its own folder: the program reads its profiles from there.
+          if [ -n "$BASE" ] && git cat-file -e "$BASE:apps/engine-bench/Cargo.toml" 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+            (cd "$RUNNER_TEMP/base" && cargo build --release --locked -p bread-engine-bench --target-dir "$GITHUB_WORKSPACE/target")
+            cp target/release/bread-engine-bench "$RUNNER_TEMP/builds/base"
+          fi
+          cargo build --release --locked -p bread-engine-bench
+          cp target/release/bread-engine-bench "$RUNNER_TEMP/builds/head"
+      - name: Time them, taking turns
+        if: steps.touched.outputs.engine
+        run: |
+          base=()
+          [ -f "$RUNNER_TEMP/builds/base" ] && base=(--base "$RUNNER_TEMP/builds/base")
+          python3 scripts/engine_bench_compare.py --head "$RUNNER_TEMP/builds/head" "${base[@]}" --out timings.md
+          cat timings.md >> "$GITHUB_STEP_SUMMARY"

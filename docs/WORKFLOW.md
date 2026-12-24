@@ -24,7 +24,12 @@ Since 2026-10-26 the working tracker is the **issues of [breadslicer-app/breadsl
   from `dev` with `BREADSLICER_VERSION=X.Y.Z-dev.N`, installs as Breadslicer Dev beside it and is
   published as a GitHub pre-release. Each one's updater offers only versions of its own channel.
 - **PR content:** what changed and why; how it was tested (which tests ran; what still needs testing by hand); and `Closes #n`, or `Part of #n` if it covers one part.
-- **Merge:** Damian does it. Until we have our own CI, the PR states which tests ran.
+- **Merge:** Damian does it. GitHub runs the engine's checks on every PR (`.github/workflows/engine.yml`):
+  its crates keep clear of the application, their tests pass on Windows and Linux, and its timings
+  against the base branch show in the run's summary. The application's own tests run on the
+  developer's machine, so the PR still states which ones ran.
+- **The same checks by hand:** `python scripts/check_engine_boundaries.py`,
+  `cargo test-engine --profile quick-release` and `cargo bench-engine`.
 - **Repository rules that still apply:**
   - nothing is printed or published without authorization;
   - every new build goes in its own folder;

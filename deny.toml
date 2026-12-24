@@ -44,6 +44,7 @@ exceptions = [
     # Its licence expression is (MIT OR Apache-2.0) AND NCSA, so the
     # permissive NCSA part cannot be avoided by picking an OR arm.
     { allow = ["NCSA"], crate = "libfuzzer-sys" },
+    { allow = ["AGPL-3.0-or-later"], crate = "bread-engine-bench" },
     { allow = ["AGPL-3.0-or-later"], crate = "sc-icon-gen" },
     { allow = ["AGPL-3.0-or-later"], crate = "sc-profiles-converter" },
     { allow = ["AGPL-3.0-or-later"], crate = "sc-slicer-cli" },

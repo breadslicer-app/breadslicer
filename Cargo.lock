@@ -764,6 +764,25 @@ name = "bread-engine-base"
 version = "0.1.0"
 
 [[package]]
+name = "bread-engine-bench"
+version = "0.0.0"
+dependencies = [
+ "bread-cut",
+ "bread-geometry",
+ "bread-hollow-engine",
+ "bread-islands",
+ "rayon",
+ "sc-geom",
+ "sc-mesh-core",
+ "sc-print-glue",
+ "sc-print-profiles",
+ "sc-scene",
+ "sc-sl1cer",
+ "sc-sla-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "bread-format"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
