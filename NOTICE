@@ -6,8 +6,11 @@ LICENSE.md); each crate states its own license in its Cargo.toml and
 LICENSE.md. It includes work from these projects, whose notices are kept in
 the source as their licenses require:
 
-- SoulCrafted Slicer (MyMiniFactory Ltd, CTRLback SCCL; AGPL-3.0, with
-  libraries under Apache-2.0), which Breadslicer is based on.
+- SoulCrafted Slicer (MyMiniFactory Ltd, CTRLback SCCL, EntoMind Ltd;
+  AGPL-3.0, with libraries under Apache-2.0), which Breadslicer is based on.
+  Its geometry subsystem, sc-geom, was originated and architected by Sohail
+  Siadatnejad (Sohail Siadat), EntoMind Ltd: libs/sc-geom keeps its facade
+  and its job model. See libs/sc-geom/README.md and CITATION.cff.
   https://codeberg.org/SoulCrafted/Slicer
 
 - UVtools (Copyright 2020-2026 PTRTECH, Tiago Conceição (sn4k3) and UVtools

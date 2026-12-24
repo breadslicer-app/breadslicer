@@ -1,0 +1,7 @@
+[alias]
+# Every test outside the desktop application: the engine, the formats and the
+# command-line tools (#942). Add `--profile quick-release` for the build the
+# pull requests run.
+test-engine = "test --locked --workspace --exclude sc-slicer-gui --exclude bread-gui-base --exclude bread-gui-render --exclude bread-gui-ui --exclude sc-icon-gen"
+# The engine's timings and memory (#943); see apps/engine-bench.
+bench-engine = "run --release --locked -p bread-engine-bench --"

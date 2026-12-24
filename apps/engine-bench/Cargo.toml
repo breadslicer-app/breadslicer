@@ -1,0 +1,25 @@
+[package]
+name = "bread-engine-bench"
+version = "0.0.0"
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Times the geometry engine and its memory, headless, on models made by code."
+
+[lints]
+workspace = true
+
+[dependencies]
+bread-cut.workspace = true
+bread-geometry.workspace = true
+bread-hollow-engine = { path = "../../libs/sc-geom/hollow-engine", version = "0.0.1" }
+bread-islands.workspace = true
+rayon.workspace = true
+sc-geom.workspace = true
+sc-mesh-core.workspace = true
+sc-print-glue.workspace = true
+sc-print-profiles.workspace = true
+sc-scene.workspace = true
+sc-sl1cer.workspace = true
+sc-sla-formats.workspace = true
+serde_json.workspace = true

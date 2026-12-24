@@ -110,7 +110,7 @@ Breadslicer is free. If it helps you, you can support it on
 ---
 
 <sub>**Acknowledgements.** Breadslicer is based on [SoulCrafted Slicer](https://codeberg.org/SoulCrafted/Slicer)
-(MyMiniFactory, CTRLback; AGPL-3.0). Its history up to the fork (1379 commits, to upstream
+(MyMiniFactory, CTRLback, EntoMind; AGPL-3.0). Its history up to the fork (1379 commits, to upstream
 `fd238bbd`) lives there; here it is a single import commit. The Creality
 `.cxdlp` writer, the ChiTuBox `.ctb` writer for versions 2 to 4 and the Anycubic writers (the ZIP family, `.pwsz`
 and the rest, and the binary family, `.pwmx`, `.pwma`, `.pm3`, `.pws` and the rest) are ported from
