@@ -12,9 +12,9 @@
 //! ```
 //!
 //! The model is made by code ([`model`]), so everybody measures the same
-//! one. Each stage runs `--repeat` times and the quickest counts; one more
-//! run, untimed, counts the memory it takes at its peak. The digest tells two
-//! builds' results apart.
+//! one. Each stage runs `--repeat` times, and on until [`LEAST_TIMED_MS`] have
+//! gone by; the quickest counts. One more run, untimed, counts the memory it
+//! takes at its peak. The digest tells two builds' results apart.
 //!
 //! Timings only compare on one machine: `scripts/engine_bench_compare.py`
 //! runs two builds taking turns.
@@ -29,6 +29,10 @@ use std::time::Instant;
 use serde_json::json;
 
 use crate::stages::{Inputs, STAGES};
+
+/// How long a stage is timed at least: a run of a few milliseconds needs many
+/// of them before its quickest one settles.
+const LEAST_TIMED_MS: f64 = 250.0;
 
 struct Args {
     triangles: Vec<usize>,
@@ -96,11 +100,12 @@ fn main() -> ExitCode {
             .filter(|s| args.stages.iter().any(|a| a == s.name))
         {
             let run = (stage.prepare)(&inputs);
-            let mut best = f64::INFINITY;
-            for _ in 0..args.repeat {
+            let (mut best, mut spent, mut runs) = (f64::INFINITY, 0.0, 0);
+            while runs < args.repeat || spent < LEAST_TIMED_MS {
                 let start = Instant::now();
                 let result = run();
-                best = best.min(start.elapsed().as_secs_f64() * 1e3);
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                (best, spent, runs) = (best.min(ms), spent + ms, runs + 1);
                 drop(result);
             }
             let (result, peak) = memory::peak_of(&run);

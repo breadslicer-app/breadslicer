@@ -4,14 +4,14 @@
 """Compares the engine timings of two builds on this machine (#943).
 
     python scripts/engine_bench_compare.py --head new/bread-engine-bench \\
-        [--base old/bread-engine-bench] [--rounds 3] [--out report.md] \\
+        [--base old/bread-engine-bench] [--rounds 5] [--out report.md] \\
         [-- --triangles 20000,100000]
 
 The builds take turns, round after round, so whatever else the machine does
-falls on both; the quickest run of each counts. Then each runs once on a
-single thread. Without `--base` it reports the one build. It informs and never
-fails on a timing: shared machines are noisy. What follows `--` goes to the
-programs.
+falls on both; the quickest run of each counts, and a difference is only told
+when every round shows it. Then they take 2 turns on a single thread. Without
+`--base` it reports the one build. It informs and never fails on a timing:
+shared machines are noisy. What follows `--` goes to the programs.
 """
 
 import argparse
@@ -43,7 +43,8 @@ def run(program, extra, threads=0):
 def merge(best, rows):
     """Keeps the quickest time and the least peak of each row."""
     for key, row in rows.items():
-        known = best.setdefault(key, {**row, "digests": set()})
+        known = best.setdefault(key, {**row, "digests": set(), "rounds": []})
+        known["rounds"].append(row["ms"])
         known["ms"] = min(known["ms"], row["ms"])
         known["peak_mb"] = min(known["peak_mb"], row["peak_mb"])
         known["digests"].add(row["digest"])
@@ -56,11 +57,20 @@ def measure(programs, extra, rounds):
         order = list(programs.items())
         for name, program in order if turn % 2 == 0 else reversed(order):
             merge(best[name], run(program, extra))
-    for name, program in programs.items():
-        for key, row in run(program, extra, threads=1).items():
-            best[name][key]["ms_one"] = row["ms"]
-            best[name][key]["digests"].add(row["digest"])
+    for _ in range(2):
+        for name, program in programs.items():
+            for key, row in run(program, extra, threads=1).items():
+                known = best[name][key]
+                known["ms_one"] = min(known.get("ms_one", row["ms"]), row["ms"])
+                known["digests"].add(row["digest"])
     return best
+
+
+def slower(one, other):
+    """Whether `other` is slower than `one` past the noise, in every round."""
+    if max(one["ms"], other["ms"]) < LEAST_MS or other["ms"] <= one["ms"] * SLOWER:
+        return False
+    return all(b > a for a, b in zip(one["rounds"], other["rounds"]))
 
 
 def verdict(old, new):
@@ -68,11 +78,10 @@ def verdict(old, new):
     notes = []
     if old["digests"] != new["digests"]:
         notes.append("**result changed**")
-    if max(old["ms"], new["ms"]) >= LEAST_MS:
-        if new["ms"] > old["ms"] * SLOWER:
-            notes.append("**slower**")
-        elif old["ms"] > new["ms"] * SLOWER:
-            notes.append("faster")
+    if slower(old, new):
+        notes.append("**slower**")
+    elif slower(new, old):
+        notes.append("faster")
     if new["peak_mb"] > old["peak_mb"] * HUNGRIER:
         notes.append("**more memory**")
     return ", ".join(notes)
@@ -110,12 +119,12 @@ def main():
     asked = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     asked.add_argument("--head", required=True)
     asked.add_argument("--base")
-    asked.add_argument("--rounds", type=int, default=3)
+    asked.add_argument("--rounds", type=int, default=5, help="2 or more to compare")
     asked.add_argument("--out")
     asked.add_argument("extra", nargs="*")
     args = asked.parse_args()
     programs = {"base": args.base, "head": args.head} if args.base else {"head": args.head}
-    text = report(measure(programs, args.extra, max(args.rounds, 1)))
+    text = report(measure(programs, args.extra, max(args.rounds, 2 if args.base else 1)))
     if args.out:
         with open(args.out, "w", encoding="utf-8") as out:
             out.write(text)
