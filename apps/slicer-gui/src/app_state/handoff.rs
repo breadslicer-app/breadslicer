@@ -33,7 +33,7 @@ use crate::link_scheme::LinkAction;
 use crate::mesh_loader::{LoadDispatch, decide_load_dispatch, is_project};
 
 /// How often files handed over to a busy window check whether it is free.
-const BUSY_RETRY: Duration = Duration::from_millis(200);
+pub(super) const BUSY_RETRY: Duration = Duration::from_millis(200);
 
 /// Takes files a later launch handed over, on the window's thread. `false`
 /// when this thread has no app to take them.

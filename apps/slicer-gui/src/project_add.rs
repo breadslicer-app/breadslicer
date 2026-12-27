@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-//! Projects that join a scene (`--add`): every model of each `.bread`, with
+//! Projects that join a scene (`--add`, or dropped on a window that shows
+//! models): every model of each `.bread`, with
 //! its supports and its hollow, added to the scene a window shows, as a copy
 //! pasted from another window lands (#113): on free room of the plate, clear
 //! of what stands there, the copies selected, all in one undo step. A file
@@ -14,7 +15,8 @@
 //! its models is then copied out of it, its plugs too, as objects of their
 //! own (as a copy of a plug pastes it). A window without a scene opens an empty
 //! one first, which stands for the first file but is no project: Save asks
-//! where, and never writes over a file that was added. Models (STL, OBJ,
+//! where, and never writes over a file that was added. Nor over the project
+//! the window had open: Save asks where once others joined it. Models (STL, OBJ,
 //! 3MF) of the same launch join afterwards, as Import model adds them.
 
 use sc_scene::NodeId;
@@ -208,6 +210,9 @@ fn place(
     let steps = document.undo_len().saturating_sub(before);
     if steps > 1 {
         document.join_last_steps(steps);
+    }
+    if !added.is_empty() {
+        document.note_projects_joined();
     }
     document.set_selection(Selection::of(added.iter().copied().map(LeafId)));
     controller.mark_dirty();

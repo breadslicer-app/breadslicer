@@ -213,7 +213,7 @@ impl Autosaver {
             format: MANIFEST_FORMAT,
             snapshot: slot.name().to_owned(),
             source,
-            project: doc.is_project(),
+            project: doc.owns_its_file(),
             saved_at: unix_seconds(SystemTime::now()),
         };
         self.wanted.store(true, Ordering::SeqCst);

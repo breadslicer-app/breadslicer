@@ -1125,7 +1125,10 @@ impl AppState {
     }
 
     /// Opens the files dropped on window `id` since the last time. A
-    /// printer file goes to the window's Send card instead (#727).
+    /// printer file goes to the window's Send card instead (#727). A project
+    /// joins the models the window shows, with its supports
+    /// ([`crate::project_add`]), and so do several dropped together; one
+    /// alone on a window without models opens as Open project does.
     fn open_dropped(self: &Rc<Self>, id: u64) {
         let paths = self.dropped.borrow_mut().remove(&id).unwrap_or_default();
         let (printer_files, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths
@@ -1134,9 +1137,43 @@ impl AppState {
         if let Some(file) = printer_files.into_iter().next() {
             self.send_dropped(id, file);
         }
-        if !paths.is_empty() {
-            self.open_paths_in_window(id, paths);
+        if paths.is_empty() {
+            return;
         }
+        let controller = self
+            .main_windows
+            .borrow()
+            .get(&id)
+            .map(|wired| wired.controller.clone());
+        if let Some(controller) = controller
+            && paths.iter().any(|path| is_project(path))
+            && paths.iter().all(|path| is_supported_mesh_extension(path))
+        {
+            if controller.loader().is_busy() {
+                // What the window is reading may be what this joins.
+                self.dropped
+                    .borrow_mut()
+                    .entry(id)
+                    .or_default()
+                    .splice(0..0, paths);
+                let app = Rc::downgrade(self);
+                slint::Timer::single_shot(handoff::BUSY_RETRY, move || {
+                    if let Some(app) = app.upgrade() {
+                        app.open_dropped(id);
+                    }
+                });
+                return;
+            }
+            let shows_models = controller
+                .document()
+                .with_scene(|spatial| spatial.leaf_id_at_index(0).is_some())
+                .unwrap_or(false);
+            if shows_models || paths.len() > 1 {
+                crate::project_add::add_files(controller, paths);
+                return;
+            }
+        }
+        self.open_paths_in_window(id, paths);
     }
 
     /// A printer file dropped on window `id` (#727): the Slice tab shows,
@@ -3954,22 +3991,17 @@ mod window_wiring_tests {
         assert_eq!(undone, 1);
     }
 
-    /// #384: a project dropped on a window with a scene still asks to
-    /// replace it, and the scene stays until the answer.
+    /// #384: a project opened on a window with a scene asks to replace it,
+    /// and the scene stays until the answer.
     #[test]
-    fn a_project_dropped_on_a_scene_still_asks_to_replace_it() {
+    fn a_project_opened_on_a_scene_asks_to_replace_it() {
         let (asked, heading, kept, busy) = on_fresh_slint_thread(|| {
             let app = test_app(PreferencesSnapshot::for_tests());
             let id = add_window(&app);
             let window = window_of(&app, id);
             let controller = controller_of(&app, id);
             load_cube(&controller);
-            app.on_file_drag(
-                &window,
-                id,
-                FileDrag::Dropped(PathBuf::from("/projects/plate.bread")),
-            );
-            app.open_dropped(id);
+            app.open_path_in_window(id, PathBuf::from("/projects/plate.bread"));
             (
                 window.get_message_open(),
                 window.get_message().source_name.to_string(),
@@ -3983,10 +4015,10 @@ mod window_wiring_tests {
         assert!(!busy, "nothing loads before the answer");
     }
 
-    /// #384: a project dropped with models opens none of them: a project
+    /// #384: a project opened with models opens none of them: a project
     /// replaces the scene, so it opens alone.
     #[test]
-    fn a_project_dropped_with_models_opens_alone() {
+    fn a_project_opened_with_models_opens_alone() {
         let (heading, kept, busy) = on_fresh_slint_thread(|| {
             let app = test_app(PreferencesSnapshot::for_tests());
             let id = add_window(&app);
@@ -4685,6 +4717,77 @@ mod window_wiring_tests {
         });
         assert_eq!(joined, (2, 2));
         assert!(!project);
+    }
+
+    /// A project dropped on a window that shows another joins it with its
+    /// supports, without a question, as one undo step; Save then asks where
+    /// instead of writing both over the file that was open. One dropped
+    /// while the window still reads another file waits for it.
+    #[test]
+    fn a_project_dropped_on_another_joins_it_and_save_asks_where() {
+        use crate::scene_save::{SaveDispatch, decide_save_dispatch};
+        let (first, asked, waited, joined, save, undone) = on_fresh_slint_thread(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let mini = dir.path().join("mini.bread");
+            crate::tests_mesh_loader::write_bread_with_supports(&mini, [20.0, 20.0, 8.0]);
+            let app = test_app(PreferencesSnapshot::for_tests());
+            let id = add_window(&app);
+            let window = window_of(&app, id);
+            let controller = controller_of(&app, id);
+            load_cube(&controller);
+            let document = controller.document();
+            document.restore_identity(
+                dir.path().join("open.bread"),
+                crate::scene_document::DocumentOrigin::Project,
+            );
+            assert!(crate::scene_save::saves_in_place(&document));
+            let first = models_and_supports(&controller);
+            let reading = controller.loader().begin_load().expect("nothing loads");
+            app.on_file_drag(&window, id, FileDrag::Dropped(mini));
+            app.open_dropped(id);
+            let waited = app.dropped.borrow().get(&id).map_or(0, Vec::len);
+            drop(reading);
+            pump_until(|| models_and_supports(&controller) != first);
+            let asked = window.get_message_open();
+            let joined = models_and_supports(&controller);
+            let save = decide_save_dispatch(&document);
+            controller.on_undo_requested();
+            (
+                first,
+                asked,
+                waited,
+                joined,
+                save,
+                models_and_supports(&controller),
+            )
+        });
+        assert_eq!(first, (1, 0));
+        assert_eq!(waited, 1, "it waits for the file being read");
+        assert!(!asked, "nothing asks to replace the scene");
+        assert_eq!(joined, (2, 1), "with its supports");
+        assert_eq!(save, SaveDispatch::NeedsSaveAs);
+        assert_eq!(undone, first, "one undo step takes it away");
+    }
+
+    /// Projects dropped together on an empty window share one scene.
+    #[test]
+    fn projects_dropped_together_share_a_scene() {
+        let joined = on_fresh_slint_thread(|| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let app = test_app(PreferencesSnapshot::for_tests());
+            let id = add_window(&app);
+            let window = window_of(&app, id);
+            let controller = controller_of(&app, id);
+            for name in ["a.bread", "b.bread"] {
+                let mini = dir.path().join(name);
+                crate::tests_mesh_loader::write_bread_with_supports(&mini, [20.0, 20.0, 8.0]);
+                app.on_file_drag(&window, id, FileDrag::Dropped(mini));
+            }
+            app.open_dropped(id);
+            pump_until(|| models_and_supports(&controller).0 > 0);
+            models_and_supports(&controller)
+        });
+        assert_eq!(joined, (2, 2));
     }
 
     /// The smallest distance from above between any two of `leaves` of

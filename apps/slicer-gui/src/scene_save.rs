@@ -110,10 +110,10 @@ pub(crate) fn decide_save_dispatch(doc: &SceneDocument) -> SaveDispatch {
 }
 
 /// Whether "Save" writes the document back to its own file: only a `.bread`
-/// project's. Anything else, a 3MF project included, is saved through "Save
-/// As" (see [`SaveDispatch::NeedsSaveAs`]).
+/// project's that no other project joined. Anything else, a 3MF project
+/// included, is saved through "Save As" (see [`SaveDispatch::NeedsSaveAs`]).
 pub(crate) fn saves_in_place(doc: &SceneDocument) -> bool {
-    doc.is_project()
+    doc.owns_its_file()
         && doc
             .with_source_path(|path| ProjectFormat::Bread.names(path))
             .unwrap_or(false)

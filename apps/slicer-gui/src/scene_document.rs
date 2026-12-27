@@ -340,6 +340,9 @@ pub(crate) struct SceneDocument {
     /// The meshes of projects added to this scene (`--add`), held weakly:
     /// their models are as the person left them, as an opened project's.
     settled_meshes: RefCell<Vec<std::sync::Weak<IndexedMesh>>>,
+    /// Whether models of another project joined this scene since it was
+    /// opened or last saved ([`Self::note_projects_joined`]).
+    projects_joined: Cell<bool>,
     /// Registered listeners. Cloned out of the cell before dispatch so a
     /// listener can re-enter `subscribe` without re-borrowing.
     listeners: RefCell<Vec<(u64, Listener)>>,
@@ -590,6 +593,7 @@ impl SceneDocument {
             embedded_profiles: RefCell::new(Vec::new()),
             selection: SelectionState::new(),
             settled_meshes: RefCell::new(Vec::new()),
+            projects_joined: Cell::new(false),
             listeners: RefCell::new(Vec::new()),
             next_listener_id: Cell::new(0),
             undo_stack: RefCell::new(VecDeque::new()),
@@ -737,6 +741,7 @@ impl SceneDocument {
         self.bump_scene_generation();
         *self.spatial.borrow_mut() = Some(spatial);
         *self.source_path.borrow_mut() = Some(source_path);
+        self.projects_joined.set(false);
         self.model_files.borrow_mut().clear();
         let names = project_payload.as_ref().map_or_else(
             || default_plate_names(1),
@@ -813,6 +818,7 @@ impl SceneDocument {
         self.bump_scene_generation();
         *self.spatial.borrow_mut() = None;
         *self.source_path.borrow_mut() = None;
+        self.projects_joined.set(false);
         self.model_files.borrow_mut().clear();
         self.origin.set(DocumentOrigin::PlainMesh);
         *self.print_selection.borrow_mut() = PrintSelection::default();
@@ -1189,6 +1195,19 @@ impl SceneDocument {
         self.is_loaded() && self.origin.get() == DocumentOrigin::Project
     }
 
+    /// Records that models of other projects joined the scene: it is no longer
+    /// what the project file it was opened from holds, so Save asks where
+    /// instead of writing over that file, until it is saved.
+    pub(crate) fn note_projects_joined(&self) {
+        self.projects_joined.set(true);
+    }
+
+    /// Whether the scene stands for one project file, its own: a project no
+    /// other project joined ([`Self::note_projects_joined`]).
+    pub(crate) fn owns_its_file(&self) -> bool {
+        self.is_project() && !self.projects_joined.get()
+    }
+
     /// Captures the document state a save is being prepared from, to be handed
     /// back to [`Self::record_project_save_for`] on completion.
     pub(crate) fn save_stamp(&self) -> SaveStamp {
@@ -1221,6 +1240,7 @@ impl SceneDocument {
         // here on regardless of what else moved.
         *self.source_path.borrow_mut() = Some(target);
         self.origin.set(DocumentOrigin::Project);
+        self.projects_joined.set(false);
         if current != prepared {
             return SaveRecorded::Drifted;
         }
